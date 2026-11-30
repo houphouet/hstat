@@ -27518,3 +27518,94 @@ test_that("ART-C du post-hoc lit une réponse en facteur par ses valeurs", {
   expect_gt(nrow(s_ref), 0L)
   expect_equal(as.numeric(s_fac$Moyenne), as.numeric(s_ref$Moyenne))
 })
+
+test_that("Analyse stratifiée qualitative : Kruskal-Wallis entre les modalités de X, groupes de Dunn", {
+  skip_if_not_installed("multcompView")
+  set.seed(1)
+  g <- rep(c("Bouake", "Daloa", "Man", "Korhogo"), each = 15)
+  sat <- c("Pas du tout", "Un peu", "Moyennement", "Beaucoup", "Énormément")
+  y <- c(sample(sat[1:3], 15, TRUE), sample(sat[2:4], 15, TRUE),
+         sample(sat[3:5], 15, TRUE), sample(sat[4:5], 15, TRUE))
+  r <- hstat_q_kw_strates(y, g, "Satisfaction", "Ville")
+  expect_true(r$ok)
+  # Y est lue dans l'ordre de l'échelle, pas dans l'ordre alphabétique.
+  expect_identical(r$nature, "rangs")
+  expect_identical(r$ordre, sat)
+  rg <- match(y, sat)
+  ref <- stats::kruskal.test(rg ~ factor(g))
+  expect_equal(r$test$H, unname(ref$statistic))
+  expect_equal(r$test$p_value, unname(ref$p.value))
+  # Les rangs les plus élevés prennent « a », et les groupes séparent les villes.
+  gr <- stats::setNames(r$groupes$Groupe, r$groupes$Ville)
+  expect_identical(r$groupes$Ville[1], "Korhogo")
+  expect_identical(unname(gr["Korhogo"]), "a")
+  expect_false(any(strsplit(gr["Bouake"], "")[[1]] %in% strsplit(gr["Korhogo"], "")[[1]]))
+  expect_match(paste(r$interpretation, collapse = " "), "« Bouake » ≠ « Korhogo »", fixed = TRUE)
+  # La correction choisie s'applique aux paires.
+  expect_equal(r$paires$p_ajustee, stats::p.adjust(r$paires$p_value, "bonferroni"))
+  r2 <- hstat_q_kw_strates(y, g, "Satisfaction", "Ville", adjust = "none")
+  expect_equal(r2$paires$p_ajustee, r2$paires$p_value)
+  expect_false(isTRUE(all.equal(r$paires$p_ajustee, r2$paires$p_ajustee)))
+
+  # Dunn reproduit PMCMRplus au chiffre près.
+  if (requireNamespace("PMCMRplus", quietly = TRUE)) {
+    d <- hstat_dunn(rg, factor(g), "none")
+    m <- suppressWarnings(PMCMRplus::kwAllPairsDunnTest(rg, factor(g), p.adjust.method = "none"))
+    pm <- hstat_pmat_demi(m$p.value, levels(factor(g)))
+    expect_equal(d$p_value, pm[cbind(d$Modalite_1, d$Modalite_2)], tolerance = 1e-10)
+  }
+
+  # Sans effet, la protection donne la même lettre à toutes les modalités.
+  set.seed(2)
+  y0 <- sample(sat, 60, TRUE)
+  r0 <- hstat_q_kw_strates(y0, g, "Satisfaction", "Ville")
+  expect_identical(r0$verdict, "non significatif")
+  expect_true(all(r0$groupes$Groupe == "a"))
+  expect_match(paste(r0$interpretation, collapse = " "), "même lettre", fixed = TRUE)
+
+  # L'ordre déclaré l'emporte, et une réponse hors de l'ordre est écartée et comptée.
+  r3 <- hstat_q_kw_strates(y, g, "Satisfaction", "Ville", ordre = rev(sat[-1]))
+  expect_identical(r3$ordre, rev(sat[-1]))
+  expect_match(paste(r3$interpretation, collapse = " "),
+               sprintf("%d réponse", sum(y == sat[1])), fixed = TRUE)
+  expect_identical(r3$groupes$Ville[1], "Bouake")
+
+  # Une réponse mesurable se lit par ses valeurs.
+  v <- c(rnorm(15, 10), rnorm(15, 10), rnorm(15, 14), rnorm(15, 14))
+  rv <- hstat_q_kw_strates(sub(".", ",", format(v), fixed = TRUE), g, "Note", "Ville")
+  expect_identical(rv$nature, "valeurs")
+  expect_true("Mediane" %in% names(rv$groupes))
+
+  # L'analyse stratifiée l'affiche en premier.
+  s <- hstat_q_gof_stratified(y, g, "Satisfaction", "Ville")
+  expect_identical(names(s$tables)[1], "Groupes des modalités de X (Kruskal-Wallis, Dunn)")
+  expect_match(s$interpretation[1], "Kruskal-Wallis", fixed = TRUE)
+  expect_s3_class(ggplot2::ggplot_build(s$plotfns[[1]]()), "ggplot_built")
+})
+
+test_that("Le module qualitatif applique Kruskal-Wallis à l'analyse stratifiée", {
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("multcompView")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(1)
+  sat <- c("Pas du tout", "Un peu", "Moyennement", "Beaucoup", "Énormément")
+  d <- data.frame(Ville = rep(c("Bouake", "Korhogo"), each = 20),
+                  Avis = c(sample(sat[1:2], 20, TRUE), sample(sat[4:5], 20, TRUE)),
+                  stringsAsFactors = FALSE)
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- d; vals$filteredData <- d
+  shiny::testServer(mod_qualitative_server, args = list(values = vals), {
+    session$setInputs(family = "nominal", nom_mode = "gof", nom_var1 = "Avis",
+                      gof_use_x = TRUE, gof_x = "Ville", gof_method = "chisq",
+                      gof_props = "equal", gof_posthoc_adjust = "holm",
+                      gof_ordre = paste(rev(sat), collapse = " ; "), gof_kw_protege = TRUE)
+    session$setInputs(run = 1)
+    r <- result()
+    expect_true(isTRUE(r$ok))
+    # L'ordre déclaré (inversé) est celui que lit le test : Bouake passe en tête.
+    gr <- r$tables[["Groupes des modalités de X (Kruskal-Wallis, Dunn)"]]
+    expect_identical(gr$Ville, c("Bouake", "Korhogo"))
+    expect_identical(gr$Groupe, c("a", "b"))
+    expect_identical(r$tables[["Comparaisons deux à deux (Dunn)"]]$Correction, "holm")
+  })
+})

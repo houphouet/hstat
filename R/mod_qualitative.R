@@ -375,6 +375,174 @@ hstat_q_epitools_block <- function(tab2, kind = c("OR", "RR"), conf = 0.95) {
     sprintf('attr(,"method")'), sprintf('[1] "%s"', meth))
 }
 
+# KRUSKAL-WALLIS ENTRE LES MODALITES DE X, puis les groupes de Dunn.
+# Y se lit par ses valeurs s'il est mesurable, sinon par le rang de ses
+# modalites dans l'ordre declare (ou l'ordre canonique d'une echelle).
+.hstat_q_scores <- function(y, ordre = NULL) {
+  if (hstat_colonne_mesurable(y))
+    return(list(v = hstat_reponse_numerique(y), nature = "valeurs",
+                ordre = NULL, hors = 0L))
+  ch <- trimws(as.character(y))
+  ch[!is.na(ch) & !nzchar(ch)] <- NA
+  ordre <- trimws(as.character(ordre))
+  ordre <- unique(ordre[!is.na(ordre) & nzchar(ordre)])
+  if (!length(ordre)) ordre <- hstat_q_ordinal_levels(ch[!is.na(ch)])
+  v <- match(ch, ordre)
+  list(v = as.numeric(v), nature = "rangs", ordre = ordre,
+       hors = sum(!is.na(ch) & is.na(v)))
+}
+
+# Test de Dunn (1964) sur les rangs communs, correction des ex aequo : la
+# statistique de PMCMRplus::kwAllPairsDunnTest, sans en dependre.
+hstat_dunn <- function(y, g, adjust = "holm") {
+  ok <- is.finite(y) & !is.na(g)
+  y <- y[ok]; g <- droplevels(factor(g[ok]))
+  k <- nlevels(g)
+  if (k < 2) return(NULL)
+  N <- length(y)
+  r <- rank(y)
+  n <- as.numeric(table(g))
+  rb <- as.numeric(tapply(r, g, mean))
+  ti <- as.numeric(table(y))
+  s2 <- N * (N + 1) / 12 - sum(ti^3 - ti) / (12 * (N - 1))
+  cb <- utils::combn(k, 2)
+  diff <- rb[cb[1, ]] - rb[cb[2, ]]
+  z <- diff / sqrt(s2 * (1 / n[cb[1, ]] + 1 / n[cb[2, ]]))
+  p <- 2 * stats::pnorm(-abs(z))
+  if (!(adjust %in% stats::p.adjust.methods)) adjust <- "holm"
+  data.frame(Modalite_1 = levels(g)[cb[1, ]], Modalite_2 = levels(g)[cb[2, ]],
+             Difference_rangs_moyens = diff, z = z, p_value = p,
+             p_ajustee = stats::p.adjust(p, adjust), Correction = adjust,
+             stringsAsFactors = FALSE)
+}
+
+hstat_q_kw_strates <- function(y, x, yname = "Y", xname = "X", ordre = NULL,
+                               adjust = "bonferroni", proteger = TRUE, alpha = 0.05) {
+  sc <- .hstat_q_scores(y, ordre)
+  g <- trimws(as.character(x))
+  g[!is.na(g) & !nzchar(g)] <- NA
+  ok <- is.finite(sc$v) & !is.na(g)
+  v <- sc$v[ok]
+  g <- droplevels(factor(g[ok], levels = hstat_q_ordinal_levels(g[ok])))
+  if (nlevels(g) < 2 || length(v) < 3)
+    return(list(ok = FALSE, motif = trf(
+      "Kruskal-Wallis non calculable : il faut au moins deux modalités de « %s » portant des valeurs de « %s ».",
+      xname, yname)))
+  kw <- tryCatch(suppressWarnings(stats::kruskal.test(v ~ g)), error = function(e) NULL)
+  H <- if (is.null(kw)) NA_real_ else unname(kw$statistic)
+  p <- if (is.null(kw)) NA_real_ else unname(kw$p.value)
+  ddl <- nlevels(g) - 1L
+  verdict <- hstat_p_verdict(p, alpha)
+  if (!(adjust %in% stats::p.adjust.methods)) adjust <- "bonferroni"
+
+  paires <- if (is.finite(H)) hstat_dunn(v, g, adjust) else NULL
+  niv <- levels(g)
+  r <- rank(v)
+  rb <- as.numeric(tapply(r, g, mean))
+  med <- as.numeric(tapply(v, g, function(z) stats::quantile(z, 0.5, type = 1, names = FALSE)))
+  pmat <- matrix(1, length(niv), length(niv), dimnames = list(niv, niv))
+  if (!is.null(paires)) {
+    pa <- ifelse(is.finite(paires$p_ajustee), paires$p_ajustee, 1)
+    i1 <- match(paires$Modalite_1, niv); i2 <- match(paires$Modalite_2, niv)
+    pmat[cbind(i1, i2)] <- pa; pmat[cbind(i2, i1)] <- pa
+  }
+  # Les rangs les plus eleves prennent « a ».
+  ord <- order(-rb)
+  lettres <- tryCatch({
+    l <- multcompView::multcompLetters(pmat[ord, ord, drop = FALSE], threshold = alpha)$Letters
+    l[niv]
+  }, error = function(e) stats::setNames(rep(NA_character_, length(niv)), niv))
+  note_protection <- NULL
+  if (isTRUE(proteger) && verdict == "non significatif") {
+    lettres[] <- "a"
+    note_protection <- tr("Le test de Kruskal-Wallis n'est pas significatif : toutes les modalités prennent la même lettre (protection par le test global).")
+  } else if (verdict == "indeterminable") {
+    lettres[] <- NA_character_
+  }
+
+  groupes <- data.frame(Modalite = niv, n = as.integer(table(g)), Rang_moyen = rb,
+                        stringsAsFactors = FALSE)
+  if (sc$nature == "valeurs") {
+    groupes$Mediane <- med
+  } else {
+    groupes$Modalite_mediane <- sc$ordre[med]
+  }
+  groupes$Groupe <- unname(lettres)
+  groupes <- groupes[ord, , drop = FALSE]
+  rownames(groupes) <- NULL
+  names(groupes)[1] <- xname
+
+  test <- data.frame(Test = "Kruskal-Wallis", Variable = yname, Facteur = xname,
+                     H = H, ddl = ddl, p_value = p, N = length(v),
+                     Conclusion = switch(verdict,
+                       "significatif" = tr("Au moins une modalité diffère des autres"),
+                       "non significatif" = tr("Aucune différence significative entre les modalités"),
+                       tr("Non calculable")),
+                     stringsAsFactors = FALSE)
+
+  if (!is.null(paires)) {
+    paires$Decision <- ifelse(!is.finite(paires$p_ajustee), tr("Non calculable"),
+                              ifelse(paires$p_ajustee < alpha, tr("Différentes"),
+                                     tr("Non différentes")))
+  }
+
+  # Interpretation : le verdict, les groupes, puis les paires qui different.
+  noms_groupes <- paste(sprintf("« %s » (%s)", groupes[[1]], groupes$Groupe), collapse = ", ")
+  interp <- switch(verdict,
+    "significatif" = trf("Kruskal-Wallis : « %s » diffère significativement entre les modalités de « %s » (H = %.3f, ddl = %d, p %s).",
+                         yname, xname, H, ddl, hstat_p_egal(p, alpha)),
+    "non significatif" = trf("Kruskal-Wallis : aucune différence significative de « %s » entre les modalités de « %s » (H = %.3f, ddl = %d, p %s).",
+                             yname, xname, H, ddl, hstat_p_egal(p, alpha)),
+    trf("Kruskal-Wallis non calculable : « %s » ne varie pas entre les modalités de « %s ».", yname, xname))
+  if (verdict != "indeterminable") {
+    interp <- c(interp, trf("Groupes (test de Dunn, correction %s) : %s. Deux modalités qui ne partagent aucune lettre diffèrent significativement.",
+                            adjust, noms_groupes))
+    diff <- if (is.null(paires)) NULL else paires[paires$Decision == tr("Différentes"), , drop = FALSE]
+    if (!is.null(note_protection)) {
+      interp <- c(interp, note_protection)
+    } else if (!is.null(diff) && nrow(diff)) {
+      interp <- c(interp, trf("Modalités qui diffèrent effectivement : %s.",
+                              paste(sprintf("« %s » ≠ « %s »", diff$Modalite_1, diff$Modalite_2),
+                                    collapse = " ; ")))
+    } else {
+      interp <- c(interp, tr("Aucune paire de modalités ne diffère après correction des comparaisons multiples."))
+    }
+  }
+  if (sc$nature == "rangs") {
+    interp <- c(interp, trf("« %s » est lue par le rang de ses modalités, du plus bas au plus haut : %s.",
+                            yname, paste(sc$ordre, collapse = " < ")))
+    if (hstat_q_detect_type(y) == "nominale")
+      interp <- c(interp, tr("Cette variable n'a pas d'ordre naturel : déclarez l'ordre des modalités pour que le test compare des positions qui ont un sens."))
+  }
+  if (sc$hors > 0)
+    interp <- c(interp, trf("%d réponse(s) absente(s) de l'ordre déclaré ont été écartée(s).", sc$hors))
+
+  plot_kw <- function() {
+    dd <- groupes
+    names(dd)[1] <- ".X"
+    dd$.X <- factor(dd$.X, levels = dd$.X)
+    ggplot2::ggplot(dd, ggplot2::aes(.X, Rang_moyen)) +
+      ggplot2::geom_col(fill = "#4a7ab5", colour = "black", linewidth = 0.3, width = 0.7) +
+      ggplot2::geom_text(ggplot2::aes(label = Groupe), vjust = -0.5, size = 4.5, fontface = "bold") +
+      ggplot2::expand_limits(y = max(dd$Rang_moyen, na.rm = TRUE) * 1.1) +
+      ggplot2::labs(title = trf("Rangs moyens de %s selon %s (Kruskal-Wallis)", yname, xname),
+                    subtitle = if (is.finite(p)) trf("H = %.3f, ddl = %d, p %s", H, ddl, hstat_p_egal(p, alpha)),
+                    x = xname, y = tr("Rang moyen")) +
+      ggplot2::theme_minimal(base_size = 12)
+  }
+
+  console <- c(trf("=== Kruskal-Wallis : %s selon %s ===", yname, xname),
+               if (!is.null(kw)) utils::capture.output(print(kw)) else tr("Non calculable"),
+               "", tr("Groupes (Dunn) :"), utils::capture.output(print(groupes, row.names = FALSE)))
+  if (!is.null(paires))
+    console <- c(console, "", tr("Comparaisons deux à deux (Dunn) :"),
+                 utils::capture.output(print(paires, row.names = FALSE)))
+
+  list(ok = TRUE, test = test, groupes = groupes, paires = paires, lettres = lettres,
+       p = p, verdict = verdict, nature = sc$nature, ordre = sc$ordre,
+       interpretation = interp, console = console, plotfn = plot_kw)
+}
+
 # TEST CHI-DEUX D'AJUSTEMENT / MULTINOMIAL EXACT -- une variable nominale Teste
 # si la distribution observée des modalités suit des proportions attendues
 # (équiprobables par défaut, ou fournies par l'utilisateur).
@@ -382,7 +550,11 @@ hstat_q_epitools_block <- function(tab2, kind = c("OR", "RR"), conf = 0.95) {
 hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
                                    expected_props = NULL,
                                    method = "chisq", B = 10000,
-                                   posthoc_adjust = "bonferroni") {
+                                   posthoc_adjust = "bonferroni",
+                                   ordre = NULL, kw_proteger = TRUE) {
+  # Kruskal-Wallis entre les modalites de X, sur Y tel qu'il est saisi.
+  kw <- hstat_q_kw_strates(y, x, yname, xname, ordre = ordre,
+                           adjust = posthoc_adjust, proteger = kw_proteger)
   y <- as.character(y); x <- as.character(x)
   keep <- !is.na(y) & nzchar(trimws(y)) & !is.na(x) & nzchar(trimws(x))
   y <- y[keep]; x <- x[keep]
@@ -451,15 +623,27 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
       ggplot2::theme_minimal(base_size = 12)
   }
 
+  if (isTRUE(kw$ok)) {
+    tables <- c(list("Groupes des modalités de X (Kruskal-Wallis, Dunn)" = kw$groupes,
+                     "Test de Kruskal-Wallis" = kw$test),
+                if (!is.null(kw$paires)) list("Comparaisons deux à deux (Dunn)" = kw$paires),
+                tables)
+    interp <- c(kw$interpretation, interp)
+  } else {
+    interp <- c(kw$motif, interp)
+  }
+
   console <- c(trf("=== Test d'adéquation stratifié : %s selon %s ===", yname, xname), "",
                "Synthèse par groupe :",
                utils::capture.output(print(synth, row.names = FALSE)), "",
-               "--- Test global ---", glob$console)
+               "--- Test global ---", glob$console,
+               if (isTRUE(kw$ok)) c("", kw$console))
 
   list(ok = TRUE,
        metrics = glob$metrics,   # métriques du test global (interprétées)
        tables = c(tables, glob$tables[setdiff(names(glob$tables), "Observé vs attendu")]),
-       plotfns = c(list("Distribution de Y selon X" = plot_strat), glob$plotfns),
+       plotfns = c(if (isTRUE(kw$ok)) list("Groupes des modalités de X (Kruskal-Wallis)" = kw$plotfn),
+                   list("Distribution de Y selon X" = plot_strat), glob$plotfns),
        interpretation = interp, console = console,
        notes = trf("Analyse stratifiée : %d groupes de %s.", length(groups), xname))
 }
@@ -2208,7 +2392,14 @@ mod_qualitative_ui <- function(id) {
               shiny::checkboxInput(ns("gof_use_x"),
                 shiny::tagList(shiny::strong("Analyser selon un facteur X (analyse stratifiée)")), value = FALSE),
               shiny::conditionalPanel(sprintf("input['%s'] == true", ns("gof_use_x")),
-                shiny::uiOutput(ns("gof_x_ui"))),
+                shiny::uiOutput(ns("gof_x_ui")),
+                shiny::tags$small(style = "display:block;color:#5f6b7a;margin-bottom:6px;", shiny::icon("info-circle"),
+                  " Le test de Kruskal-Wallis compare les modalités de X, puis le test de Dunn les range en groupes : deux modalités qui ne partagent aucune lettre diffèrent significativement."),
+                shiny::textInput(ns("gof_ordre"),
+                  "Ordre des modalités de Y pour Kruskal-Wallis (du plus bas au plus haut, séparées par ;)",
+                  placeholder = "automatique"),
+                shiny::checkboxInput(ns("gof_kw_protege"),
+                  "Protéger les groupes par le test de Kruskal-Wallis", value = TRUE)),
               shiny::radioButtons(ns("gof_method"), "Méthode",
                 choiceNames = list(
                   shiny::HTML("<b>Chi² d'ajustement</b> <small style='color:#5f6b7a;'>(chisq.test)</small>"),
@@ -2639,7 +2830,9 @@ mod_qualitative_server <- function(id, values) {
                                      yname = input$nom_var1, xname = input$gof_x,
                                      expected_props = props,
                                      method = input$gof_method %||% "chisq",
-                                     posthoc_adjust = input$gof_posthoc_adjust %||% "bonferroni")
+                                     posthoc_adjust = input$gof_posthoc_adjust %||% "bonferroni",
+                                     ordre = trimws(strsplit(hstat_texte_client(input$gof_ordre), ";", fixed = TRUE)[[1]]),
+                                     kw_proteger = !isFALSE(input$gof_kw_protege))
             } else {
               hstat_q_gof_analysis(d[[input$nom_var1]], input$nom_var1,
                                    expected_props = props,

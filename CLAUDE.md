@@ -12665,3 +12665,36 @@ vingt-trois noms de colonnes employés dans `aes()` (sélection génétique,
 `.hstat_poids` de la visualisation). Ils rejoignent `utils::globalVariables()`
 dans `R/zzz.R` ; la note ne porte plus que les sept aiguillages, vérifié par un
 second `R CMD check`.
+
+## Analyse stratifiée qualitative : Kruskal-Wallis et groupes de Dunn (1.68.0)
+
+Demandé à l'écran : dans « Analyses de données qualitatives d'enquête », quand
+on coche « Analyser selon un facteur X (analyse stratifiée) », appliquer
+directement le test de Kruskal-Wallis entre les modalités de X, et donner les
+groupes pour savoir quelles modalités diffèrent effectivement.
+
+`hstat_q_kw_strates()` (`R/mod_qualitative.R`) reprend la démarche du module
+de tests : Kruskal-Wallis, puis test de Dunn avec la correction choisie
+(`gof_posthoc_adjust`), lettres par `multcompView`, protection par le test
+global (`gof_kw_protege`, cochée par défaut). `hstat_dunn()` calcule la
+statistique de `PMCMRplus::kwAllPairsDunnTest` (correction des ex aequo) sans
+en dépendre ; le test la retrouve au chiffre près. Ses résultats passent en
+tête de l'analyse stratifiée : tableau des groupes, test, comparaisons deux à
+deux, figure des rangs moyens avec leurs lettres, et une interprétation qui
+nomme les paires qui diffèrent.
+
+Quatre décisions, chacune testée :
+
+1. **Y se lit dans son ordre, jamais dans l'ordre alphabétique** : par ses
+   valeurs s'il est mesurable (`hstat_colonne_mesurable()`), sinon par le rang
+   de ses modalités dans l'ordre déclaré (`gof_ordre`) ou l'ordre canonique de
+   l'échelle (`hstat_q_ordinal_levels()`). L'ordre retenu est écrit dans
+   l'interprétation.
+2. **Une variable sans ordre naturel le dit** : Kruskal-Wallis compare des
+   positions, et un ordre alphabétique en donnerait de plausibles et fausses.
+3. **Les rangs les plus élevés prennent « a »**, comme les lettres du chi².
+4. **Une réponse absente de l'ordre déclaré est écartée et comptée.**
+
+Sept mutations attrapées, dont celle qui ignore l'ordre déclaré dans le module :
+le test du module déclare l'ordre **inversé**, sans quoi l'ordre canonique
+donnerait le même classement et l'assertion ne garderait rien.
