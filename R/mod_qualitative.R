@@ -463,7 +463,7 @@ hstat_q_kw_strates <- function(y, x, yname = "Y", xname = "X", ordre = NULL,
   groupes <- data.frame(Modalite = niv, n = as.integer(table(g)), Rang_moyen = rb,
                         stringsAsFactors = FALSE)
   if (sc$nature == "valeurs") {
-    groupes$Mediane <- med
+    groupes$Valeur_mediane <- med
   } else {
     groupes$Modalite_mediane <- sc$ordre[med]
   }

@@ -27574,7 +27574,7 @@ test_that("Analyse stratifiée qualitative : Kruskal-Wallis entre les modalités
   v <- c(rnorm(15, 10), rnorm(15, 10), rnorm(15, 14), rnorm(15, 14))
   rv <- hstat_q_kw_strates(sub(".", ",", format(v), fixed = TRUE), g, "Note", "Ville")
   expect_identical(rv$nature, "valeurs")
-  expect_true("Mediane" %in% names(rv$groupes))
+  expect_true("Valeur_mediane" %in% names(rv$groupes))
 
   # L'analyse stratifiée l'affiche en premier.
   s <- hstat_q_gof_stratified(y, g, "Satisfaction", "Ville")
