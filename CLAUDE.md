@@ -12636,6 +12636,15 @@ Huit points de la revue de code sur 1.67.8, chacun gardé par un test.
 8. **Une valeur infinie n'est une mesure sous aucun type** : la branche
    numérique la rend NA comme la branche texte.
 
+Le repli de `hstat_p_egal()` écrit son seuil à quinze chiffres : `format()`
+l'arrondit à sept, et un seuil de 0,05 + 2e-14 s'écrivait « >= 0.05 ».
+
+Le test du module passe par `testServer()` : le sélecteur doit offrir une date
+et un texte lisible, et Kruskal-Wallis doit les lire par leur valeur. Sur des
+nombres écrits de même largeur (`format()` les complète d'espaces), l'ordre du
+texte coïncide avec celui des nombres et le test passait sans la conversion ; il
+mêle donc des valeurs à un et à deux chiffres. Neuf mutations attrapées.
+
 ## Vérification avec toutes les dépendances (1.67.4)
 
 Les 25 paquets suggérés absents du conteneur ont été installés : sept par apt,

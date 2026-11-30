@@ -1270,7 +1270,7 @@ hstat_p_egal <- function(p, seuil = 0.05) {
   }
   # Trop pres du seuil pour qu'un arrondi le dise : le verdict s'ecrit seul.
   if ((p < seuil) != (as.numeric(txt) < seuil))
-    return(paste(if (p < seuil) "<" else ">=", format(seuil)))
+    return(paste(if (p < seuil) "<" else ">=", format(seuil, digits = 15)))
   paste("=", txt)
 }
 

@@ -27412,18 +27412,45 @@ test_that("Variables réponse : dates et texte offerts et convertis ; p et norme
   expect_equal(hstat_as_numeric_fr(c("1", "-", "nd", "2,5")), c(1, NA, NA, 2.5))
   # Au ras du seuil, le sens suit p ; aucun gabarit ne repete le seuil.
   expect_identical(hstat_p_egal(0.0499999999999995), "< 0.05")
-  expect_identical(hstat_p_egal(0.0500000000000005, seuil = 0.0500000000000009), "< 0.0500000000000009")
-  expect_identical(hstat_p_egal(0.0500000000000009, seuil = 0.0500000000000005), ">= 0.0500000000000005")
+  # Le seuil du repli s'ecrit a sa precision : arrondi a 7 chiffres, il vaudrait 0.05.
+  expect_identical(hstat_p_egal(0.05 + 3e-14, seuil = 0.05 + 2e-14),
+                   paste(">=", format(0.05 + 2e-14, digits = 15)))
   expect_false(grepl("< 0.05 < 0.05", interpret_normality(0.0499999999999995), fixed = TRUE))
   # Le test a une norme suit son niveau de confiance et se traduit.
   set.seed(4)
-  x <- stats::rnorm(20, 10.5, 1)
+  x <- 10.5 + as.numeric(scale(stats::rnorm(20)))
   p <- stats::t.test(x, mu = 10)$p.value
   expect_true(p > 0.01 && p < 0.05)
   r95 <- hstat_ref_test(x, mu = 10, method = "ttest", conf.level = 0.95)
   r99 <- hstat_ref_test(x, mu = 10, method = "ttest", conf.level = 0.99)
   expect_match(r95$interpretation, "est significatif", fixed = TRUE)
   expect_match(r99$interpretation, "aucun écart significatif", fixed = TRUE)
+})
+
+test_that("Le module offre et teste une réponse en dates ou en texte", {
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(6)
+  g <- rep(c("A", "B", "C"), each = 8)
+  y <- round(stats::rnorm(24, c(A = 8.5, B = 9.5, C = 11)[g], 0.7), 2)
+  df <- data.frame(Groupe = g, Rdt = sub(".", ",", as.character(y), fixed = TRUE),
+                   Flo = as.Date("2024-05-01") + round(y * 3), Nom = paste0("p", 1:24),
+                   stringsAsFactors = FALSE)
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- df; vals$filteredData <- df
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    html <- paste(unlist(output$responseVarSelect), collapse = " ")
+    expect_match(html, "Rdt", fixed = TRUE)
+    expect_match(html, "Flo", fixed = TRUE)
+    expect_false(grepl("\"Nom\"", html))
+    session$setInputs(responseVar = c("Rdt", "Flo"), factorVar = "Groupe")
+    session$setInputs(testKruskal = 1)
+    r <- values$testResultsDF
+    ref_r <- stats::kruskal.test(y ~ factor(g))$statistic
+    ref_f <- stats::kruskal.test(as.numeric(df$Flo) ~ factor(g))$statistic
+    expect_equal(unname(r$Statistique[r$Variable == "Rdt"]), round(unname(ref_r), 4))
+    expect_equal(unname(r$Statistique[r$Variable == "Flo"]), round(unname(ref_f), 4))
+  })
 })
 
 test_that("Le modèle mixte ajuste la colonne que la garde a jugée", {
