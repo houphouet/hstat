@@ -27775,3 +27775,55 @@ test_that("Le module Corrélations compare la corrélation entre les modalités 
     expect_true(nchar(as.character(output$corGrInterpretation$html)) > 0)
   })
 })
+
+test_that("Le post-hoc LM/GLM lit les prédicteurs d'un modèle mixte (objet S4)", {
+  # `model$model` leve « $ operator not defined for this S4 class » sur un
+  # lmerMod : le post-hoc tombait apres un LMM. La lecture passe par
+  # model.frame() et terms(), et l'effet aleatoire n'est pas un predicteur.
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("lme4")
+  skip_if_not_installed("lmerTest")
+  skip_if_not_installed("emmeans")
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  set.seed(42)
+  bloc <- rep(paste0("B", 1:4), each = 15)
+  trt  <- rep(rep(c("T0", "T1", "T2"), each = 5), 4)
+  df <- data.frame(Bloc = bloc, Traitement = trt,
+                   Rendement = 5 + stats::rnorm(4, 0, 1.5)[as.integer(factor(bloc))] +
+                     c(T0 = 0, T1 = 1.2, T2 = 2)[trt] + stats::rnorm(60, 0, 0.8),
+                   x = stats::rnorm(60), stringsAsFactors = FALSE)
+  m <- lmerTest::lmer(Rendement ~ Traitement + x + (1 | Bloc), data = df)
+  expect_true(isS4(m))
+  expect_identical(identify_categorical_predictors(m), "Traitement")
+  expect_identical(hstat_type_modele(m), "LMM")
+  expect_identical(identify_categorical_predictors(stats::lm(Rendement ~ Traitement + x, df)),
+                   "Traitement")
+  expect_identical(identify_categorical_predictors(NULL), character(0))
+
+  suppressMessages(hstat_installer_replis_ui())
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- df; vals$filteredData <- df
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    session$setInputs(responseVar = "Rendement", factorVar = "Traitement",
+                      glmmEngine = "lme4", glmmFamily = "gaussian", glmmLink = "auto",
+                      glmmRandom = "Bloc", glmmRandomCustom = "", interaction = FALSE)
+    session$setInputs(testLMM = 1)
+    expect_true(isS4(values$modelList[[1]]))
+    session$setInputs(multiResponse = "Rendement", multiFactor = "Traitement",
+                      testType = "param", multiTest = "lm_emmeans",
+                      multiParamAdjust = "tukey")
+    session$setInputs(runMultiple = 1)
+    r <- values$lmPostHocResults
+    expect_false(is.null(r))
+    expect_identical(r[[1]]$predictor, "Traitement")
+    expect_identical(r[[1]]$model_type, "LMM")
+    expect_false(is.null(r[[1]]$pairs))
+    # Les moyennes observees se lisent aussi sur un modele mixte.
+    l <- r[[1]]$letters
+    expect_true("Moyenne_pm_SD" %in% names(l))
+    obs <- tapply(df$Rendement, df$Traitement, mean)
+    expect_equal(as.numeric(sub(" .*", "", l$Moyenne_pm_SD[match(names(obs), l$Niveau)])),
+                 as.numeric(round(obs, 3)), tolerance = 1e-9)
+  })
+})

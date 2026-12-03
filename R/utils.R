@@ -4699,17 +4699,33 @@ permanova_simple_effects <- function(df, response, fixed, tested,
   out
 }
 
-#' Identifie les predicteurs categoriels dans un modele lm/glm
-#' @param model modele lm ou glm ajuste
+#' Identifie les predicteurs categoriels des effets fixes d'un modele
+#' Passe par model.frame() et terms() : `$` leve sur un modele S4 (lme4).
+#' @param model modele lm, glm, lmerMod, glmerMod ou glmmTMB ajuste
 #' @return character vector des noms des predicteurs categoriels
 identify_categorical_predictors <- function(model) {
-  if (is.null(model) || is.null(model$model)) return(character(0))
-  mf <- model$model
-  preds <- setdiff(names(mf), names(mf)[1])
+  if (is.null(model)) return(character(0))
+  mf <- tryCatch(stats::model.frame(model), error = function(e) NULL)
+  tt <- tryCatch(stats::terms(model), error = function(e) NULL)
+  if (is.null(mf) || is.null(tt) || !ncol(mf)) return(character(0))
+  # Les seuls effets fixes : un facteur de groupement aleatoire n'est pas un
+  # predicteur, et terms() d'un modele mixte ne le porte pas.
+  preds <- intersect(attr(tt, "term.labels"), setdiff(names(mf), names(mf)[1]))
   preds[vapply(preds, function(p) {
     v <- mf[[p]]
     is.factor(v) || is.character(v) || is.logical(v)
   }, logical(1))]
+}
+
+#' Nom court d'un modele pour l'affichage du post-hoc
+hstat_type_modele <- function(model) {
+  if (inherits(model, "glmerMod")) return("GLMM")
+  if (inherits(model, "merMod")) return("LMM")
+  if (inherits(model, "glmmTMB")) {
+    fam <- tryCatch(stats::family(model)$family, error = function(e) "")
+    return(if (identical(fam, "gaussian")) "LMM" else "GLMM")
+  }
+  if (inherits(model, "glm")) "GLM" else "LM"
 }
 
 #' Comparaisons par paires sur un predicteur categoriel (emmeans-based)
@@ -4778,7 +4794,7 @@ lm_cld_letters <- function(model, predictor, adjust = "tukey", digits = 3) {
     df_out$Groupes <- trimws(df_out$Groupes)
   
   # Moyennes observees par niveau (depuis les donnees du modele) + SD / SE
-  mf <- tryCatch(model$model, error = function(e) NULL)
+  mf <- tryCatch(stats::model.frame(model), error = function(e) NULL)
   if (!is.null(mf) && predictor %in% names(mf)) {
     resp_name <- names(mf)[1]
     y <- mf[[resp_name]]
