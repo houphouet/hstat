@@ -12789,3 +12789,24 @@ Quatre décisions, chacune testée :
 La réponse se lit par `.donnees_tests()`, comme les autres tests : une
 colonne en facteur ou en texte se lit par ses valeurs, plus par ses codes.
 Quatre mutations attrapées.
+
+### Plusieurs facteurs : séparément, croisés, ou les deux (1.71.0)
+
+Demandé à l'écran : quand plus d'un facteur est choisi, prendre en compte
+l'analyse de plusieurs facteurs. « Avec plusieurs facteurs »
+(`refModeFacteurs`, n'apparaît qu'à partir de deux facteurs) reprend les modes
+de la corrélation par modalités (`HSTAT_COR_GROUPES_MODES`) : chaque facteur
+séparément, leur croisement — une ligne par combinaison de modalités observée,
+« Variete × Dose = V1 | 2 » —, ou les deux, le défaut.
+`hstat_groupements_facteurs()` (`R/utils.R`) rend un groupement par entrée, et
+chacun passe par `hstat_ref_par_modalite()` : la correction porte sur les
+modalités d'un groupement, une cellule d'une seule valeur garde sa ligne et
+son motif, et le plafond de 50 vaut pour les cellules du croisement.
+
+Le croisement garde l'ordre des nombres de chaque facteur (`lex.order`,
+`.hstat_synth_niveaux()`). Mutant équivalent, documenté : sans
+`.hstat_synth_niveaux()`, `interaction()` ordonne déjà un numérique ; seule une
+date-heure se grouperait autrement. Le test vérifie chaque cellule contre
+`t.test()`, et le module sous les trois modes ; deux mutations attrapées (mode
+ignoré, ordre lexical perdu). Les proportions ne prennent pas de facteur : leur
+comparaison porte sur les modalités de la variable elle-même.

@@ -27876,6 +27876,37 @@ test_that("Comparaison a une norme : chaque modalite d'un facteur est testee con
   expect_match(ot[[1]]$res$interpretation, "+/- 2", fixed = TRUE)
 })
 
+test_that("Comparaison a une norme : plusieurs facteurs, separes, croises ou les deux", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  set.seed(21)
+  d <- data.frame(Variete = rep(c("V1", "V2"), each = 12),
+                  Dose = rep(rep(c(10, 2, 5), each = 4), 2),
+                  stringsAsFactors = FALSE)
+  d$Y <- stats::rnorm(24, 10 + (d$Variete == "V2") * 3 + d$Dose / 5)
+  sep <- hstat_groupements_facteurs(d, c("Variete", "Dose"), "separe")
+  expect_equal(names(sep), c("Variete", "Dose"))
+  cro <- hstat_groupements_facteurs(d, c("Variete", "Dose"), "croise")
+  expect_equal(names(cro), "Variete × Dose")
+  # Le croisement garde l'ordre des nombres dans chaque facteur.
+  expect_equal(levels(cro[[1]]), c("V1 | 2", "V1 | 5", "V1 | 10",
+                                   "V2 | 2", "V2 | 5", "V2 | 10"))
+  deux <- hstat_groupements_facteurs(d, c("Variete", "Dose"), "les_deux")
+  expect_equal(names(deux), c("Variete", "Dose", "Variete × Dose"))
+  # Un mode inconnu vaut « les deux » ; un seul facteur ne se croise pas.
+  expect_equal(names(hstat_groupements_facteurs(d, c("Variete", "Dose"), "x")),
+               names(deux))
+  expect_equal(names(hstat_groupements_facteurs(d, "Dose", "croise")), "Dose")
+  # Chaque cellule du croisement est le test a un echantillon sur ses valeurs.
+  out <- hstat_ref_par_modalite(d$Y, cro[[1]], mu = 10, method = "ttest")
+  expect_equal(length(out), 6L)
+  for (o in out) {
+    p <- strsplit(o$modalite, " | ", fixed = TRUE)[[1]]
+    xi <- d$Y[d$Variete == p[1] & d$Dose == as.numeric(p[2])]
+    expect_equal(o$res$p.value, stats::t.test(xi, mu = 10)$p.value, tolerance = 1e-12)
+  }
+})
+
 test_that("Comparaison a une norme : la proportion de chaque modalite est testee", {
   v <- c(rep("A", 30), rep("B", 15), rep("C", 5), NA)
   out <- hstat_ref_prop_modalites(v, p0 = 1/3, method = "binom", ajustement = "holm")
@@ -27916,8 +27947,24 @@ test_that("Le module compare la norme a chaque modalite du facteur, et a toutes 
     session$setInputs(refAjust = "holm", testRefT = 2)
     expect_equal(values$testResultsDF$p_value, stats::p.adjust(det$p_value, "holm"))
     expect_true("p_ajustee" %in% names(values$refTestDetails))
+    # Deux facteurs : chacun seul puis leur croisement, par defaut.
+    session$setInputs(factorVar = c("Variete", "Classe"), refAjust = "none",
+                      testRefT = 3)
+    r3 <- values$testResultsDF
+    nc <- nrow(unique(d[c("Variete", "Classe")]))
+    expect_equal(nrow(r3), 3L + 3L + nc)
+    expect_equal(sum(grepl("^Variete × Classe = ", r3$Facteur)), nc)
+    i <- which(values$refTestDetails$Modalite == "V2 | b")
+    expect_equal(values$refTestDetails$p_value[i],
+                 stats::t.test(d$Rendement[d$Variete == "V2" & d$Classe == "b"], mu = 10)$p.value,
+                 tolerance = 1e-12)
+    session$setInputs(refModeFacteurs = "croise", testRefT = 4)
+    expect_equal(nrow(values$testResultsDF), nc)
+    session$setInputs(refModeFacteurs = "separe", testRefT = 5)
+    expect_equal(nrow(values$testResultsDF), 6L)
+    session$setInputs(factorVar = "Variete")
     # Decoche : l'echantillon entier, comme avant.
-    session$setInputs(refParModalite = FALSE, testRefT = 3)
+    session$setInputs(refParModalite = FALSE, testRefT = 6)
     expect_equal(nrow(values$testResultsDF), 1L)
 
     # Proportion : toutes les modalites, une a une.

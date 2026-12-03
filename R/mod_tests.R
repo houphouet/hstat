@@ -275,11 +275,15 @@ mod_tests_ui <- function(id) {
                                    shiny::checkboxInput(ns("refParModalite"),
                                                "Comparer chaque modalité du ou des facteurs à la norme",
                                                value = TRUE),
+                                   shiny::conditionalPanel(ns = ns,
+                                       condition = "input.refParModalite && input.factorVar && input.factorVar.length > 1",
+                                       shiny::radioButtons(ns("refModeFacteurs"), "Avec plusieurs facteurs :",
+                                                   choices = HSTAT_COR_GROUPES_MODES, selected = "les_deux")),
                                    shiny::selectInput(ns("refAjust"), "Correction pour plusieurs modalités :",
                                                choices = HSTAT_REF_AJUSTEMENTS, selected = "none"),
                                    shiny::div(style = "font-size:11px; color:#5f6b7a; margin-top:-4px; margin-bottom:6px;",
                                        shiny::icon("circle-info"),
-                                       shiny::span("Les facteurs sont ceux choisis dans « Facteur(s) » : chaque modalité est testée contre la norme. Sans facteur, l'échantillon entier est comparé.")),
+                                       shiny::span("Les facteurs sont ceux choisis dans « Facteur(s) » : chaque modalité est testée contre la norme. Avec plusieurs facteurs, chacun séparément, leur croisement (une ligne par combinaison de modalités), ou les deux. Sans facteur, l'échantillon entier est comparé.")),
                                    shiny::div(style = "font-size:11px; color:#5f6b7a; margin-top:-4px;",
                                        shiny::icon("circle-info"),
                                        paste(" L'écart-type ne sert qu'au test z et au Chi² de variance ;",
@@ -2981,11 +2985,13 @@ mod_tests_server <- function(id, values) {
   }
   .run_ref_modalites <- function(df, method, mu, sigma, margin, fac) {
     aj <- .ref_ajust()
+    mode <- as.character(input$refModeFacteurs %||% "les_deux")[1]
+    grp <- hstat_groupements_facteurs(df, fac, mode)
     rows <- list(); details <- list(); notes <- character(0); synth <- list()
     for (var in input$responseVar) {
-      for (f in fac) {
+      for (f in names(grp)) {
         out <- tryCatch(
-          hstat_ref_par_modalite(df[[var]], df[[f]], mu = mu, method = method,
+          hstat_ref_par_modalite(df[[var]], grp[[f]], mu = mu, method = method,
                                  alternative = .ref_alt(), conf.level = .ref_conf(),
                                  sigma = if (is.na(sigma)) NULL else sigma,
                                  margin = if (is.na(margin)) NULL else margin,

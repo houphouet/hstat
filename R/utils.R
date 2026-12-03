@@ -6035,6 +6035,22 @@ hstat_ref_par_modalite <- function(x, g, mu = 0, method = "ttest",
   out
 }
 
+# Groupements a confronter a la norme : chaque facteur seul, leur croisement,
+# ou les deux (modes de HSTAT_COR_GROUPES_MODES). Un facteur seul garde ses
+# valeurs, que hstat_ref_par_modalite() ordonne ; le croisement est un facteur.
+hstat_groupements_facteurs <- function(df, facteurs, mode = "les_deux") {
+  facteurs <- intersect(facteurs, names(df))
+  if (!(mode %in% HSTAT_COR_GROUPES_MODES)) mode <- "les_deux"
+  out <- list()
+  if (mode %in% c("separe", "les_deux") || length(facteurs) < 2L)
+    for (f in facteurs) out[[f]] <- df[[f]]
+  if (mode %in% c("croise", "les_deux") && length(facteurs) >= 2L)
+    out[[paste(facteurs, collapse = " × ")]] <- interaction(
+      lapply(facteurs, function(f) .hstat_synth_niveaux(df[[f]])),
+      sep = " | ", lex.order = TRUE, drop = TRUE)
+  out
+}
+
 # La proportion de chaque modalite d'une variable qualitative, confrontee a p0.
 hstat_ref_prop_modalites <- function(v, p0 = 0.5, method = "binom",
                                      alternative = "two.sided", conf.level = 0.95,
