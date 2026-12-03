@@ -12751,3 +12751,41 @@ moyennes observées ± ET / ES disparaissaient du tableau des lettres. Le type
 affiché suit le modèle (`hstat_type_modele()` : LM, GLM, LMM, GLMM). Le test
 rejoue le chemin du journal — LMM puis post-hoc — et échoue sur l'ancien code
 avec le message exact ; les deux corrections sont gardées par mutation.
+
+## Comparaison à une norme, modalité par modalité (1.70.0)
+
+Demandé à l'écran : quand la variable catégorielle porte plusieurs modalités,
+confronter d'office la norme aux valeurs de chaque modalité.
+
+- **Tests quantitatifs** (t, z, TOST, variance, Wilcoxon signé, signe) : avec
+  un ou plusieurs facteurs choisis dans « Facteur(s) » et la case « Comparer
+  chaque modalité du ou des facteurs à la norme » (cochée par défaut), chaque
+  modalité de chaque facteur est testée contre la norme
+  (`hstat_ref_par_modalite()`, `R/utils.R`). Sans facteur, ou case décochée,
+  l'échantillon entier, comme avant.
+- **Proportions** (binomial, chi², Poisson) : « Toutes les modalités, une à
+  une » est le premier choix, présélectionné dès qu'il y en a plusieurs
+  (`hstat_ref_prop_modalites()`) : la proportion de chaque modalité contre p0.
+
+Quatre décisions, chacune testée :
+
+1. **Chaque ligne est exactement le test à un échantillon sur la modalité** :
+   le test le confronte à `t.test()` et `binom.test()` au chiffre près.
+2. **Plusieurs modalités contre une même norme forment une famille** : la
+   correction se choisit (`HSTAT_REF_AJUSTEMENTS`, aucune par défaut). Corrigée,
+   la p-value affichée est la corrigée, et **l'interprétation est réécrite sur
+   elle** (`.hstat_ref_reinterp()`) : un verdict tiré de la p brute à côté
+   d'une p corrigée non significative se contredirait. Le test prend une graine
+   où une modalité a p < 0,05 et p corrigée ≥ 0,05 — sans elle, il passerait
+   sans la réécriture. Le TOST se réinterprète avec sa marge
+   (`.hstat_ref_interp_tost()`, sortie de `hstat_ref_test()`).
+3. **Une modalité non testable garde sa ligne et son motif** ; une valeur sans
+   modalité est comptée ; au-delà de `HSTAT_REF_MODALITES_MAX` (50) modalités,
+   refus nommé. Un facteur numérique garde l'ordre des nombres.
+4. **La synthèse porte une table par modalité** (`hstat_synthese_reference(facteur = )`),
+   « Facteur = modalité », et le détail gagne les colonnes `Facteur` et
+   `Modalite` (`p_ajustee` quand une correction est choisie).
+
+La réponse se lit par `.donnees_tests()`, comme les autres tests : une
+colonne en facteur ou en texte se lit par ses valeurs, plus par ses codes.
+Quatre mutations attrapées.

@@ -27827,3 +27827,105 @@ test_that("Le post-hoc LM/GLM lit les prédicteurs d'un modèle mixte (objet S4)
                  as.numeric(round(obs, 3)), tolerance = 1e-9)
   })
 })
+
+test_that("Comparaison a une norme : chaque modalite d'un facteur est testee contre la norme", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  # Graine choisie pour qu'une modalite ait p < 0,05 et p corrigee >= 0,05.
+  set.seed(13)
+  g <- rep(c("V1", "V2", "V3"), each = 8)
+  y <- stats::rnorm(24, rep(c(10, 10.9, 14), each = 8), 1)
+  out <- hstat_ref_par_modalite(y, g, mu = 10, method = "ttest")
+  expect_equal(vapply(out, `[[`, "", "modalite"), c("V1", "V2", "V3"))
+  # Chaque ligne est exactement le test a un echantillon sur la modalite.
+  for (o in out) {
+    ref <- stats::t.test(y[g == o$modalite], mu = 10)
+    expect_equal(o$res$p.value, ref$p.value, tolerance = 1e-12)
+    expect_equal(o$res$estimate, unname(ref$estimate), tolerance = 1e-12)
+    expect_equal(o$p_ajustee, o$res$p.value)
+  }
+  expect_identical(attr(out, "ajustement"), "none")
+
+  # La correction porte sur la famille des modalites, et le verdict la suit.
+  p <- vapply(out, function(o) o$res$p.value, 0)
+  aj <- hstat_ref_par_modalite(y, g, mu = 10, method = "ttest", ajustement = "bonferroni")
+  pa <- vapply(aj, `[[`, 0, "p_ajustee")
+  expect_equal(pa, stats::p.adjust(p, "bonferroni"))
+  expect_false(isTRUE(all.equal(pa, p)))
+  i <- which(p < 0.05 & pa >= 0.05)
+  expect_true(length(i) >= 1L)
+  expect_match(aj[[i[1]]]$res$interpretation, "aucun écart significatif", fixed = TRUE)
+  expect_match(out[[i[1]]]$res$interpretation, "est significatif", fixed = TRUE)
+
+  # Une modalite d'une seule valeur garde sa ligne et son motif, les autres passent.
+  g2 <- c(g, "V4"); y2 <- c(y, 3)
+  o2 <- hstat_ref_par_modalite(y2, g2, mu = 10)
+  expect_null(o2[[4]]$res)
+  expect_true(nzchar(o2[[4]]$erreur))
+  expect_false(is.null(o2[[1]]$res))
+  # Un facteur numerique garde l'ordre des nombres ; un identifiant est refuse.
+  o3 <- hstat_ref_par_modalite(c(1:6, 1:6), rep(c(10, 2, 5), 4), mu = 3)
+  expect_equal(vapply(o3, `[[`, "", "modalite"), c("2", "5", "10"))
+  expect_error(hstat_ref_par_modalite(1:120, rep(1:60, 2), mu = 0), "60")
+  # Une valeur sans modalite est comptee.
+  o4 <- hstat_ref_par_modalite(c(y, 5), c(g, NA), mu = 10)
+  expect_equal(attr(o4, "sans_modalite"), 1L)
+  # Un TOST corrige se reinterprete avec sa marge.
+  ot <- hstat_ref_par_modalite(y, g, mu = 10, method = "tost", margin = 2,
+                               ajustement = "holm")
+  expect_match(ot[[1]]$res$interpretation, "+/- 2", fixed = TRUE)
+})
+
+test_that("Comparaison a une norme : la proportion de chaque modalite est testee", {
+  v <- c(rep("A", 30), rep("B", 15), rep("C", 5), NA)
+  out <- hstat_ref_prop_modalites(v, p0 = 1/3, method = "binom", ajustement = "holm")
+  expect_equal(vapply(out, `[[`, "", "modalite"), c("A", "B", "C"))
+  expect_equal(vapply(out, `[[`, 0, "k"), c(30, 15, 5))
+  p <- vapply(c(30, 15, 5), function(k) stats::binom.test(k, 50, 1/3)$p.value, 0)
+  expect_equal(vapply(out, function(o) o$res$p.value, 0), p, tolerance = 1e-12)
+  expect_equal(vapply(out, `[[`, 0, "p_ajustee"), stats::p.adjust(p, "holm"))
+})
+
+test_that("Le module compare la norme a chaque modalite du facteur, et a toutes les modalites d'une proportion", {
+  skip_if_not_installed("shinydashboard")
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  set.seed(4)
+  d <- data.frame(Variete = rep(c("V1", "V2", "V3"), each = 6),
+                  Rendement = stats::rnorm(18, rep(c(10, 12, 16), each = 6)),
+                  Classe = rep(c("a", "b", "c", "a", "a", "b"), 3),
+                  stringsAsFactors = FALSE)
+  suppressMessages(hstat_installer_replis_ui())
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    session$setInputs(responseVar = "Rendement", factorVar = "Variete",
+                      refValue = 10, refAlt = "two.sided", refConf = 0.95,
+                      refParModalite = TRUE, refAjust = "none")
+    session$setInputs(testRefT = 1)
+    r <- values$testResultsDF
+    expect_equal(nrow(r), 3L)
+    expect_true(all(grepl("^Variete = V[123] ", r$Facteur)))
+    det <- values$refTestDetails
+    expect_equal(det$Modalite, c("V1", "V2", "V3"))
+    expect_equal(det$p_value[3], stats::t.test(d$Rendement[d$Variete == "V3"], mu = 10)$p.value,
+                 tolerance = 1e-12)
+    # La synthese porte une table par modalite.
+    s <- hstat_posthoc_synthese(.synthese_courante(), "ecart_type", 2)
+    expect_equal(length(s), 3L)
+    # Holm : la p-value affichee est la corrigee.
+    session$setInputs(refAjust = "holm", testRefT = 2)
+    expect_equal(values$testResultsDF$p_value, stats::p.adjust(det$p_value, "holm"))
+    expect_true("p_ajustee" %in% names(values$refTestDetails))
+    # Decoche : l'echantillon entier, comme avant.
+    session$setInputs(refParModalite = FALSE, testRefT = 3)
+    expect_equal(nrow(values$testResultsDF), 1L)
+
+    # Proportion : toutes les modalites, une a une.
+    session$setInputs(refPropVar = "Classe", refPropLevel = ".toutes",
+                      refPropP0 = 1/3, refAjust = "none")
+    session$setInputs(testRefBinom = 1)
+    r2 <- values$testResultsDF
+    expect_equal(r2$Variable, c("Classe = a", "Classe = b", "Classe = c"))
+    expect_equal(r2$p_value[1], stats::binom.test(9, 18, 1/3)$p.value, tolerance = 1e-12)
+  })
+})

@@ -272,6 +272,14 @@ mod_tests_ui <- function(id) {
                                                selected = "two.sided"),
                                    shiny::sliderInput(ns("refConf"), "Niveau de confiance :",
                                                min = 0.80, max = 0.99, value = 0.95, step = 0.01),
+                                   shiny::checkboxInput(ns("refParModalite"),
+                                               "Comparer chaque modalité du ou des facteurs à la norme",
+                                               value = TRUE),
+                                   shiny::selectInput(ns("refAjust"), "Correction pour plusieurs modalités :",
+                                               choices = HSTAT_REF_AJUSTEMENTS, selected = "none"),
+                                   shiny::div(style = "font-size:11px; color:#5f6b7a; margin-top:-4px; margin-bottom:6px;",
+                                       shiny::icon("circle-info"),
+                                       shiny::span("Les facteurs sont ceux choisis dans « Facteur(s) » : chaque modalité est testée contre la norme. Sans facteur, l'échantillon entier est comparé.")),
                                    shiny::div(style = "font-size:11px; color:#5f6b7a; margin-top:-4px;",
                                        shiny::icon("circle-info"),
                                        paste(" L'écart-type ne sert qu'au test z et au Chi² de variance ;",
@@ -2922,10 +2930,16 @@ mod_tests_server <- function(id, values) {
                              "strictement positive."), type = "error")
       return()
     }
+    df <- .donnees_tests()
+    fac <- if (isTRUE(input$refParModalite)) intersect(input$factorVar, names(df)) else character(0)
+    if (length(fac)) {
+      .run_ref_modalites(df, method, mu, sigma, margin, fac)
+      return()
+    }
     rows <- list(); details <- list(); notes <- character(0); synth <- list()
     for (var in input$responseVar) {
       res <- tryCatch(
-        hstat_ref_test(values$filteredData[[var]], mu = mu, method = method,
+        hstat_ref_test(df[[var]], mu = mu, method = method,
                        alternative = .ref_alt(), conf.level = .ref_conf(),
                        sigma = if (is.na(sigma)) NULL else sigma,
                        margin = if (is.na(margin)) NULL else margin),
@@ -2944,7 +2958,7 @@ mod_tests_server <- function(id, values) {
       # dispersion » : sa reference est une variance.
       if (method != "variance")
         synth[[var]] <- hstat_synthese_reference(
-          values$filteredData[[var]], var, res$reference, res$statistic,
+          df[[var]], var, res$reference, res$statistic,
           if (is.na(res$parameter)) NA else hstat_ddl_fmt(res$parameter), res$p.value,
           symbole = switch(method, ztest = "z", wilcoxon = "V", sign = "S", "t"),
           # Les lettres ne se posent que pour un test sur la MOYENNE (t, z).
@@ -2955,13 +2969,78 @@ mod_tests_server <- function(id, values) {
     if (length(rows)) .poser_synthese(.hstat_synth_empiler(synth))
   }
 
+  # Chaque modalite de chaque facteur confrontee a la norme.
+  .ref_ajust <- function() {
+    a <- as.character(input$refAjust %||% "none")[1]
+    if (a %in% HSTAT_REF_AJUSTEMENTS) a else "none"
+  }
+  .ref_ajust_note <- function(aj, n, quoi) {
+    if (aj == "none" || n < 2L) return(character(0))
+    trf("p-values corrigées par la méthode %s sur les %d modalités de « %s » : le verdict suit la p-value corrigée.",
+        names(HSTAT_REF_AJUSTEMENTS)[match(aj, HSTAT_REF_AJUSTEMENTS)], n, quoi)
+  }
+  .run_ref_modalites <- function(df, method, mu, sigma, margin, fac) {
+    aj <- .ref_ajust()
+    rows <- list(); details <- list(); notes <- character(0); synth <- list()
+    for (var in input$responseVar) {
+      for (f in fac) {
+        out <- tryCatch(
+          hstat_ref_par_modalite(df[[var]], df[[f]], mu = mu, method = method,
+                                 alternative = .ref_alt(), conf.level = .ref_conf(),
+                                 sigma = if (is.na(sigma)) NULL else sigma,
+                                 margin = if (is.na(margin)) NULL else margin,
+                                 ajustement = aj),
+          error = function(e) hstat_err_fr(e))
+        if (is.character(out)) {
+          rows[[length(rows) + 1L]] <- data.frame(
+            Test = .ref_method_label(method), Variable = var, Facteur = f,
+            Statistique = NA_real_, ddl = NA_real_, p_value = NA_real_,
+            Interpretation = out, stringsAsFactors = FALSE)
+          next
+        }
+        for (o in out) {
+          lbl <- trf("%s = %s (référence = %s)", f, o$modalite, format(mu))
+          if (is.null(o$res)) {
+            rows[[length(rows) + 1L]] <- data.frame(
+              Test = .ref_method_label(method), Variable = var, Facteur = lbl,
+              Statistique = NA_real_, ddl = NA_real_, p_value = NA_real_,
+              Interpretation = o$erreur, stringsAsFactors = FALSE)
+            next
+          }
+          p_aff <- if (aj == "none") o$res$p.value else o$p_ajustee
+          row <- hstat_ref_result_row(o$res, var, reference_label = lbl)
+          row$p_value <- p_aff
+          rows[[length(rows) + 1L]] <- row
+          det <- .ref_detail_row(o$res, var, facteur = f, modalite = o$modalite)
+          if (aj != "none") det$p_ajustee <- o$p_ajustee
+          details[[length(details) + 1L]] <- det
+          if (method != "variance")
+            synth[[length(synth) + 1L]] <- hstat_synthese_reference(
+              o$valeurs, var, o$res$reference, o$res$statistic,
+              if (is.na(o$res$parameter)) NA else hstat_ddl_fmt(o$res$parameter), p_aff,
+              symbole = switch(method, ztest = "z", wilcoxon = "V", sign = "S", "t"),
+              lettres = method %in% c("ttest", "ztest"),
+              facteur = trf("%s = %s", f, o$modalite))
+          if (!is.na(o$res$note)) notes <- c(notes, o$res$note)
+        }
+        notes <- c(notes, .ref_ajust_note(aj, attr(out, "n_tests"), f))
+        nm <- attr(out, "sans_modalite")
+        if (isTRUE(nm > 0))
+          notes <- c(notes, trf("%s : %d valeur(s) sans modalité de « %s », écartée(s).",
+                                var, nm, f))
+      }
+    }
+    .push_ref_results(rows, details, notes)
+    if (length(rows)) .poser_synthese(.hstat_synth_empiler(synth))
+  }
+
   # Ligne du tableau de detail (une par variable testee).
-  .ref_detail_row <- function(res, var) {
+  .ref_detail_row <- function(res, var, facteur = NULL, modalite = NULL) {
     ic <- if (is.na(res$conf.low) && is.na(res$conf.high)) "-"
           else sprintf("[%s ; %s]",
                        if (is.finite(res$conf.low)) signif(res$conf.low, 5) else "-Inf",
                        if (is.finite(res$conf.high)) signif(res$conf.high, 5) else "+Inf")
-    data.frame(
+    d <- data.frame(
       Variable     = var,
       Test         = res$test,
       n            = res$n,
@@ -2974,6 +3053,10 @@ mod_tests_server <- function(id, values) {
       Hypothese    = .hstat_ref_alt_label(res$alternative),
       p_value      = res$p.value,
       stringsAsFactors = FALSE)
+    if (!is.null(modalite))
+      d <- cbind(d[1], Facteur = facteur, Modalite = modalite, d[-1],
+                 stringsAsFactors = FALSE)
+    d
   }
 
   # Publie les résultats dans le tableau commun + le tableau de détail.
@@ -3031,9 +3114,12 @@ mod_tests_server <- function(id, values) {
     shiny::req(values$filteredData, input$refPropVar)
     lv <- unique(stats::na.omit(as.character(values$filteredData[[input$refPropVar]])))
     if (length(lv) == 0) return(NULL)
+    lv <- sort(lv)
+    # Plusieurs modalites : chacune est comparee a la norme, d'office.
+    choix <- if (length(lv) > 1) c(stats::setNames(".toutes", tr("Toutes les modalités, une à une")), lv) else lv
     shiny::selectInput(ns("refPropLevel"),
                 shiny::tagList(shiny::icon("check"), " Modalité comptée (« succès ») :"),
-                choices = sort(lv))
+                choices = choix, selected = choix[[1]])
   })
 
   .run_ref_prop <- function(method) {
@@ -3046,6 +3132,10 @@ mod_tests_server <- function(id, values) {
     if (is.na(p0) || p0 <= 0) {
       shiny::showNotification("Renseignez une proportion (ou un taux) de référence positive.",
                        type = "error")
+      return()
+    }
+    if (identical(input$refPropLevel, ".toutes")) {
+      .run_ref_prop_toutes(method, p0)
       return()
     }
     v <- as.character(values$filteredData[[input$refPropVar]])
@@ -3071,6 +3161,42 @@ mod_tests_server <- function(id, values) {
     .push_ref_results(stats::setNames(list(row), lbl),
                       stats::setNames(list(det), lbl),
                       if (is.na(res$note)) character(0) else res$note)
+  }
+
+  .run_ref_prop_toutes <- function(method, p0) {
+    aj <- .ref_ajust()
+    pv <- input$refPropVar
+    out <- tryCatch(
+      hstat_ref_prop_modalites(values$filteredData[[pv]], p0 = p0, method = method,
+                               alternative = .ref_alt(), conf.level = .ref_conf(),
+                               ajustement = aj),
+      error = function(e) hstat_err_fr(e))
+    if (is.character(out)) {
+      shiny::showNotification(out, type = "error", duration = 12)
+      return()
+    }
+    rows <- list(); details <- list(); notes <- character(0)
+    for (o in out) {
+      lbl <- paste0(pv, " = ", o$modalite)
+      if (is.null(o$res)) {
+        rows[[length(rows) + 1L]] <- data.frame(
+          Test = method, Variable = lbl, Facteur = trf("Référence = %s", format(p0)),
+          Statistique = NA_real_, ddl = NA_real_, p_value = NA_real_,
+          Interpretation = o$erreur, stringsAsFactors = FALSE)
+        next
+      }
+      row <- hstat_ref_result_row(o$res, lbl,
+               reference_label = trf("Référence = %s", format(p0)))
+      if (aj != "none") row$p_value <- o$p_ajustee
+      rows[[length(rows) + 1L]] <- row
+      det <- .ref_detail_row(o$res, lbl)
+      det$n <- o$n
+      if (aj != "none") det$p_ajustee <- o$p_ajustee
+      details[[length(details) + 1L]] <- det
+      if (!is.na(o$res$note)) notes <- c(notes, o$res$note)
+    }
+    notes <- c(notes, .ref_ajust_note(aj, attr(out, "n_tests"), pv))
+    .push_ref_results(rows, details, notes)
   }
 
   shiny::observeEvent(input$testRefBinom,   .run_ref_prop("binom"))

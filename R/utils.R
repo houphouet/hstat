@@ -5068,10 +5068,11 @@ hstat_synthese_groupes <- function(df, vars, fvars, res, symbole,
 
 # Comparaison a une norme : l'echantillon, puis la valeur de reference.
 hstat_synthese_reference <- function(x, var, reference, stat, ddl, p, symbole,
-                                     lettres = TRUE, libelle_ref = tr("Valeur de référence")) {
+                                     lettres = TRUE, libelle_ref = tr("Valeur de référence"),
+                                     facteur = tr("Comparaison à la norme")) {
   x <- suppressWarnings(as.numeric(x)); x <- x[is.finite(x)]
   if (length(x) < 1L) return(NULL)
-  .hstat_synth_bloc(tr("Comparaison à la norme"), c(tr("Échantillon observé"), libelle_ref),
+  .hstat_synth_bloc(facteur, c(tr("Échantillon observé"), libelle_ref),
                     c(mean(x), reference),
                     c(if (length(x) > 1) stats::sd(x) else NA_real_, NA_real_),
                     c(length(x), NA_real_), var, stat, ddl, p, symbole,
@@ -5713,6 +5714,19 @@ hstat_shapiro_groupes <- function(d, variables, facteurs,
         tr(label), format(mu), p_txt, obs)
 }
 
+# Interprétation du TOST : un p petit y conclut à l'équivalence.
+.hstat_ref_interp_tost <- function(p, m, margin, mu) {
+  if (p < 0.05)
+    sprintf(paste0("Équivalence démontrée (p = %s) : la moyenne observée (%s) ",
+                   "est comprise dans la marge de +/- %s autour de la norme (%s)."),
+            hstat_p_txt(p), format(round(m, 4)), format(margin), format(mu))
+  else
+    sprintf(paste0("Équivalence NON démontrée (p = %s) : on ne peut pas ",
+                   "conclure que la moyenne observée (%s) reste dans la marge ",
+                   "de +/- %s autour de la norme (%s)."),
+            hstat_p_txt(p), format(round(m, 4)), format(margin), format(mu))
+}
+
 # Enveloppe de sortie commune.
 .hstat_ref_out <- function(test, statistic, parameter, p.value, estimate,
                            reference, conf.int, effect, effect_label,
@@ -5845,17 +5859,7 @@ hstat_ref_test <- function(x, mu = 0, method = "ttest",
     p  <- max(lo$p.value, hi$p.value)
     # Intervalle de confiance a 1 - 2*alpha : convention TOST.
     ci <- stats::t.test(x, conf.level = 1 - 2 * (1 - conf.level))$conf.int
-    interp <- if (p < 0.05)
-      sprintf(paste0("Équivalence démontrée (p = %s) : la moyenne observée (%s) ",
-                     "est comprise dans la marge de +/- %s autour de la norme (%s)."),
-              hstat_p_txt(p), format(round(m, 4)), format(margin),
-              format(mu))
-    else
-      sprintf(paste0("Équivalence NON démontrée (p = %s) : on ne peut pas ",
-                     "conclure que la moyenne observée (%s) reste dans la marge ",
-                     "de +/- %s autour de la norme (%s)."),
-              hstat_p_txt(p), format(round(m, 4)), format(margin),
-              format(mu))
+    interp <- .hstat_ref_interp_tost(p, m, margin, mu)
     return(.hstat_ref_out(
       "TOST (équivalence à la norme)",
       # Statistique du test unilateral CONTRAIGNANT (celui de plus grande
@@ -5947,6 +5951,112 @@ hstat_ref_result_row <- function(res, variable, reference_label = NULL) {
     p_value     = res$p.value,
     Interpretation = res$interpretation,
     stringsAsFactors = FALSE)
+}
+
+# COMPARAISON A UNE NORME, MODALITE PAR MODALITE
+# Chaque modalite d'un facteur est confrontee a la meme norme : autant de tests
+# que de modalites, d'ou la correction proposee pour cette famille.
+HSTAT_REF_AJUSTEMENTS <- c("Aucune" = "none", "Holm" = "holm",
+                           "Bonferroni" = "bonferroni",
+                           "Benjamini-Hochberg (FDR)" = "BH")
+# Au-dela, la colonne n'est pas un facteur mais un identifiant.
+HSTAT_REF_MODALITES_MAX <- 50L
+
+# Libelle de l'interpretation, par nom de test rendu par le moteur.
+.HSTAT_REF_LIBELLES <- c(
+  "Test t (1 échantillon)"              = "Test t à un échantillon",
+  "Test z (1 échantillon, sigma connu)" = "Test z à un échantillon",
+  "Wilcoxon signé (1 échantillon)"      = "Test des rangs signés de Wilcoxon",
+  "Test du signe (1 échantillon)"       = "Test du signe",
+  "Chi² de conformité (variance)"       = "Test du Chi² de conformité d'une variance",
+  "Test de Poisson (taux vs référence)" = "Test de conformité d'un taux",
+  "Test binomial exact (proportion)"    = "Test binomial exact",
+  "Chi² de conformité (proportion)"     = "Test du Chi² de conformité d'une proportion")
+
+# Interpretation redigee sur une p-value ajustee : le verdict doit suivre la
+# p-value affichee, pas la brute.
+.hstat_ref_reinterp <- function(res, p, conf.level = 0.95, margin = NULL) {
+  if (grepl("TOST", res$test, fixed = TRUE))
+    return(.hstat_ref_interp_tost(p, res$estimate, margin, res$reference))
+  lab <- .HSTAT_REF_LIBELLES[res$test]
+  if (is.na(lab)) lab <- res$test
+  .hstat_ref_interp(unname(lab), p, res$estimate, res$reference, res$alternative,
+                    alpha = 1 - conf.level)
+}
+
+# Ajuste les p-values d'une famille de resultats (une entree par modalite).
+.hstat_ref_ajuster <- function(lignes, ajustement = "none", conf.level = 0.95,
+                               margin = NULL) {
+  aj <- if (ajustement %in% HSTAT_REF_AJUSTEMENTS) ajustement else "none"
+  p <- vapply(lignes, function(o) if (is.null(o$res)) NA_real_ else o$res$p.value,
+              numeric(1))
+  pa <- p
+  ok <- !is.na(p)
+  if (aj != "none" && any(ok)) pa[ok] <- stats::p.adjust(p[ok], aj)
+  for (i in seq_along(lignes)) {
+    lignes[[i]]$p_ajustee <- pa[i]
+    if (aj != "none" && !is.null(lignes[[i]]$res))
+      lignes[[i]]$res$interpretation <- .hstat_ref_reinterp(
+        lignes[[i]]$res, pa[i], conf.level, margin)
+  }
+  attr(lignes, "ajustement") <- aj
+  attr(lignes, "n_tests") <- sum(ok)
+  lignes
+}
+
+# Une mesure confrontee a la norme dans chaque modalite de `g`.
+hstat_ref_par_modalite <- function(x, g, mu = 0, method = "ttest",
+                                   alternative = "two.sided", conf.level = 0.95,
+                                   sigma = NULL, margin = NULL,
+                                   ajustement = "none") {
+  x <- hstat_reponse_numerique(x)
+  if (length(x) != length(g))
+    stop(hstat_refus(tr("La mesure et le facteur n'ont pas le même nombre de lignes.")))
+  gg <- .hstat_synth_niveaux(g)
+  garde <- !is.na(gg)
+  niv <- levels(droplevels(gg[garde]))
+  if (!length(niv))
+    stop(hstat_refus(tr("Le facteur ne porte aucune modalité renseignée.")))
+  if (length(niv) > HSTAT_REF_MODALITES_MAX)
+    stop(hstat_refus(trf("Le facteur compte %d modalités (plafond : %d) : c'est un identifiant plutôt qu'un facteur.",
+                         length(niv), HSTAT_REF_MODALITES_MAX)))
+  lignes <- lapply(niv, function(l) {
+    xi <- x[garde & gg == l]
+    r <- tryCatch(hstat_ref_test(xi, mu = mu, method = method,
+                                 alternative = alternative, conf.level = conf.level,
+                                 sigma = sigma, margin = margin),
+                  error = function(e) hstat_err_fr(e))
+    list(modalite = l, valeurs = xi[is.finite(xi)],
+         res = if (is.list(r)) r else NULL,
+         erreur = if (is.character(r)) r else NA_character_)
+  })
+  out <- .hstat_ref_ajuster(lignes, ajustement, conf.level, margin)
+  attr(out, "sans_modalite") <- sum(!garde & is.finite(x))
+  out
+}
+
+# La proportion de chaque modalite d'une variable qualitative, confrontee a p0.
+hstat_ref_prop_modalites <- function(v, p0 = 0.5, method = "binom",
+                                     alternative = "two.sided", conf.level = 0.95,
+                                     ajustement = "none") {
+  gg <- .hstat_synth_niveaux(v)
+  gg <- droplevels(gg[!is.na(gg)])
+  n <- length(gg)
+  if (!n) stop(hstat_refus(tr("Aucune observation valide pour cette variable.")))
+  niv <- levels(gg)
+  if (length(niv) > HSTAT_REF_MODALITES_MAX)
+    stop(hstat_refus(trf("La variable compte %d modalités (plafond : %d) : c'est un identifiant plutôt qu'une variable qualitative.",
+                         length(niv), HSTAT_REF_MODALITES_MAX)))
+  k <- tabulate(gg, nbins = length(niv))
+  lignes <- lapply(seq_along(niv), function(i) {
+    r <- tryCatch(hstat_ref_prop_test(k[i], n, p0 = p0, method = method,
+                                      alternative = alternative, conf.level = conf.level),
+                  error = function(e) hstat_err_fr(e))
+    list(modalite = niv[i], k = k[i], n = n,
+         res = if (is.list(r)) r else NULL,
+         erreur = if (is.character(r)) r else NA_character_)
+  })
+  .hstat_ref_ajuster(lignes, ajustement, conf.level)
 }
 
 # TESTS APPARIES : un test a un echantillon sur les DIFFERENCES
