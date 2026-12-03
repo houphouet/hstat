@@ -270,6 +270,302 @@ hstat_correlation_tests <- function(df, vars, method = "pearson",
   out
 }
 
+# CORRELATION SELON LES MODALITES D'UN FACTEUR
+# La corrélation de X et Y est calculée dans chaque modalité, puis comparée
+# d'une modalité à l'autre sur la transformée z de Fisher.
+HSTAT_COR_GROUPES_MAX <- 50L
+HSTAT_COR_GROUPES_MODES <- c("Chaque facteur séparément" = "separe",
+                             "Croisement des facteurs" = "croise",
+                             "Les deux" = "les_deux")
+
+# Variance de z = atanh(r) : Fisher pour Pearson, Bonett & Wright (2000) pour
+# Spearman et Kendall.
+.hstat_cor_var_z <- function(r, n, method) {
+  v <- switch(method,
+    pearson  = ifelse(n > 3, 1 / (n - 3), NA_real_),
+    spearman = ifelse(n > 3, (1 + r^2 / 2) / (n - 3), NA_real_),
+    kendall  = ifelse(n > 4, 0.437 / (n - 4), NA_real_),
+    rep(NA_real_, length(n)))
+  as.numeric(v)
+}
+
+.hstat_cor_signif <- function(p) {
+  ifelse(is.na(p), "—",
+  ifelse(p < .001, "*** (p<.001)",
+  ifelse(p < .01,  "** (p<.01)",
+  ifelse(p < .05,  "* (p<.05)", "ns"))))
+}
+
+# Corrélation dans le groupe : une ligne, au format de hstat_correlation_tests().
+.hstat_cor_une <- function(x, y, method, alternative, conf.level) {
+  ok <- is.finite(x) & is.finite(y)
+  n <- sum(ok)
+  r <- if (n >= 3 && stats::sd(x[ok]) > 0 && stats::sd(y[ok]) > 0)
+    suppressWarnings(stats::cor(x[ok], y[ok], method = method)) else NA_real_
+  ligne <- hstat_correlation_tests(data.frame(.x = x[ok], .y = y[ok]), c(".x", ".y"),
+                                   method = method, alternative = alternative,
+                                   conf.level = conf.level, p.adjust.method = "none")
+  if (is.null(ligne))
+    ligne <- data.frame(N = n, Coefficient = NA_real_, Statistique = NA_real_, ddl = NA_real_,
+                        p_value = NA_real_, IC_bas = NA_real_, IC_haut = NA_real_,
+                        R2 = NA_real_, Force = "—", Sens = "—")
+  ligne$Variable_X <- NULL; ligne$Variable_Y <- NULL; ligne$Methode <- NULL
+  ligne$p_ajuste <- NULL; ligne$Significatif <- NULL
+  list(ligne = ligne, r = r, n = n)
+}
+
+# Corrélation intra-modalités : X et Y centrés dans chaque modalité (sur leurs
+# rangs pour Spearman). C'est la corrélation partielle, le facteur retiré.
+.hstat_cor_intra <- function(x, y, g, method, alternative, conf.level) {
+  if (identical(method, "kendall")) return(NULL)
+  ok <- is.finite(x) & is.finite(y) & !is.na(g)
+  x <- x[ok]; y <- y[ok]; g <- droplevels(g[ok])
+  if (identical(method, "spearman")) { x <- rank(x); y <- rank(y) }
+  rx <- x - stats::ave(x, g); ry <- y - stats::ave(y, g)
+  n <- length(x); k <- nlevels(g); ddl <- n - k - 1L
+  if (ddl < 2 || stats::sd(rx) == 0 || stats::sd(ry) == 0) return(NULL)
+  r <- stats::cor(rx, ry)
+  tt <- r * sqrt(ddl / (1 - r^2))
+  p <- switch(alternative,
+    greater = stats::pt(tt, ddl, lower.tail = FALSE),
+    less    = stats::pt(tt, ddl),
+    2 * stats::pt(-abs(tt), ddl))
+  se <- 1 / sqrt(max(n - k - 2, 1))
+  q <- stats::qnorm(1 - (1 - conf.level) / 2)
+  ic <- tanh(atanh(r) + c(-1, 1) * q * se)
+  list(r = r, t = tt, ddl = ddl, p = p, ic = ic, n = n)
+}
+
+hstat_cor_groupes <- function(df, x, y, facteurs, mode = "separe",
+                              method = "pearson", alternative = "two.sided",
+                              conf.level = 0.95, adjust = "holm",
+                              proteger = TRUE, alpha = 0.05) {
+  if (!(method %in% c("pearson", "spearman", "kendall"))) method <- "pearson"
+  if (!(alternative %in% c("two.sided", "greater", "less"))) alternative <- "two.sided"
+  if (!(adjust %in% stats::p.adjust.methods)) adjust <- "holm"
+  if (!(mode %in% HSTAT_COR_GROUPES_MODES)) mode <- "separe"
+  if (is.null(df) || !(x %in% names(df)) || !(y %in% names(df)))
+    return(list(ok = FALSE, motif = tr("Choisissez deux variables numériques.")))
+  if (identical(x, y))
+    return(list(ok = FALSE, motif = tr("Choisissez deux variables différentes.")))
+  facteurs <- setdiff(intersect(facteurs, names(df)), c(x, y))
+  if (!length(facteurs))
+    return(list(ok = FALSE, motif = tr("Choisissez au moins un facteur.")))
+  xv <- hstat_reponse_numerique(df[[x]]); yv <- hstat_reponse_numerique(df[[y]])
+  if (sum(is.finite(xv) & is.finite(yv)) < 3)
+    return(list(ok = FALSE, motif = trf("Trop peu d'observations où « %s » et « %s » sont toutes deux renseignées.", x, y)))
+
+  .niveaux <- function(v) {
+    if (is.factor(v)) return(droplevels(v))
+    u <- unique(v[!is.na(v)])
+    u <- sort(u)
+    factor(as.character(v), levels = as.character(u))
+  }
+  groupements <- list()
+  if (mode %in% c("separe", "les_deux") || length(facteurs) == 1)
+    for (f in facteurs) groupements[[f]] <- .niveaux(df[[f]])
+  if (mode %in% c("croise", "les_deux") && length(facteurs) >= 2) {
+    nom <- paste(facteurs, collapse = " × ")
+    groupements[[nom]] <- interaction(lapply(facteurs, function(f) .niveaux(df[[f]])),
+                                      sep = " | ", lex.order = TRUE, drop = TRUE)
+  }
+
+  noms_m <- c(pearson = "Pearson", spearman = "Spearman", kendall = "Kendall")
+  res <- lapply(names(groupements), function(nom)
+    .hstat_cor_un_groupement(xv, yv, groupements[[nom]], nom, x, y, method,
+                             noms_m[[method]], alternative, conf.level, adjust,
+                             proteger, alpha))
+  names(res) <- names(groupements)
+  list(ok = TRUE, x = x, y = y, method = method, adjust = adjust, alpha = alpha,
+       groupements = res,
+       interpretation = unlist(lapply(res, `[[`, "interpretation"), use.names = FALSE))
+}
+
+.hstat_cor_un_groupement <- function(xv, yv, g, nom, x, y, method, nom_m, alternative,
+                                     conf.level, adjust, proteger, alpha) {
+  garde <- !is.na(g)
+  g <- droplevels(g)
+  niv <- levels(g)
+  base <- list(nom = nom, donnees = data.frame(x = xv[garde], y = yv[garde], g = g[garde]))
+  if (length(niv) < 2)
+    return(c(base, list(ok = FALSE, interpretation = trf(
+      "« %s » ne porte qu'une modalité : aucune comparaison n'est possible.", nom))))
+  if (length(niv) > HSTAT_COR_GROUPES_MAX)
+    return(c(base, list(ok = FALSE, interpretation = trf(
+      "« %s » porte %d modalités : au-delà de %d, une corrélation par modalité ne se lit plus. Choisissez un facteur moins détaillé.",
+      nom, length(niv), HSTAT_COR_GROUPES_MAX))))
+
+  par <- lapply(niv, function(m) {
+    i <- which(g == m)
+    u <- .hstat_cor_une(xv[i], yv[i], method, alternative, conf.level)
+    cbind(data.frame(Facteur = nom, Modalite = m, stringsAsFactors = FALSE), u$ligne,
+          data.frame(.r = u$r))
+  })
+  tab <- do.call(rbind, par)
+  tab$p_ajuste <- stats::p.adjust(tab$p_value, method = adjust)
+  tab$Significatif <- .hstat_cor_signif(tab$p_ajuste)
+  tab$Methode <- nom_m
+
+  # Egalite des corrélations entre modalités : Q = somme w (z - zbar)^2.
+  v <- .hstat_cor_var_z(tab$.r, tab$N, method)
+  valide <- is.finite(tab$.r) & abs(tab$.r) < 1 & is.finite(v)
+  z <- atanh(tab$.r)
+  homog <- NULL; paires <- NULL; p_homog <- NA_real_; r_commun <- NA_real_
+  if (sum(valide) >= 2) {
+    w <- 1 / v[valide]
+    zbar <- sum(w * z[valide]) / sum(w)
+    Q <- sum(w * (z[valide] - zbar)^2)
+    k <- sum(valide)
+    p_homog <- stats::pchisq(Q, k - 1, lower.tail = FALSE)
+    r_commun <- tanh(zbar)
+    homog <- data.frame(Facteur = nom, Modalites = k, Q = Q, ddl = k - 1L,
+                        p_value = p_homog, r_commun = r_commun,
+                        Conclusion = if (p_homog < alpha)
+                          tr("Les corrélations diffèrent entre les modalités")
+                        else tr("Aucune différence significative entre les corrélations"),
+                        stringsAsFactors = FALSE)
+    cmb <- utils::combn(which(valide), 2)
+    paires <- data.frame(
+      Facteur = nom,
+      Modalite_1 = tab$Modalite[cmb[1, ]], Modalite_2 = tab$Modalite[cmb[2, ]],
+      r_1 = tab$.r[cmb[1, ]], r_2 = tab$.r[cmb[2, ]],
+      Difference = tab$.r[cmb[1, ]] - tab$.r[cmb[2, ]],
+      z = (z[cmb[1, ]] - z[cmb[2, ]]) / sqrt(v[cmb[1, ]] + v[cmb[2, ]]),
+      stringsAsFactors = FALSE)
+    paires$p_value <- 2 * stats::pnorm(-abs(paires$z))
+    paires$p_ajuste <- stats::p.adjust(paires$p_value, method = adjust)
+    paires$Decision <- ifelse(paires$p_ajuste < alpha, tr("Différentes"), tr("Non différentes"))
+  }
+
+  # Lettres : la corrélation la plus élevée prend « a ».
+  tab$Groupes <- NA_character_
+  if (!is.null(paires) && requireNamespace("multcompView", quietly = TRUE)) {
+    nv <- tab$Modalite[valide]
+    pm <- matrix(1, length(nv), length(nv), dimnames = list(nv, nv))
+    pm[cbind(paires$Modalite_1, paires$Modalite_2)] <- paires$p_ajuste
+    pm[cbind(paires$Modalite_2, paires$Modalite_1)] <- paires$p_ajuste
+    ord <- order(-tab$.r[valide])
+    l <- tryCatch(multcompView::multcompLetters(pm[ord, ord, drop = FALSE],
+                                                threshold = alpha)$Letters,
+                  error = function(e) NULL)
+    if (!is.null(l)) {
+      if (isTRUE(proteger) && is.finite(p_homog) && p_homog >= alpha) l[] <- "a"
+      tab$Groupes[valide] <- unname(l[nv])
+    }
+  }
+
+  # Toutes les observations, et intra-modalités (le facteur retiré).
+  tout <- .hstat_cor_une(xv, yv, method, alternative, conf.level)
+  intra <- .hstat_cor_intra(xv, yv, g, method, alternative, conf.level)
+  ens <- data.frame(
+    Facteur = nom,
+    Portee = c(tr("Toutes les observations (facteur ignoré)"),
+               tr("Intra-modalités (effet du facteur retiré)")),
+    N = c(tout$n, if (is.null(intra)) NA_integer_ else intra$n),
+    Coefficient = c(tout$r, if (is.null(intra)) NA_real_ else intra$r),
+    IC_bas = c(tout$ligne$IC_bas, if (is.null(intra)) NA_real_ else intra$ic[1]),
+    IC_haut = c(tout$ligne$IC_haut, if (is.null(intra)) NA_real_ else intra$ic[2]),
+    ddl = c(tout$ligne$ddl, if (is.null(intra)) NA_real_ else intra$ddl),
+    p_value = c(tout$ligne$p_value, if (is.null(intra)) NA_real_ else intra$p),
+    stringsAsFactors = FALSE)
+  ens$Significatif <- .hstat_cor_signif(ens$p_value)
+
+  interp <- .hstat_cor_groupes_interp(nom, x, y, nom_m, tab, homog, paires, ens,
+                                      method, adjust, alpha, proteger)
+  tab$Coefficient <- tab$.r
+  tab$.r <- NULL
+  tab <- tab[, c("Facteur", "Modalite", "N", "Methode", "Coefficient", "IC_bas", "IC_haut",
+                 "R2", "Statistique", "ddl", "p_value", "p_ajuste", "Significatif",
+                 "Groupes", "Force", "Sens")]
+  c(base, list(ok = TRUE, par_modalite = tab, homogeneite = homog, comparaisons = paires,
+               ensemble = ens, interpretation = interp))
+}
+
+.hstat_cor_groupes_interp <- function(nom, x, y, nom_m, tab, homog, paires, ens,
+                                      method, adjust, alpha, proteger) {
+  f3 <- function(v) formatC(v, format = "f", digits = 3)
+  out <- trf("Corrélation de %s entre « %s » et « %s » selon « %s » :", nom_m, x, y, nom)
+  sig <- is.finite(tab$p_ajuste) & tab$p_ajuste < alpha
+  desc <- function(i) sprintf("« %s » (r = %s, n = %d)", tab$Modalite[i], f3(tab$.r[i]), tab$N[i])
+  if (any(sig))
+    out <- c(out, trf("Relation significative dans %d modalité(s) sur %d (correction %s) : %s.",
+                      sum(sig), nrow(tab), adjust,
+                      paste(vapply(which(sig), desc, ""), collapse = ", ")))
+  ns <- which(!sig & is.finite(tab$.r))
+  if (length(ns))
+    out <- c(out, trf("Pas de relation significative dans : %s.",
+                      paste(vapply(ns, desc, ""), collapse = ", ")))
+  nc <- which(!is.finite(tab$.r))
+  if (length(nc))
+    out <- c(out, trf("Corrélation non calculable (effectif insuffisant ou variable constante) dans : %s.",
+                      paste(sprintf("« %s » (n = %d)", tab$Modalite[nc], tab$N[nc]), collapse = ", ")))
+  if (!is.null(homog)) {
+    out <- c(out, if (homog$p_value < alpha)
+      trf("Les corrélations diffèrent entre les modalités de « %s » (Q = %s, ddl = %d, p %s) : la relation entre « %s » et « %s » dépend de « %s ».",
+          nom, f3(homog$Q), homog$ddl, hstat_p_egal(homog$p_value, alpha), x, y, nom)
+    else
+      trf("Les corrélations ne diffèrent pas significativement entre les modalités de « %s » (Q = %s, ddl = %d, p %s) : une corrélation commune r = %s les résume.",
+          nom, f3(homog$Q), homog$ddl, hstat_p_egal(homog$p_value, alpha), f3(homog$r_commun)))
+    diff <- paires[paires$Decision == tr("Différentes"), , drop = FALSE]
+    if (isTRUE(proteger) && homog$p_value >= alpha) {
+      out <- c(out, tr("Le test d'égalité n'est pas significatif : toutes les modalités prennent la même lettre (protection par le test global)."))
+    } else if (nrow(diff)) {
+      out <- c(out, trf("Modalités dont la corrélation diffère effectivement : %s.",
+                        paste(sprintf("« %s » ≠ « %s »", diff$Modalite_1, diff$Modalite_2),
+                              collapse = " ; ")))
+    } else {
+      out <- c(out, tr("Aucune paire de modalités n'a des corrélations différentes après correction des comparaisons multiples."))
+    }
+  } else {
+    out <- c(out, tr("Moins de deux modalités ont une corrélation calculable : les corrélations ne se comparent pas."))
+  }
+  if (method != "pearson")
+    out <- c(out, tr("La comparaison de corrélations de rang sur la transformée z de Fisher est une approximation (Bonett & Wright, 2000)."))
+  rg <- ens$Coefficient[1]; ri <- ens$Coefficient[2]
+  if (is.finite(rg) && is.finite(ri)) {
+    if (sign(rg) != sign(ri) && abs(rg) >= 0.1 && abs(ri) >= 0.1) {
+      out <- c(out, trf("La corrélation globale (r = %s) et la corrélation intra-modalités (r = %s) sont de signes opposés : l'effet de « %s » inverse la relation (paradoxe de Simpson).",
+                        f3(rg), f3(ri), nom))
+    } else if (is.finite(ens$p_value[1]) && ens$p_value[1] < alpha &&
+               is.finite(ens$p_value[2]) && ens$p_value[2] >= alpha) {
+      out <- c(out, trf("La corrélation globale (r = %s) est significative mais disparaît une fois « %s » retiré (r = %s) : elle tient surtout aux différences entre modalités.",
+                        f3(rg), nom, f3(ri)))
+    }
+  }
+  out
+}
+
+# Nuage de points de Y en fonction de X, une couleur (ou une facette) par
+# modalité, la corrélation de chaque modalité dans son libellé.
+hstat_cor_groupes_figure <- function(gr, x, y, facettes = TRUE, droite = TRUE,
+                                     palette = "ggplot2", taille = 2.2) {
+  if (is.null(gr) || is.null(gr$donnees) || !nrow(gr$donnees)) return(NULL)
+  d <- gr$donnees
+  d <- d[is.finite(d$x) & is.finite(d$y), , drop = FALSE]
+  lib <- levels(d$g)
+  if (isTRUE(gr$ok)) {
+    t <- gr$par_modalite
+    r <- t$Coefficient[match(lib, t$Modalite)]
+    p <- t$p_ajuste[match(lib, t$Modalite)]
+    lib <- ifelse(is.finite(r),
+                  sprintf("%s (r = %s, p %s)", lib, formatC(r, format = "f", digits = 3),
+                          vapply(p, hstat_p_egal, "")),
+                  sprintf("%s (r non calculable)", lib))
+  }
+  d$lib <- factor(lib[as.integer(d$g)], levels = lib)
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = x, y = y, colour = lib)) +
+    ggplot2::geom_point(size = taille, alpha = 0.85)
+  if (isTRUE(droite))
+    p <- p + ggplot2::geom_smooth(method = "lm", formula = y ~ x, se = FALSE,
+                                  linewidth = 0.8)
+  p <- p + ggplot2::labs(x = x, y = y, colour = gr$nom,
+                         title = trf("« %s » en fonction de « %s » selon « %s »", y, x, gr$nom))
+  if (isTRUE(facettes))
+    p <- p + ggplot2::facet_wrap(~ lib, scales = "free") +
+      ggplot2::theme(legend.position = "none")
+  p + hstat_scales_palette(palette, fill = FALSE, colour = TRUE)
+}
+
 is_categorical <- function(x) {
   is.factor(x) || is.character(x) || inherits(x, "Date") || inherits(x, "POSIXt")
 }

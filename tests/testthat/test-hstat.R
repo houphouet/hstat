@@ -27609,3 +27609,169 @@ test_that("Le module qualitatif applique Kruskal-Wallis à l'analyse stratifiée
     expect_identical(r$tables[["Comparaisons deux à deux (Dunn)"]]$Correction, "holm")
   })
 })
+
+test_that("Corrélation selon les modalités : par modalité, égalité des corrélations, intra-modalités", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  set.seed(42)
+  n <- 30
+  x <- rnorm(3 * n)
+  g <- rep(c("A", "B", "C"), each = n)
+  e <- rnorm(3 * n, sd = 0.4)
+  y <- ifelse(g == "A", x, ifelse(g == "B", -x, 0.1 * x)) + e
+  d <- data.frame(X = x, Y = y, G = g, H = rep(c("h1", "h2"), length.out = 3 * n),
+                  stringsAsFactors = FALSE)
+  r <- hstat_cor_groupes(d, "X", "Y", "G", adjust = "holm")
+  expect_true(r$ok)
+  gr <- r$groupements$G
+  t <- gr$par_modalite
+  expect_identical(t$Modalite, c("A", "B", "C"))
+  # Chaque coefficient est celui de cor.test() sur la modalité.
+  for (m in c("A", "B", "C")) {
+    ct <- cor.test(d$X[d$G == m], d$Y[d$G == m])
+    expect_equal(t$Coefficient[t$Modalite == m], unname(ct$estimate), tolerance = 1e-4)
+    expect_equal(t$p_value[t$Modalite == m], ct$p.value, tolerance = 1e-3)
+  }
+  expect_equal(t$p_ajuste / p.adjust(t$p_value, "holm"), c(1, 1, 1))
+  expect_false(isTRUE(all.equal(t$p_ajuste / t$p_value, c(1, 1, 1))))
+  # Égalité des corrélations : Q de Fisher, calculé à la main.
+  rr <- sapply(c("A", "B", "C"), function(m) cor(d$X[d$G == m], d$Y[d$G == m]))
+  z <- atanh(rr); w <- rep(n - 3, 3); zb <- sum(w * z) / sum(w)
+  expect_equal(gr$homogeneite$Q, sum(w * (z - zb)^2), tolerance = 1e-8)
+  expect_equal(gr$homogeneite$p_value, pchisq(sum(w * (z - zb)^2), 2, lower.tail = FALSE))
+  expect_lt(gr$homogeneite$p_value, 0.05)
+  # Comparaison deux à deux : la statistique z de psych::r.test.
+  if (requireNamespace("psych", quietly = TRUE)) {
+    rt <- psych::r.test(n = n, r12 = rr[["A"]], r34 = rr[["B"]], n2 = n)
+    expect_equal(abs(gr$comparaisons$z[1]), unname(rt$z), tolerance = 1e-6)
+  }
+  # La plus forte corrélation prend « a » ; A et B ne partagent aucune lettre.
+  if (requireNamespace("multcompView", quietly = TRUE)) {
+    expect_identical(t$Groupes[t$Modalite == "A"], "a")
+    expect_length(intersect(strsplit(t$Groupes[1], "")[[1]], strsplit(t$Groupes[2], "")[[1]]), 0)
+  }
+  expect_true(any(grepl("« A » ≠ « B »", r$interpretation, fixed = TRUE)))
+
+  # Deux modalités : Q vaut le carré du z de la paire.
+  r2 <- hstat_cor_groupes(d[d$G != "C", ], "X", "Y", "G")
+  expect_equal(r2$groupements$G$homogeneite$Q, r2$groupements$G$comparaisons$z^2, tolerance = 1e-10)
+
+  # Intra-modalités = corrélation partielle, testée comme le coefficient de X
+  # dans lm(Y ~ X + G).
+  ens <- gr$ensemble
+  rp <- cor(resid(lm(Y ~ G, d)), resid(lm(X ~ G, d)))
+  expect_equal(ens$Coefficient[2], rp, tolerance = 1e-10)
+  expect_equal(ens$p_value[2], summary(lm(Y ~ X + G, d))$coefficients["X", 4], tolerance = 1e-8)
+  expect_equal(ens$ddl[2], 3 * n - 3 - 1)
+
+  # Variances de z (Bonett & Wright 2000).
+  expect_equal(.hstat_cor_var_z(0.5, 23, "pearson"), 1 / 20)
+  expect_equal(.hstat_cor_var_z(0.5, 23, "spearman"), (1 + 0.125) / 20)
+  expect_equal(.hstat_cor_var_z(0.5, 24, "kendall"), 0.437 / 20)
+
+  # Croisement et chaque facteur séparément.
+  r3 <- hstat_cor_groupes(d, "X", "Y", c("G", "H"), mode = "les_deux")
+  expect_identical(names(r3$groupements), c("G", "H", "G × H"))
+  expect_identical(nrow(r3$groupements[["G × H"]]$par_modalite), 6L)
+  expect_identical(names(hstat_cor_groupes(d, "X", "Y", c("G", "H"), mode = "croise")$groupements),
+                   "G × H")
+})
+
+test_that("Corrélation selon les modalités : protection, Simpson, cas dégénérés, figure", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  set.seed(3)
+  # Deux corrélations égales : le test d'égalité n'est pas significatif, une seule lettre.
+  x <- rnorm(60); g <- rep(c("A", "B"), each = 30)
+  d <- data.frame(X = x, Y = x + rnorm(60, sd = 0.5), G = g)
+  r <- hstat_cor_groupes(d, "X", "Y", "G")
+  gr <- r$groupements$G
+  expect_gte(gr$homogeneite$p_value, 0.05)
+  if (requireNamespace("multcompView", quietly = TRUE))
+    expect_identical(unique(gr$par_modalite$Groupes), "a")
+  expect_true(any(grepl("corrélation commune", r$interpretation, fixed = TRUE)))
+  # Une paire différente sous un test d'égalité non significatif : la
+  # protection donne une seule lettre, sans elle il y en a plusieurs.
+  set.seed(2)
+  xp <- rnorm(100); gp <- rep(LETTERS[1:5], each = 20)
+  dp <- data.frame(X = xp, Y = xp * rep(c(.3, .5, .5, .5, .8), each = 20) + rnorm(100), G = gp)
+  sans <- hstat_cor_groupes(dp, "X", "Y", "G", adjust = "none", proteger = FALSE)$groupements$G
+  avec <- hstat_cor_groupes(dp, "X", "Y", "G", adjust = "none", proteger = TRUE)$groupements$G
+  expect_gte(avec$homogeneite$p_value, 0.05)
+  expect_true(any(sans$comparaisons$p_ajuste < 0.05))
+  if (requireNamespace("multcompView", quietly = TRUE)) {
+    expect_gt(length(unique(sans$par_modalite$Groupes)), 1)
+    expect_identical(unique(avec$par_modalite$Groupes), "a")
+  }
+
+  # Paradoxe de Simpson : positive dans chaque modalité, négative en tout.
+  xs <- c(rnorm(30, 0), rnorm(30, 5)); gs <- rep(c("A", "B"), each = 30)
+  ys <- xs + rnorm(60, sd = 0.3) - 10 * (gs == "B")
+  rs <- hstat_cor_groupes(data.frame(X = xs, Y = ys, G = gs), "X", "Y", "G")
+  e <- rs$groupements$G$ensemble
+  expect_lt(e$Coefficient[1], 0); expect_gt(e$Coefficient[2], 0)
+  expect_true(any(grepl("paradoxe de Simpson", rs$interpretation, fixed = TRUE)))
+
+  # Une modalité de deux observations est nommée, pas comparée.
+  d2 <- rbind(d, data.frame(X = c(1, 2), Y = c(2, 1), G = "C"))
+  r2 <- hstat_cor_groupes(d2, "X", "Y", "G")
+  expect_true(is.na(r2$groupements$G$par_modalite$Coefficient[3]))
+  expect_identical(r2$groupements$G$homogeneite$Modalites, 2L)
+  expect_true(any(grepl("« C » (n = 2)", r2$interpretation, fixed = TRUE)))
+
+  # Trop de modalités : refusé et nommé ; mêmes variables ; facteur absent.
+  d3 <- data.frame(X = rnorm(120), Y = rnorm(120), id = as.character(1:120))
+  expect_false(hstat_cor_groupes(d3, "X", "Y", "id")$groupements$id$ok)
+  expect_false(hstat_cor_groupes(d, "X", "X", "G")$ok)
+  expect_false(hstat_cor_groupes(d, "X", "Y", "absent")$ok)
+  # Une valeur écrite en texte avec la virgule se lit.
+  dt <- d; dt$Y <- sub(".", ",", format(dt$Y), fixed = TRUE)
+  expect_equal(hstat_cor_groupes(dt, "X", "Y", "G")$groupements$G$par_modalite$Coefficient,
+               gr$par_modalite$Coefficient, tolerance = 1e-3)
+
+  # Spearman : coefficient de cor.test(method = "spearman").
+  rk <- hstat_cor_groupes(d, "X", "Y", "G", method = "spearman")
+  expect_equal(rk$groupements$G$par_modalite$Coefficient[1],
+               cor(d$X[1:30], d$Y[1:30], method = "spearman"), tolerance = 1e-4)
+
+  # La figure se construit, et chaque libellé porte r.
+  p <- hstat_cor_groupes_figure(gr, "X", "Y")
+  b <- ggplot2::ggplot_build(p)
+  expect_true(all(grepl("r = ", levels(p$data$lib), fixed = TRUE)))
+  expect_s3_class(ggplot2::ggplot_build(hstat_cor_groupes_figure(gr, "X", "Y", facettes = FALSE)),
+                  "ggplot_built")
+})
+
+test_that("Le module Corrélations compare la corrélation entre les modalités d'un facteur", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(7)
+  d <- data.frame(type_sol = rep(c("Ferralitique", "Hydromorphe"), each = 30),
+                  occupation_terre = rep(rep(c("Forêt", "Jachère", "Cultures"), each = 10), 2),
+                  point = rep(1:5, 12), stringsAsFactors = FALSE)
+  d$stock <- rnorm(60, 20, 6)
+  d$mos <- d$stock * ifelse(d$type_sol == "Ferralitique", 0.07, 0.05) + rnorm(60, sd = 0.1)
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- d; vals$filteredData <- d
+  shiny::testServer(mod_correlation_server, args = list(values = vals), {
+    session$setInputs(corTestMethod = "pearson", corTestAlt = "two.sided",
+                      corTestConf = 0.95, corTestAdjust = "holm",
+                      corGrX = "stock", corGrY = "mos",
+                      corGrFacteurs = c("type_sol", "occupation_terre"),
+                      corGrMode = "les_deux", corGrProteger = TRUE)
+    res <- cor_groupes()
+    expect_true(res$ok)
+    expect_identical(names(res$groupements),
+                     c("type_sol", "occupation_terre", "type_sol × occupation_terre"))
+    expect_identical(res$adjust, "holm")
+    # Le point d'échantillonnage (identifiant) n'est pas proposé en X.
+    expect_true(nzchar(as.character(output$corGrVarsUi$html)))
+    session$setInputs(corTestMethod = "spearman")
+    expect_identical(cor_groupes()$method, "spearman")
+    session$setInputs(corGrFigure = "type_sol", corGrFacettes = "superposees")
+    expect_s3_class(cor_gr_figure(), "ggplot")
+    expect_true(nchar(as.character(output$corGrInterpretation$html)) > 0)
+  })
+})

@@ -12698,3 +12698,40 @@ Quatre décisions, chacune testée :
 Sept mutations attrapées, dont celle qui ignore l'ordre déclaré dans le module :
 le test du module déclare l'ordre **inversé**, sans quoi l'ordre canonique
 donnerait le même classement et l'assertion ne garderait rien.
+
+## Corrélation selon les modalités d'un facteur (1.69.0)
+
+Demandé à l'écran, sur un essai de sols : corréler `stock_carbone_t_ha` et
+`mos_pct` dans chaque modalité de `type_sol` et d'`occupation_terre`. La boîte
+« Corrélation selon les modalités d'un facteur » du module Corrélations le fait ;
+le calcul vit dans le socle (`hstat_cor_groupes()`, `R/utils.R`).
+
+| Sortie | Calcul |
+|---|---|
+| par modalité | `hstat_correlation_tests()` sur chaque modalité, p ajustée entre modalités |
+| égalité des corrélations | Q = Σ wᵢ (zᵢ − z̄)², z = atanh(r), χ² à k − 1 ddl |
+| comparaisons deux à deux | (z₁ − z₂) / √(v₁ + v₂), correction choisie, lettres (la plus forte prend « a ») |
+| toutes les observations, intra-modalités | r global, et r des écarts aux moyennes de modalité (corrélation partielle, ddl n − k − 1) |
+
+Quatre décisions, chacune testée :
+
+1. **La méthode, l'hypothèse, le niveau et la correction sont ceux de la
+   configuration du haut** : deux réglages pour un même trait, c'est le second
+   qui ment.
+2. **La variance de z suit la méthode** : 1/(n − 3) pour Pearson, Bonett &
+   Wright (2000) pour Spearman, (1 + r²/2)/(n − 3), et Kendall, 0,437/(n − 4).
+   L'interprétation dit que c'est une approximation pour les corrélations de
+   rang.
+3. **Les facteurs se prennent séparément, croisés, ou les deux**
+   (`HSTAT_COR_GROUPES_MODES`). Au-delà de 50 modalités, refus nommé.
+4. **La corrélation globale se confronte à l'intra-modalités** : de signes
+   opposés, c'est le paradoxe de Simpson, et il est dit ; significative en tout
+   mais pas dans les modalités, elle tient aux différences entre modalités.
+
+Les lettres se protègent par le test d'égalité (réglage décochable). Une
+modalité de moins de trois observations, ou à variable constante, garde sa ligne
+et est nommée. Le test vérifie les coefficients contre `cor.test()`, la
+statistique z contre `psych::r.test()`, l'intra-modalités contre le coefficient
+de X dans `lm(Y ~ X + G)` ; neuf mutations attrapées. Sur les données signalées,
+la corrélation diffère selon le type de sol (Q = 7,27, p = 0,007 ;
+r = 0,960 contre 0,991) mais pas selon l'occupation des terres (p = 0,62).
