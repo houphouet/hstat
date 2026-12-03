@@ -27611,6 +27611,8 @@ test_that("Le module qualitatif applique Kruskal-Wallis à l'analyse stratifiée
 })
 
 test_that("Corrélation selon les modalités : par modalité, égalité des corrélations, intra-modalités", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
   set.seed(42)
   n <- 30
   x <- rnorm(3 * n)
@@ -27631,7 +27633,7 @@ test_that("Corrélation selon les modalités : par modalité, égalité des corr
     expect_equal(t$p_value[t$Modalite == m], ct$p.value, tolerance = 1e-3)
   }
   expect_equal(t$p_ajuste / p.adjust(t$p_value, "holm"), c(1, 1, 1))
-  expect_false(isTRUE(all.equal(t$p_ajuste, t$p_value)))
+  expect_false(isTRUE(all.equal(t$p_ajuste / t$p_value, c(1, 1, 1))))
   # Égalité des corrélations : Q de Fisher, calculé à la main.
   rr <- sapply(c("A", "B", "C"), function(m) cor(d$X[d$G == m], d$Y[d$G == m]))
   z <- atanh(rr); w <- rep(n - 3, 3); zb <- sum(w * z) / sum(w)
@@ -27676,6 +27678,8 @@ test_that("Corrélation selon les modalités : par modalité, égalité des corr
 })
 
 test_that("Corrélation selon les modalités : protection, Simpson, cas dégénérés, figure", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
   set.seed(3)
   # Deux corrélations égales : le test d'égalité n'est pas significatif, une seule lettre.
   x <- rnorm(60); g <- rep(c("A", "B"), each = 30)
@@ -27739,6 +27743,8 @@ test_that("Corrélation selon les modalités : protection, Simpson, cas dégén�
 })
 
 test_that("Le module Corrélations compare la corrélation entre les modalités d'un facteur", {
+  ancien <- RNGkind("Mersenne-Twister", "Inversion", "Rejection")
+  on.exit(RNGkind(ancien[1], ancien[2], ancien[3]), add = TRUE)
   skip_if_not_installed("shinydashboard")
   suppressMessages(hstat_installer_replis_ui())
   set.seed(7)
