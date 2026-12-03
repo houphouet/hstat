@@ -1701,6 +1701,44 @@ mod_correlation_ui <- function(id) {
       )
     ),
     shiny::fluidRow(
+      shinydashboard::box(title = shiny::tagList(shiny::icon("layer-group"), " Corrélation selon les modalités d'un facteur"),
+          status = "primary", width = 12, solidHeader = TRUE, collapsible = TRUE,
+          shiny::fluidRow(
+            shiny::column(4,
+              shiny::uiOutput(ns("corGrVarsUi")),
+              shiny::radioButtons(ns("corGrMode"), "Modalités comparées",
+                choices = HSTAT_COR_GROUPES_MODES, selected = "separe"),
+              shiny::checkboxInput(ns("corGrProteger"),
+                "Protéger les groupes par le test d'égalité des corrélations", value = TRUE),
+              shiny::tags$small(style = "color:#5f6b7a;",
+                "La méthode, l'hypothèse alternative, le niveau de confiance et la correction sont ceux de la configuration ci-dessus. Les corrélations sont comparées entre modalités par la transformée z de Fisher (test Q d'égalité, puis comparaisons deux à deux)."),
+              shiny::br(), shiny::br(),
+              shiny::downloadButton(ns("corGrXlsx"), "Télécharger (Excel)", class = "btn-success btn-sm")),
+            shiny::column(8,
+              shiny::uiOutput(ns("corGrInterpretation")),
+              shiny::tabsetPanel(id = ns("corGrOnglets"),
+                shiny::tabPanel("Par modalité", shiny::br(), DT::DTOutput(ns("corGrTable"))),
+                shiny::tabPanel("Égalité des corrélations", shiny::br(),
+                  DT::DTOutput(ns("corGrHomog")), shiny::br(),
+                  shiny::h5("Toutes les observations et intra-modalités"),
+                  DT::DTOutput(ns("corGrEnsemble"))),
+                shiny::tabPanel("Comparaisons deux à deux", shiny::br(), DT::DTOutput(ns("corGrPaires"))),
+                shiny::tabPanel("Graphique", shiny::br(),
+                  shiny::fluidRow(
+                    shiny::column(4, shiny::uiOutput(ns("corGrFigureUi"))),
+                    shiny::column(3, shiny::radioButtons(ns("corGrFacettes"), "Disposition",
+                      choices = c("Une facette par modalité" = "facettes",
+                                  "Modalités superposées" = "superposees"),
+                      selected = "facettes")),
+                    shiny::column(3, shiny::selectInput(ns("corGrPalette"), "Palette",
+                      choices = hstat_palettes_choix(), selected = "ggplot2")),
+                    shiny::column(2, shiny::checkboxInput(ns("corGrDroite"),
+                      "Droite de régression", value = TRUE))),
+                  shiny::plotOutput(ns("corGrPlot"), height = "520px"),
+                  hstat_export_plot_ui(ns, "corGr", width = 10, height = 7))))
+          ))
+    ),
+    shiny::fluidRow(
       shinydashboard::box(title = shiny::tagList(shiny::icon("project-diagram"), " Matrice de Corrélation"),
           status = "success", width = 12, solidHeader = TRUE, collapsible = TRUE,
           shiny::fluidRow(
@@ -1902,6 +1940,123 @@ mod_correlation_server <- function(id, values) {
           shiny::strong(shiny::icon("check-circle"), " Corrélations significatives :"),
           shiny::tags$ul(items))
     })
+
+    # CORRELATION SELON LES MODALITES D'UN FACTEUR
+    output$corGrVarsUi <- shiny::renderUI({
+      shiny::req(values$data)
+      d <- values$data
+      num <- names(d)[vapply(d, hstat_colonne_mesurable, logical(1))]
+      # Une colonne d'identifiants (peu d'entiers distincts) n'est pas proposée d'office.
+      mesure <- num[!vapply(num, function(v) {
+        x <- d[[v]]; is.numeric(x) && all(x == round(x), na.rm = TRUE) &&
+          length(unique(stats::na.omit(x))) <= 10 }, logical(1))]
+      def <- if (length(mesure) >= 2) mesure else num
+      fac <- get_all_factor_candidates(d)
+      fac_def <- names(d)[vapply(d, function(x) is.factor(x) || is.character(x), logical(1))]
+      if (length(num) < 2)
+        return(shiny::div(class = "alert alert-warning", shiny::icon("exclamation-triangle"),
+                   " Au moins deux variables numériques sont nécessaires."))
+      shiny::tagList(
+        shiny::selectInput(ns("corGrX"), "Variable X", choices = num,
+          selected = hstat_garder_choix(shiny::isolate(input$corGrX), num, def[1])),
+        shiny::selectInput(ns("corGrY"), "Variable Y", choices = num,
+          selected = hstat_garder_choix(shiny::isolate(input$corGrY), num, def[min(2, length(def))])),
+        shiny::selectInput(ns("corGrFacteurs"), "Facteur(s)", choices = fac, multiple = TRUE,
+          selected = hstat_garder_choix(shiny::isolate(input$corGrFacteurs), fac,
+                                        fac_def[seq_len(min(2, length(fac_def)))])))
+    })
+
+    cor_groupes <- shiny::reactive({
+      shiny::req(values$data, input$corGrX, input$corGrY)
+      shiny::validate(shiny::need(length(input$corGrFacteurs) >= 1, "Choisissez au moins un facteur."))
+      hstat_cor_groupes(values$data, input$corGrX, input$corGrY, input$corGrFacteurs,
+        mode = input$corGrMode %||% "separe",
+        method = input$corTestMethod %||% "pearson",
+        alternative = input$corTestAlt %||% "two.sided",
+        conf.level = hstat_borne_client(input$corTestConf, 0.95, 0.80, 0.99),
+        adjust = input$corTestAdjust %||% "holm",
+        proteger = !isFALSE(input$corGrProteger))
+    })
+
+    cor_gr_table <- function(champ) {
+      res <- cor_groupes()
+      shiny::validate(shiny::need(isTRUE(res$ok), res$motif))
+      t <- do.call(rbind, lapply(res$groupements, `[[`, champ))
+      shiny::validate(shiny::need(!is.null(t) && nrow(t) > 0,
+        "Aucune modalité ne porte assez d'observations pour ce tableau."))
+      rownames(t) <- NULL
+      t
+    }
+    cor_gr_dt <- function(t, couleur = NULL) {
+      dt <- DT::datatable(t, rownames = FALSE, filter = "top",
+        options = list(pageLength = 15, scrollX = TRUE))
+      num <- names(t)[vapply(t, is.double, logical(1))]
+      num <- setdiff(num, c("p_value", "p_ajuste"))
+      if (length(num)) dt <- DT::formatRound(dt, num, 4)
+      if ("Groupes" %in% names(t)) {
+        g <- sort(unique(stats::na.omit(t$Groupes)))
+        if (length(g)) dt <- DT::formatStyle(dt, "Groupes",
+          backgroundColor = DT::styleEqual(g, unname(hstat_groupes_couleurs(g)[g])), fontWeight = "bold")
+      }
+      dt
+    }
+    output$corGrTable <- DT::renderDT(cor_gr_dt(cor_gr_table("par_modalite")))
+    output$corGrHomog <- DT::renderDT(cor_gr_dt(cor_gr_table("homogeneite")))
+    output$corGrEnsemble <- DT::renderDT(cor_gr_dt(cor_gr_table("ensemble")))
+    output$corGrPaires <- DT::renderDT(cor_gr_dt(cor_gr_table("comparaisons")))
+
+    output$corGrInterpretation <- shiny::renderUI({
+      res <- cor_groupes()
+      if (!isTRUE(res$ok))
+        return(shiny::div(class = "alert alert-warning", shiny::icon("exclamation-triangle"),
+                          " ", res$motif))
+      shiny::div(class = "alert alert-info",
+        shiny::tags$ul(lapply(res$interpretation, shiny::tags$li)))
+    })
+
+    output$corGrFigureUi <- shiny::renderUI({
+      res <- cor_groupes()
+      shiny::req(isTRUE(res$ok))
+      ch <- names(res$groupements)
+      shiny::selectInput(ns("corGrFigure"), "Facteur représenté", choices = ch,
+        selected = hstat_garder_choix(shiny::isolate(input$corGrFigure), ch, ch[1]))
+    })
+
+    cor_gr_figure <- shiny::reactive({
+      res <- cor_groupes()
+      shiny::validate(shiny::need(isTRUE(res$ok), res$motif))
+      gr <- res$groupements[[input$corGrFigure %||% names(res$groupements)[1]]] %||%
+        res$groupements[[1]]
+      p <- hstat_cor_groupes_figure(gr, res$x, res$y,
+        facettes = !identical(input$corGrFacettes, "superposees"),
+        droite = !isFALSE(input$corGrDroite),
+        palette = input$corGrPalette %||% "ggplot2")
+      shiny::validate(shiny::need(!is.null(p), "Aucune observation à représenter."))
+      th <- hstat_export_theme(input, "corGr")
+      if (!is.null(th)) {
+        p <- p + th
+        if (!identical(input$corGrFacettes, "superposees"))
+          p <- p + ggplot2::theme(legend.position = "none")
+      }
+      p
+    })
+    output$corGrPlot <- shiny::renderPlot(cor_gr_figure())
+    output$corGrDl <- hstat_export_plot_handler(input, "corGr", function() cor_gr_figure(),
+                                                fname = "correlation_modalites")
+
+    output$corGrXlsx <- hstat_classeur_handler(function() {
+      res <- cor_groupes()
+      if (!isTRUE(res$ok)) return(NULL)
+      tabs <- list()
+      lab <- c(par_modalite = "Par modalité", homogeneite = "Égalité des corrélations",
+               comparaisons = "Comparaisons", ensemble = "Ensemble et intra")
+      for (k in names(lab)) {
+        t <- do.call(rbind, lapply(res$groupements, `[[`, k))
+        if (!is.null(t) && nrow(t)) { rownames(t) <- NULL; tabs[[lab[[k]]]] <- t }
+      }
+      tabs[["Interprétation"]] <- data.frame(Interpretation = res$interpretation)
+      tabs
+    }, "correlation_modalites")
 
     # Matrice de Corrélation (deplacee depuis Exploration)
     output$corrVarSelect <- shiny::renderUI({
