@@ -12735,3 +12735,19 @@ statistique z contre `psych::r.test()`, l'intra-modalités contre le coefficient
 de X dans `lm(Y ~ X + G)` ; neuf mutations attrapées. Sur les données signalées,
 la corrélation diffère selon le type de sol (Q = 7,27, p = 0,007 ;
 r = 0,960 contre 0,991) mais pas selon l'occupation des terres (p = 0,62).
+
+### Le post-hoc LM/GLM lit un modèle mixte sans `$` (1.69.1)
+
+Signalé à l'écran : « Error in $: $ operator not defined for this S4 class »,
+dans `identify_categorical_predictors()`, au lancement du post-hoc LM/GLM
+(`multiTest = "lm_emmeans"`) après un modèle mixte. Les boutons LMM, GLMM et
+mesures répétées rangent dans `values$modelList` un `lmerMod` ou un `glmerMod`,
+objets S4 de lme4, sur lesquels `model$model` lève. La lecture passe par
+`stats::model.frame()` et `stats::terms()`, qui valent pour lm, glm, lme4 et
+glmmTMB ; seuls les **effets fixes** sont des prédicteurs (`terms()` d'un
+modèle mixte ne porte pas le facteur de groupement aléatoire). Même défaut,
+muet celui-là, dans `lm_cld_letters()` : un `tryCatch` avalait l'erreur et les
+moyennes observées ± ET / ES disparaissaient du tableau des lettres. Le type
+affiché suit le modèle (`hstat_type_modele()` : LM, GLM, LMM, GLMM). Le test
+rejoue le chemin du journal — LMM puis post-hoc — et échoue sur l'ancien code
+avec le message exact ; les deux corrections sont gardées par mutation.

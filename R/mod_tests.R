@@ -6630,7 +6630,7 @@ mod_tests_server <- function(id, values) {
           results[[paste(var, pred, sep = "__")]] <- list(
             variable = var, predictor = pred, adjust = adjust,
             pairs = pairs_df, letters = cld_df,
-            model_type = if (inherits(model, "glm")) "GLM" else "LM"
+            model_type = hstat_type_modele(model)
           )
         }
       }
