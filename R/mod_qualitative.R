@@ -710,7 +710,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
   }
   p_final <- if (method == "multinomial") p_multi else p_chi
 
-  # ---- Métriques INTERPRÉTÉES ----
+  # Métriques INTERPRÉTÉES
   metrics <- data.frame(
     Metrique = c("Effectif valide (n)", "Nombre de modalités (k)",
                  "Proportions attendues", "Khi-deux", "Degrés de liberté",
@@ -752,7 +752,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
       "Ampleur de l'écart, normalisée entre 0 (conformité parfaite) et 1."),
     stringsAsFactors = FALSE)
 
-  # ---- Tables ----
+  # Tables
   gof_df <- data.frame(
     Modalite = names(tab), Observe = obs,
     Attendu = round(exp_eff, 2), Prop_attendue_pct = round(100 * p0, 2),
@@ -760,7 +760,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
     Contribution_chi2_pct = round(contrib, 1),
     stringsAsFactors = FALSE)
 
-  # ---- POST-HOC : comparaisons par paires de modalités + lettres de groupes.
+  # POST-HOC : comparaisons par paires de modalités + lettres de groupes.
   posthoc_df <- NULL; groups_letters <- NULL
   if (k >= 2) {
     N_total <- sum(obs)
@@ -798,7 +798,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
     }
   }
 
-  # ---- Interprétation globale ----
+  # Interprétation globale
   worst <- names(tab)[which.max(abs(resid_p))]
   interp <- c(
     trf("Test %s des proportions %s de \"%s\" : p = %s -- %s.",
@@ -816,7 +816,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
     if (!expected_ok)
       "Attention : des effectifs attendus sont < 5 ; privilégier la p-value Monte-Carlo ou le test multinomial exact." else NULL)
 
-  # ---- Graphiques (échelles par défaut de ggplot) ----
+  # Graphiques (échelles par défaut de ggplot)
   plot_obs_att <- function() {
     if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
     dd <- rbind(data.frame(Modalite = names(tab), Type = "Observé", Effectif = obs),
@@ -842,7 +842,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
       ggplot2::theme_minimal(base_size = 12)
   }
 
-  # ---- Sortie console R ----
+  # Sortie console R
   console <- c(
     utils::capture.output(print(chi)),
     "", "Effectifs attendus :",
@@ -952,7 +952,7 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
   v_ci <- if (!is.na(chi2)) hstat_q_cramer_ci(chi2, ddl, n, min(nrow(tab), ncol(tab)))
           else c(NA_real_, NA_real_)
 
-  # ---- Presentation "console R" (khi-deux, attendus, residus, Fisher, V) ----
+  # Presentation "console R" (khi-deux, attendus, residus, Fisher, V)
   chi_print <- tryCatch(suppressWarnings(stats::chisq.test(tab)),  # Yates auto en 2x2
                         error = function(e) NULL)
   fisher_print <- tryCatch(stats::fisher.test(tab), error = function(e)
@@ -1312,7 +1312,6 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
 hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NULL) {
   if (is.null(scale_name)) scale_name <- "Échelle"
   items_df <- as.data.frame(items_df)
-  # Conversion de chaque item en rangs numeriques
   to_rank <- function(col) {
     lo <- levels_order %||% (if (is.numeric(col)) sort(unique(stats::na.omit(col))) else hstat_q_ordinal_levels(col))
     as.integer(factor(as.character(col), levels = as.character(lo), ordered = TRUE))
@@ -1409,7 +1408,6 @@ hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NUL
 hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
                                     xname = "Ordinale", gname = "Groupe",
                                     second_ordinal = FALSE, levels_order_y = NULL) {
-  # Conversion en rangs
   to_rank <- function(v, lo) {
     if (is.numeric(v)) return(as.numeric(v))
     if (is.null(lo)) lo <- hstat_q_ordinal_levels(v)
@@ -1445,7 +1443,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
       else trf("p = %s >= 0,05 : association non significative.", hstat_p_txt(pval_sp))
     r2 <- round(100 * rho^2, 1)
     interp <- if (signif_sp) c(
-      # --- Cas SIGNIFICATIF ---
+      # Cas SIGNIFICATIF
       trf("Corrélation ordinale SIGNIFICATIVE entre « %s » et « %s » : rhô de Spearman = %.3f (%s, %s).",
               xname, gname, rho, force, sens),
       pval_interp,
@@ -1455,7 +1453,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
       trf("Le tau de Kendall (%.3f, p = %s) confirme la concordance des rangs ; il est plus robuste pour de petits échantillons.",
               tau, hstat_p_txt(kd$p.value)))
     else c(
-      # --- Cas NON SIGNIFICATIF ---
+      # Cas NON SIGNIFICATIF
       trf("Corrélation ordinale NON significative entre « %s » et « %s » : rhô de Spearman = %.3f (%s, %s).",
               xname, gname, rho, force, sens),
       pval_interp,
@@ -1508,7 +1506,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
     console <- utils::capture.output(print(kw))
   }
 
-  # --- Test de la MÉDIANE (Mood) : les groupes ont-ils la même médiane ? ---
+  # Test de la MÉDIANE (Mood) : les groupes ont-ils la même médiane ?
   med_global <- stats::median(rx)
   above <- rx > med_global
   med_tab <- table(factor(ifelse(above, "> médiane", "<= médiane"),
@@ -1636,7 +1634,7 @@ hstat_q_stopwords_fr <- function() {
 # dependance.
 hstat_q_stem_fr <- function(words) {
   # Chaque suffixe est associe a une longueur de racine MINIMALE : plus le
-  # suffixe est ambigu (ex.
+  # suffixe est ambigu, plus la racine exigee est longue.
   sufs <- list(
     c("issaient",4), c("issantes",4), c("issement",4), c("issements",4),
     c("issant",4), c("issante",4), c("issants",4), c("erions",4),
@@ -1710,14 +1708,14 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
   all_words <- unlist(toks)
   if (length(all_words) == 0) return(list(ok = FALSE, notes = "Aucun mot exploitable après nettoyage."))
 
-  # --- Frequences de mots ---
+  # Frequences de mots
   wf <- sort(table(all_words), decreasing = TRUE)
   freq_df <- data.frame(Mot = names(wf), Frequence = as.integer(wf),
                         Pct = round(100 * as.integer(wf) / length(all_words), 2),
                         stringsAsFactors = FALSE)
   top_words <- utils::head(freq_df, top_n)
 
-  # --- Longueur des reponses ---
+  # Longueur des reponses
   lens <- vapply(toks, length, integer(1))
   char_lens <- nchar(texts)
   len_df <- data.frame(
@@ -1728,7 +1726,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
                round(length(unique(all_words)) / length(all_words), 3)),
     stringsAsFactors = FALSE)
 
-  # --- N-grammes ---
+  # N-grammes
   ngram_df <- NULL
   if (n_gram >= 2) {
     ngrams <- unlist(lapply(toks, function(w) {
@@ -1743,7 +1741,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     }
   }
 
-  # --- Matrice terme-document + TF-IDF ---
+  # Matrice terme-document + TF-IDF
   vocab <- names(wf)[wf >= max(2, ceiling(n_doc * 0.02))]   # termes pas trop rares
   vocab <- utils::head(vocab, 120)
   tdm <- sapply(toks, function(w) as.integer(vocab %in% w | vocab %in% unique(w)))
@@ -1764,7 +1762,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
                          Score_TFIDF = round(as.numeric(utils::head(tfidf_scores, top_n)), 3),
                          stringsAsFactors = FALSE)
 
-  # --- Co-occurrences (termes apparaissant ensemble) ---
+  # Co-occurrences (termes apparaissant ensemble)
   binm <- (tf > 0) * 1
   cooc <- binm %*% t(binm)
   diag(cooc) <- 0
@@ -1777,7 +1775,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     cooc_df <- utils::head(cooc_df[order(-cooc_df$Cooccurrences), ], top_n)
   }
 
-  # --- ANALYSE THEMATIQUE (LSA + clustering, base R, sans topicmodels) ---
+  # ANALYSE THEMATIQUE (LSA + clustering, base R, sans topicmodels)
   themes_df <- NULL; theme_assign <- NULL
   if (length(vocab) >= n_topics * 2 && n_doc >= n_topics * 2) {
     # ponderation TF-IDF, SVD (analyse semantique latente)
@@ -1820,7 +1818,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     }
   }
 
-  # --- SENTIMENT (lexique francais integre simple) ---
+  # SENTIMENT (lexique francais integre simple)
   pos_words <- c("bon","bien","excellent","super","genial","parfait","agreable",
                  "satisfait","content","heureux","rapide","efficace","competent",
                  "aimable","professionnel","qualite","recommande","apprecie","merci",
@@ -1839,10 +1837,10 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     Tonalite = names(sent_tab), Effectif = as.integer(sent_tab),
     Pourcentage = round(100 * as.integer(sent_tab) / n_doc, 1), stringsAsFactors = FALSE)
 
-  # --- Metriques globales ---
+  # Metriques globales
   metrics <- len_df
 
-  # --- Interpretation ---
+  # Interpretation
   interp <- c(
     trf("Les mots les plus fréquents sont : %s.", paste(utils::head(freq_df$Mot, 5), collapse = ", ")),
     # Deux phrases entieres : `trf()` ne traduit pas ses arguments, un verdict
@@ -1861,7 +1859,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
       trf("  - Thème %d : %s", seq_len(nrow(themes_df)), themes_df$Mots_cles))
       else "Trop peu de données pour une analyse thématique robuste (corpus insuffisant).")
 
-  # --- Graphiques ---
+  # Graphiques
   plot_freq <- function() {
     if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
     d <- utils::head(top_words, 20); d$Mot <- factor(d$Mot, levels = rev(d$Mot))
@@ -1893,7 +1891,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
       ggplot2::theme_minimal(base_size = 12)
   }
 
-  # --- Recapitulatif des etapes du pipeline NLP (tracabilite methodologique) ---
+  # Recapitulatif des etapes du pipeline NLP (tracabilite methodologique)
   pipeline_df <- data.frame(
     Etape = c("1. Tokenisation", "2. Nettoyage",
               "3. Suppression des stopwords", "4. Racinisation (stemming)",
@@ -1913,7 +1911,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
       "Lexique français intégré (mots positifs / négatifs)."),
     stringsAsFactors = FALSE)
 
-  # --- Matrice Document-Terme (extrait : 15 premiers termes) pour consultation ---
+  # Matrice Document-Terme (extrait : 15 premiers termes) pour consultation
   dtm_df <- NULL
   if (exists("tf") && !is.null(dim(tf))) {
     show_terms <- utils::head(vocab, 15)
@@ -1924,7 +1922,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     dtm_df <- utils::head(dtm_df, 40)
   }
 
-  # --- Table d'assignation des reponses aux thèmes ---
+  # Table d'assignation des reponses aux thèmes
   theme_doc_df <- NULL
   if (!is.null(theme_assign)) {
     excerpt <- substr(texts, 1, 70)
@@ -2299,7 +2297,7 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
     if (any(res_df$Correction != "-"))
       "Une correction de Haldane-Anscombe (+0,5) a été appliquée aux tableaux comportant une case nulle." else NULL)
 
-  # ---- Presentation "console R" style epitools::oddsratio / riskratio ----
+  # Presentation "console R" style epitools::oddsratio / riskratio
   # Table X x (non-issue, issue) : 1re modalite de X = reference.
   issues <- if (all_pairs) ly else yp
   console <- unlist(lapply(issues, function(iss) {
@@ -2365,7 +2363,7 @@ mod_qualitative_ui <- function(id) {
             selected = "nominal")))
     ),
 
-    # ---- Atelier de codage qualitatif (CAQDAS) : voir mod_coding.R ----
+    # Atelier de codage qualitatif (CAQDAS) : voir mod_coding.R
     shiny::conditionalPanel(sprintf("input['%s'] == 'coding'", ns("family")),
       mod_coding_ui(ns("coding"))),
 
@@ -2375,7 +2373,7 @@ mod_qualitative_ui <- function(id) {
         shinydashboard::box(width = 12, title = shiny::tagList(shiny::icon("sliders-h"), " Configuration"),
                    status = "warning", solidHeader = TRUE,
 
-          # ---- NOMINALE ----
+          # NOMINALE
           shiny::conditionalPanel(sprintf("input['%s'] == 'nominal'", ns("family")),
             shiny::radioButtons(ns("nom_mode"), "Type d'analyse",
               choices = c("Une variable" = "uni",
@@ -2437,7 +2435,7 @@ mod_qualitative_ui <- function(id) {
                 shiny::uiOutput(ns("multi_sepcol_ui")),
                 shiny::textInput(ns("multi_sep"), "Séparateur (regex)", value = "[;,/|]")))),
 
-          # ---- ORDINALE ----
+          # ORDINALE
           shiny::conditionalPanel(sprintf("input['%s'] == 'ordinal'", ns("family")),
             shiny::radioButtons(ns("ord_mode"), "Type d'analyse",
               choices = c("Une variable" = "uni",
@@ -2455,7 +2453,7 @@ mod_qualitative_ui <- function(id) {
               shiny::uiOutput(ns("ord_items_ui"))),
             shiny::uiOutput(ns("ord_levels_ui"))),
 
-          # ---- TEXTUELLE ----
+          # TEXTUELLE
           shiny::conditionalPanel(sprintf("input['%s'] == 'textual'", ns("family")),
             shiny::uiOutput(ns("txt_var_ui")),
             shiny::sliderInput(ns("txt_topn"), "Nombre d'éléments (top N)", min = 5, max = 50, value = 20, step = 5),
@@ -2473,7 +2471,7 @@ mod_qualitative_ui <- function(id) {
               value = "", rows = 2,
               placeholder = "ex. enquête, question, réponse")),
 
-          # ---- OUTILS (modalités, manquants, OR/RR) ----
+          # OUTILS (modalités, manquants, OR/RR)
           shiny::conditionalPanel(sprintf("input['%s'] == 'tools'", ns("family")),
             shiny::radioButtons(ns("tools_mode"), "Outil",
               choices = c("Lister les modalités" = "modal",
@@ -2482,14 +2480,14 @@ mod_qualitative_ui <- function(id) {
                           "Odds Ratio / Risque Relatif" = "orrr"),
               selected = "modal"),
 
-            # --- Modalités / Manquants : sélection multi-variables ---
+            # Modalités / Manquants : sélection multi-variables
             shiny::conditionalPanel(
               sprintf("input['%s'] == 'modal' || input['%s'] == 'miss'", ns("tools_mode"), ns("tools_mode")),
               shiny::uiOutput(ns("tools_vars_ui")),
               shiny::conditionalPanel(sprintf("input['%s'] == 'miss'", ns("tools_mode")),
                 shiny::checkboxInput(ns("miss_blank"), "Compter aussi les chaînes vides / blancs comme manquants", value = TRUE))),
 
-            # --- RECODAGE DES MODALITES.
+            # RECODAGE DES MODALITES.
             shiny::conditionalPanel(sprintf("input['%s'] == 'recode'", ns("tools_mode")),
               shiny::uiOutput(ns("recode_var_ui")),
               shiny::uiOutput(ns("recode_interface_ui")),
@@ -2540,7 +2538,7 @@ mod_qualitative_ui <- function(id) {
                   shiny::column(3, colourInput(ns("plot_col_high"), "Couleur haute / 2e", value = "#1f618d")))),
               shiny::plotOutput(ns("main_plot"), height = "440px"),
               shiny::br(),
-              # ---- Mise en forme interactive du graphique (rapatriée des Tableaux croisés) ----
+              # Mise en forme interactive du graphique (rapatriée des Tableaux croisés)
               shiny::tags$details(style = "background:#fbfbfd;border:1px solid #e0e0e0;border-radius:6px;padding:10px 14px;margin-bottom:10px;",
                 shiny::tags$summary(style = "cursor:pointer;font-weight:bold;color:#8e44ad;",
                   shiny::icon("sliders-h"), " Personnaliser le graphique (mise à jour instantanée)"),
@@ -2674,7 +2672,7 @@ mod_qualitative_server <- function(id, values) {
     output$ord_items_ui <- shiny::renderUI(shiny::selectInput(ns("ord_items"), "Items de l'échelle", choices = col_names(), multiple = TRUE))
     output$txt_var_ui <- shiny::renderUI(shiny::selectInput(ns("txt_var"), "Variable textuelle", choices = col_names()))
 
-    # ---- Sélecteurs OUTILS ----
+    # Sélecteurs OUTILS
     output$tools_vars_ui <- shiny::renderUI(
       shiny::selectInput(ns("tools_vars"), "Variables (laisser vide = toutes)",
                          choices = col_names(), multiple = TRUE))
@@ -2699,7 +2697,7 @@ mod_qualitative_server <- function(id, values) {
       shiny::selectInput(ns("orrr_issue_lvl"), "Modalité « issue + »", choices = lv)
     })
 
-    # ---- Application du recodage (écrit dans data, cleanData, filteredData) ----
+    # Application du recodage (écrit dans data, cleanData, filteredData)
     recode_msg <- shiny::reactiveVal(NULL)
     shiny::observeEvent(input$apply_recode, {
       d <- get_data(); v <- input$recode_var
@@ -2804,7 +2802,7 @@ mod_qualitative_server <- function(id, values) {
         shiny::icon("magic"), trf(" Type détecté pour \"%s\" : %s", v, toupper(tp)))
     })
 
-    # ---- Calcul de l'analyse ----
+    # Calcul de l'analyse
     result <- shiny::eventReactive(input$run, {
       d <- get_data()
       fam <- input$family %||% "nominal"
@@ -2923,7 +2921,7 @@ mod_qualitative_server <- function(id, values) {
                  shiny::icon("check-circle"), " ", r$notes %||% "Analyse effectuée.")
     })
 
-    # ---- Graphiques ----
+    # Graphiques
     output$graph_selector <- shiny::renderUI({
       r <- result(); if (is.null(r) || !isTRUE(r$ok) || length(r$plotfns) == 0) return(NULL)
       shiny::selectInput(ns("which_plot"), "Choisir un graphique", choices = names(r$plotfns), width = "350px")
@@ -2971,7 +2969,7 @@ mod_qualitative_server <- function(id, values) {
                                               function() current_plot(),
                                               "graphique_qualitatif")
 
-    # ---- Metriques ----
+    # Metriques
     output$metrics_table <- DT::renderDT({
       r <- result(); shiny::req(isTRUE(r$ok), !is.null(r$metrics))
       DT::datatable(r$metrics, rownames = FALSE, options = list(dom = "t", pageLength = 50))
@@ -2981,7 +2979,7 @@ mod_qualitative_server <- function(id, values) {
       shiny::tags$ul(lapply(r$interpretation, function(t) shiny::tags$li(t)))
     })
 
-    # ---- Sorties console R (tests statistiques au format classique) ----
+    # Sorties console R (tests statistiques au format classique)
     output$console_note <- shiny::renderUI({
       r <- result()
       if (is.null(r) || !isTRUE(r$ok) || is.null(r$console)) {
@@ -3006,7 +3004,7 @@ mod_qualitative_server <- function(id, values) {
                    "Aucune sortie console pour cette analyse.", file, useBytes = TRUE)
       })
 
-    # ---- Tableaux detailles ----
+    # Tableaux detailles
     output$tables_selector <- shiny::renderUI({
       r <- result(); if (is.null(r) || !isTRUE(r$ok) || length(r$tables) == 0) return(NULL)
       shiny::selectInput(ns("which_table"), "Choisir un tableau", choices = names(r$tables), width = "350px")

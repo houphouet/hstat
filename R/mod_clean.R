@@ -896,7 +896,7 @@ mod_clean_server <- function(id, values) {
       type = "message", duration = 5)
   })
   
-  # ---- Nettoyage ----
+  # Nettoyage
   
   output$varTypeUI <- shiny::renderUI({
     shiny::req(values$data)
@@ -1056,7 +1056,7 @@ mod_clean_server <- function(id, values) {
     )
   })
 
-  # ---- Renommer une variable (colonne) ----
+  # Renommer une variable (colonne)
   output$renameVarUI <- shiny::renderUI({
     shiny::req(values$cleanData)
     shiny::selectInput(ns("renameVarOld"), "Variable à renommer :",
@@ -1102,7 +1102,7 @@ mod_clean_server <- function(id, values) {
         shiny::icon(ic), " ", m$msg)
   })
 
-  # ---- Recodage des variables catégorielles et ordinales ----
+  # Recodage des variables catégorielles et ordinales
   RECODE_THRESHOLD <- 12L
   recode_candidates <- shiny::reactive({
     df <- values$cleanData; shiny::req(df)
@@ -1653,7 +1653,7 @@ mod_clean_server <- function(id, values) {
     )
   })
   
-  # ---- Valeurs aberrantes et winsorisation ----
+  # Valeurs aberrantes et winsorisation
   output$outlierVarSelect <- shiny::renderUI({
     shiny::req(values$cleanData)
     num_cols <- names(values$cleanData)[vapply(values$cleanData, is.numeric, logical(1))]

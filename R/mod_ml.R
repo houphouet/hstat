@@ -264,7 +264,7 @@ mod_ml_server <- function(id, values) {
            f = stats::as.formula(paste(ti, "~ .")))
     }
 
-    # Matrice de design cohérente train/test/nouveaux cas ------------------------
+    # Matrice de design cohérente train/test/nouveaux cas
     mk_mm <- function(p, newdf) {
       tt <- stats::terms(stats::as.formula(paste("~", paste(p$pi, collapse = "+"))))
       xlev <- lapply(p$train[p$pi], function(x) if (is.factor(x)) levels(x) else NULL)

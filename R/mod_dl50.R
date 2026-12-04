@@ -3127,7 +3127,7 @@ mod_dl50_server <- function(id, values) {
       v[is.finite(v)]
     }
 
-    # -- Le magasin d'essais ------------------------------------------------
+    # Le magasin d'essais
     essais <- shiny::reactiveVal(list())
     # LE MAGASIN SURVIT A UNE VEILLE.
     if (!is.null(values)) values$dl50Essais <- essais
@@ -3262,7 +3262,7 @@ mod_dl50_server <- function(id, values) {
       data.frame(Dose = rep(NA_real_, 5), Effectif = rep(NA_real_, 5),
                  Morts = rep(NA_real_, 5), stringsAsFactors = FALSE)))
 
-    # -- Les colonnes du jeu de travail ------------------------------------
+    # Les colonnes du jeu de travail
     donnees <- shiny::reactive({
       values$filteredData %||% values$cleanData %||% values$data
     })
@@ -3416,7 +3416,7 @@ mod_dl50_server <- function(id, values) {
         }))
     })
 
-    # -- Listes deroulantes -------------------------------------------------
+    # Listes deroulantes
     listes <- shiny::reactiveVal(hstat_dl50_listes_vides())
     # Le nom de liste vient d'un selecteur, donc du navigateur.
     liste_nom <- function() {
@@ -3533,7 +3533,7 @@ mod_dl50_server <- function(id, values) {
       content = function(file)
         hstat_dl50_liste_ecrire(listes()[[liste_nom()]] %||% character(0), file))
 
-    # -- Selection multi-criteres.
+    # Selection multi-criteres.
     selection <- shiny::reactiveVal(NULL)
 
     # Les criteres proposes sont ceux qui EXISTENT dans les essais charges, pas
@@ -3605,7 +3605,7 @@ mod_dl50_server <- function(id, values) {
                        scrollX = TRUE))
     })
 
-    # -- L'ajustement -------------------------------------------------------
+    # L'ajustement
     essai_actif <- shiny::reactive({
       cur <- essais_retenus(); nm <- input$essaiActif
       if (!length(cur)) return(NULL)
@@ -3891,7 +3891,7 @@ mod_dl50_server <- function(id, values) {
         hstat_dl50_ecrire_windl(e, file)
       })
 
-    # -- Abbott ou EM ? -----------------------------------------------------
+    # Abbott ou EM ?
     test_ae <- shiny::eventReactive(input$testAbbott, {
       e <- essai_actif()
       if (is.null(e)) return(list(ok = FALSE, message = tr("Aucun essai en mémoire.")))
@@ -3908,7 +3908,7 @@ mod_dl50_server <- function(id, values) {
           "warning" else "info"))
     })
 
-    # -- Graphique ----------------------------------------------------------
+    # Graphique
     fits_graphe <- shiny::reactive({
       cur <- essais_retenus()
       if (!length(cur)) return(list())
@@ -4100,7 +4100,7 @@ mod_dl50_server <- function(id, values) {
           shiny::showNotification(motif, type = "error", duration = 10)
       })
 
-    # -- Comparaison et fusion ---------------------------------------------
+    # Comparaison et fusion
     comparaison <- shiny::eventReactive(input$comparer, {
       cur <- essais_retenus()
       hstat_dl50_comparaison(unname(cur), input$scenario %||% "heterogene",
@@ -4135,7 +4135,7 @@ mod_dl50_server <- function(id, values) {
     output$compCsv  <- hstat_csv_handler(comp_tables, "dl50_comparaison")
     output$compXlsx <- hstat_classeur_handler(comp_tables, "dl50_comparaison")
 
-    # -- Rapport de puissance ------------------------------------------------
+    # Rapport de puissance
     shiny::observe({
       nm <- names(essais_retenus())
       shiny::updateSelectInput(session, "puiRef", choices = nm,
@@ -4209,7 +4209,7 @@ mod_dl50_server <- function(id, values) {
       shiny::showNotification(r$message, type = "message", duration = 12)
     })
 
-    # -- Dose <-> mortalite -------------------------------------------------
+    # Dose <-> mortalite
     table_mort <- shiny::reactive({
       f <- fit()
       if (is.null(f) || !isTRUE(f$ok)) return(NULL)

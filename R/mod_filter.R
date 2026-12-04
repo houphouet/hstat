@@ -105,7 +105,7 @@ mod_filter_ui <- function(id) {
 mod_filter_server <- function(id, values) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-  # ---- Filtrage ----
+  # Filtrage
   
   output$rowRangeUI <- shiny::renderUI({
     shiny::req(values$cleanData)

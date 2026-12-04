@@ -12831,3 +12831,21 @@ valeur reste la même chaîne, et c'est elle que le déparsage écrit.
 
 Un test balaie les signatures (`deparse(args(f))`) de toutes les fonctions du
 paquet et refuse tout caractère non ASCII ; il échoue quand on remet l'accent.
+
+## Les commentaires d'historique et les bannières disparaissent (1.71.2)
+
+Demandé à l'écran : retirer les commentaires inutiles et garder l'essentiel. Le
+raccourcissement automatique des blocs à leur première phrase a été essayé et
+abandonné : il retirait le « pourquoi » (la raison d'`allow_local`, la règle
+des covariables) et coupait sur « p. ex. ». Sont retirés à la place :
+
+- les phrases d'historique (« ne s'affichent plus ici, à la demande », « le
+  défaut que ce bloc corrige, signalé à l'écran ») ;
+- les commentaires qui paraphrasent la ligne suivante (« Lire le fichier en
+  binaire et encoder en base64 », « Ajout d'un segment ») ;
+- les tirets et signes égal des bannières (124 lignes), titre gardé ; un titre
+  fusionné à la phrase qui le suivait prend « : » et une minuscule ;
+- deux phrases coupées sur « (ex. » par la passe de 1.46.6, complétées.
+
+Vérifié : dans les 20 fichiers R modifiés, la suite des jetons hors
+commentaires et le texte des chaînes sont identiques à ceux d'avant.

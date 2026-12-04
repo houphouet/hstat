@@ -305,7 +305,7 @@ mod_descriptive_server <- function(id, values) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
 
-  # ---- Analyse descriptives ----
+  # Analyse descriptives
   
   output$numVarSelect <- shiny::renderUI({
     shiny::req(values$filteredData)

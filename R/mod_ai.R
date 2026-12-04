@@ -249,12 +249,12 @@ hstat_ai_status <- function(engine = "auto", url = NULL, model = NULL,
                      u, length(mods)))
 }
 
-# Retro-compatibilite : l'ancienne signature ne connaissait que Claude.
+# Disponibilite de Claude seul, pour les appels qui ne nomment pas de moteur.
 hstat_ai_available <- function(explicit = NULL) {
   isTRUE(hstat_ai_status("claude", api_key = explicit)$ok)
 }
 
-# --- Appels HTTP, un par moteur ---------------------------------------------
+# Appels HTTP, un par moteur
 # Tous renvoient list(ok, text, error).
 
 .hstat_ai_post <- function(url, body, headers = NULL, timeout = 600) {
@@ -330,7 +330,7 @@ hstat_ai_available <- function(explicit = NULL) {
   list(ok = TRUE, text = as.character(txt)[1], error = NULL, model = model)
 }
 
-# --- Gemini : le seul service qui ne parle ni OpenAI ni Anthropic ------------
+# Gemini : le seul service qui ne parle ni OpenAI ni Anthropic
 # Le corps est construit a part, comme les deux autres.
 .hstat_ai_body_gemini <- function(prompt, system = NULL, json = TRUE) {
   body <- list(

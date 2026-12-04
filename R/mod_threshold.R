@@ -218,7 +218,7 @@ mod_threshold_ui <- function(id) {
                         )
                     ),
 
-                    # ---- Valeurs portees sur les barres ----
+                    # Valeurs portees sur les barres
                     .hstat_opt_section(
                       "Valeurs sur les barres", "hashtag", "#8e44ad", "#f7f0fb",
                       shiny::checkboxInput(ns("thresholdShowValues"),
@@ -448,7 +448,7 @@ mod_threshold_ui <- function(id) {
                         )
                       ),
 
-                      # ---- Calcul de l'efficacite depuis un temoin ----
+                      # Calcul de l'efficacite depuis un temoin
                       shiny::tabPanel(shiny::tagList(shiny::icon("calculator"), " Calcul depuis un témoin"),
                         shiny::div(style = "padding-top:14px;",
 
@@ -636,7 +636,7 @@ mod_threshold_server <- function(id, values) {
 
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-  # ---- Seuils d'efficacité ----
+  # Seuils d'efficacité
   
   threshold_values <- shiny::reactiveValues(
     plot_data = NULL,
@@ -1459,7 +1459,7 @@ mod_threshold_server <- function(id, values) {
                           size = input$thresholdValueLabelSize %||% 4)
       }
 
-      # ---- Valeur portee sur chaque barre ----
+      # Valeur portee sur chaque barre
       if (isTRUE(input$thresholdShowValues)) {
         dec     <- max(0, .hstat_num1(input$thresholdValueDigits, 1))
         empile  <- is_multiple_y &&

@@ -1771,7 +1771,7 @@ ui <- shinydashboard::dashboardPage(
   shiny::div(
     style = "margin-top:18px;",
 
-    # -- Selecteur de categorie MASQUE (le catalogue pilote 'mv_category').
+    # Selecteur de categorie MASQUE (le catalogue pilote 'mv_category').
     shiny::tags$div(style = "display:none;",
       radioGroupButtons(
         inputId = "mv_category",

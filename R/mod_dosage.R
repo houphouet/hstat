@@ -576,7 +576,7 @@ hstat_dilution_calcul <- function(df) {
   d$.fac_v <- fac_v
   d <- d[order(d$Produit, d$Matiere_active), , drop = FALSE]
 
-  # -- Le PREMIER etage, quand l'utilisateur le fixe.
+  # Le PREMIER etage, quand l'utilisateur le fixe.
   k1_par_produit <- function(sp) {
     dep <- sp$Concentration_depart
     ok  <- is.finite(dep) & is.finite(sp$Concentration_mere) & sp$Concentration_mere > 0
@@ -595,7 +595,7 @@ hstat_dilution_calcul <- function(df) {
     plus_concentree = trf("Concentration de départ supérieure à la concentration mère pour : %s. Une dilution ne concentre pas : choisissez une valeur inférieure ou égale à la mère.", p),
     contradictoire = trf("Concentrations de départ contradictoires pour : %s. Une dilution divise toutes les matières actives d'un flacon par le même nombre : les concentrations de départ doivent être dans le même rapport que les concentrations mères.", p))
 
-  # -- La gamme : une fille par rang, pour chaque matiere active.
+  # La gamme : une fille par rang, pour chaque matiere active.
   morceaux <- list()
   emploie_depart <- FALSE
   for (p in unique(d$Produit)) {
@@ -891,7 +891,7 @@ HSTAT_MERE_FORMULES <- c(
 
 .hstat_mere_refus <- function(motif) list(ok = FALSE, motif = motif)
 
-# -- Application topique
+# Application topique
 # D : dose cible (µg/g) ; x : masse moyenne de l'insecte (g) ; V : volume
 # final de la mere (µL) ; a : volume applique par insecte (µL) ; P : purete (%).
 hstat_mere_topique <- function(D, x, V, a = 1, P) {
@@ -909,7 +909,7 @@ hstat_mere_topique <- function(D, x, V, a = 1, P) {
        niveau_haut = D)
 }
 
-# -- Concentration (trempage de disques, IRAC 035)
+# Concentration (trempage de disques, IRAC 035)
 # C : concentration visee de la mere (mg/mL) ; V : volume final (mL).
 hstat_mere_concentration <- function(C, V, produit = "technique", P = NA,
                                           teneur = NA, densite = NA) {
@@ -942,7 +942,7 @@ hstat_mere_concentration <- function(C, V, produit = "technique", P = NA,
   res
 }
 
-# -- Tubes impregnes (vial test)
+# Tubes impregnes (vial test)
 # C : concentration de matiere active (mg/l) ; V : volume a preparer (ml) ;
 # P : purete (%) ; v : volume depose dans chaque flacon (ml).
 hstat_mere_tube <- function(C, v, V, P, Vprep = NA) {
@@ -1731,14 +1731,14 @@ mod_dosage_server <- function(id, values) {
     }
     ns <- session$ns
 
-    # -- Message d'echec, jamais un tableau vide sans explication -----------
+    # Message d'echec, jamais un tableau vide sans explication
     bandeau <- function(motif) {
       if (is.null(motif) || !nzchar(motif)) return(NULL)
       shiny::div(class = "callout callout-warning", style = "padding:10px 14px;",
                  shiny::icon("triangle-exclamation"), " ", motif)
     }
 
-    # -- Matieres actives saisies hors catalogue --------------------------- Un
+    # Matieres actives saisies hors catalogue : un
     # nom tape dans un champ est propose dans tous les autres.
     ma_saisies <- hstat_ma_session(session)
     .ma_ids <- function() c("doseMatiere", paste0("dilMaNom", seq_len(10L)),
@@ -1876,7 +1876,7 @@ mod_dosage_server <- function(id, values) {
     # Le tableau part VIDE : les produits y sont deposes par le formulaire.
     saisie <- shiny::reactiveVal(hstat_dilution_table_vide(0))
 
-    # -- Une paire de champs par matiere active.
+    # Une paire de champs par matiere active.
     dil_molaire <- shiny::reactiveVal(FALSE)
     shiny::observe({
       b <- hstat_unite_info(input$dilUnite %||% "g/l")
@@ -1910,7 +1910,7 @@ mod_dosage_server <- function(id, values) {
     # Rendu meme quand l'onglet est cache.
     shiny::outputOptions(output, "dilMaUi", suspendWhenHidden = FALSE)
 
-    # -- Reprise du calcul de dose ----------------------------------------
+    # Reprise du calcul de dose
     # L'utilisateur a deja saisi son produit dans l'onglet precedent.
     shiny::observeEvent(input$dilImport, {
       d <- dose_res()
@@ -1951,7 +1951,7 @@ mod_dosage_server <- function(id, values) {
         type = "message", duration = 8)
     })
 
-    # -- Ajout du produit au tableau ---------------------------------------
+    # Ajout du produit au tableau
     shiny::observeEvent(input$dilAjouter, {
       nom <- hstat_texte_client(input$dilProduit)
       n <- max(1L, min(10L, as.integer(.hstat_num1(input$dilNbMa, 1))))
@@ -2103,7 +2103,7 @@ mod_dosage_server <- function(id, values) {
     output$dilDlCsv  <- hstat_csv_handler(dil_tables, "solutions_filles")
     output$dilDlXlsx <- hstat_classeur_handler(dil_tables, "solutions_filles")
 
-    # -- La solution mere ------------------------------------------------------
+    # La solution mere
     # Un nom de test inconnu retombe sur l'application topique plutot que de
     # lever.
     mere_test <- shiny::reactive({
@@ -2138,7 +2138,7 @@ mod_dosage_server <- function(id, values) {
     mere_nb <- shiny::reactive(as.integer(hstat_borne_client(input$mereNbMa, 1, 1, 10)))
     .mere_cible_id <- function(t, i) paste0("mereCible", t, i)
 
-    # -- Une carte par matiere active : nom, classe, cible et purete.
+    # Une carte par matiere active : nom, classe, cible et purete.
     output$mereMaUi <- shiny::renderUI({
       n <- mere_nb()
       t <- mere_test()
@@ -2308,7 +2308,7 @@ mod_dosage_server <- function(id, values) {
           type = "warning", duration = 8)
     })
 
-    # -- Une gamme par matiere active reprise.
+    # Une gamme par matiere active reprise.
     output$repUi <- shiny::renderUI({
       rp <- reprise()
       if (is.null(rp) || !nrow(rp)) return(NULL)

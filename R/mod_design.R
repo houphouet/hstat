@@ -1493,8 +1493,8 @@ hstat_design_analysis <- function(type, n_factors) {
                              lab2 = as.character(d[[f2n]][1]),
                              stringsAsFactors = FALSE)))
     band_h <- 0.18   # hauteur du bandeau F2 (en unites de cellule, cellule = 1)
-    # -- Personnalisation utilisateur : traits pointilles + couleur du bandeau
-    # -- Validation defensive.
+    # Personnalisation utilisateur : traits pointilles + couleur du bandeau
+    # Validation defensive.
     sub_lw <- suppressWarnings(as.numeric(sub_line %||% 0.8))
     if (!is.finite(sub_lw) || sub_lw < 0) sub_lw <- 0.8
     .valid_col <- function(x, fallback) {
@@ -1664,7 +1664,7 @@ hstat_design_analysis <- function(type, n_factors) {
     g <- g + ggplot2::coord_flip()
   }
 
-  # Gradient(s) d'heterogeneite ---- Une direction EXPLICITE (haut->bas,
+  # Gradient(s) d'heterogeneite : une direction EXPLICITE (haut->bas,
   # gauche->droite...) est rendue telle quelle.
   sens_inverse <- identical(grad_sens, "inverse")
   if (grad %in% HSTAT_DSG_GRAD_DIRECTIONS) {
@@ -2105,7 +2105,7 @@ mod_design_ui <- function(id) {
                   "Noms personnalisés des blocs / répliques (séparés par virgule)", value = "",
                   placeholder = "ex: Nord, Centre, Sud"))
               ),
-              # -- Sous-parcelles (split / split-split) : traits pointillés & bandeau --
+              # Sous-parcelles (split / split-split) : traits pointillés & bandeau
               shiny::fluidRow(
                 shiny::column(4, shiny::sliderInput(ns("dsgSubLine"),
                   "Épaisseur des traits pointillés (sous-parcelles)",
@@ -2159,7 +2159,7 @@ mod_design_ui <- function(id) {
                     shiny::tagList(shiny::icon("th"), " Afficher chaque bloc en facette (avec son nom)"),
                     value = TRUE)))
               ),
-              # GRADIENT D'HÉTÉROGÉNÉITÉ ================== Il vit
+              # GRADIENT D'HÉTÉROGÉNÉITÉ : il vit
               # SOUS le « Sens des blocs ».
               .sect("arrows-alt", "Gradient d'hétérogénéité"),
               shiny::fluidRow(
@@ -2287,7 +2287,7 @@ mod_design_server <- function(id, values) {
     # (plan experimental + calcul de puissance) a leurs valeurs par defaut.
     shiny::observeEvent(values$resetSignal, {
       if ((values$resetSignal %||% 0) == 0) return()
-      # -- Plan experimental --
+      # Plan experimental
       shiny::updateSelectInput(session, "dsgTreatOrient", selected = "auto")
       shiny::updateSelectInput(session, "dsgPairedLayout", selected = "diagonal")
       shiny::updateNumericInput(session, "dsgBlockLine", value = 2)
@@ -2297,7 +2297,7 @@ mod_design_server <- function(id, values) {
       shiny::updateCheckboxInput(session, "dsgBoldLabels", value = FALSE)
       shiny::updateCheckboxInput(session, "dsgLegendTextBold", value = FALSE)
       shiny::updateCheckboxInput(session, "dsgLegendTitleBold", value = FALSE)
-      # -- Calcul de puissance --
+      # Calcul de puissance
       shiny::updateNumericInput(session, "powAlpha", value = 0.05)
       shiny::updateNumericInput(session, "powPower", value = 0.95)
       shiny::updateNumericInput(session, "powEffect", value = 0.25)
@@ -3036,7 +3036,7 @@ mod_design_server <- function(id, values) {
       fill_scale <- hstat_scales_palette(pal, fill = TRUE, colour = FALSE)[[1]]
 
       # Rendu FACETTE pour split-plot, strip-plot et alpha (un panneau par
-      # bloc/replique), conforme aux representations agronomiques de reference ----
+      # bloc/replique), conforme aux representations agronomiques de reference
       if (t %in% c("split", "strip", "alpha", "splitsplit")) {
         # Orientation de l'empilement des blocs incomplets (meme logique que
         # RCBD).
@@ -3109,7 +3109,7 @@ mod_design_server <- function(id, values) {
         labs_map <- .block_labeller(b$block, input$dsgBlockPrefix %||% "Bloc",
                                     input$dsgBlockNames %||% "", input$dsgBlockStart %||% "1")
         b$.blocklab <- labs_map[as.character(b$block)]
-        # Deux reglages INDEPENDANTS --- 1) Le GRADIENT pilote la
+        # Deux reglages INDEPENDANTS : 1) Le GRADIENT pilote la
         # disposition des blocs (empiles vs cote a cote) et leur sens de
         # numerotation.
         ug <- input$dsgGradient %||% "auto"

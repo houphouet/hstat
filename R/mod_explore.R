@@ -229,7 +229,7 @@ mod_explore_ui <- function(id) {
 mod_explore_server <- function(id, values) {
   shiny::moduleServer(id, function(input, output, session) {
     ns <- session$ns
-  # ---- Exploration ----
+  # Exploration
   
   output$dataStructure <- DT::renderDT({
     shiny::req(values$data)

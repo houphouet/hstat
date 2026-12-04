@@ -1754,7 +1754,6 @@ mod_viz_server <- function(id, values) {
     }
     
     if(!is.null(values$customXOrder) && length(values$customXOrder) > 0) {
-      # Filtrer pour ne garder que les valeurs qui existent
       ordered_vals <- values$customXOrder[values$customXOrder %in% display_vals]
       if(length(ordered_vals) > 0) {
         display_vals <- ordered_vals
@@ -2217,7 +2216,6 @@ mod_viz_server <- function(id, values) {
       return()
     }
     
-    # Créer l'interface modale pour éditer les labels de légende
     shiny::showModal(shiny::modalDialog(
       title = shiny::tagList(shiny::icon("tags"), " Personnaliser les labels de la légende"),
       size = "m",
@@ -3031,7 +3029,7 @@ mod_viz_server <- function(id, values) {
     return(p)
   }
   
-  # ---- DIAGRAMME VOLCAN ------------------------------------------------ Un
+  # DIAGRAMME VOLCAN : un
   # volcan porte UN point par ligne du fichier (un gene, une variable, une
   # modalite) : il se lit sur les donnees filtrees, jamais sur la preparation
   # du graphique, qui agregerait les lignes partageant une meme abscisse --
@@ -3240,8 +3238,7 @@ mod_viz_server <- function(id, values) {
       data <- p$data; x_var <- ".x"; y_var <- ".y"
     }
 
-    # ---- AXE X : POSE UNE SEULE FOIS, ICI, POUR TOUS LES TYPES ---------- LE
-    # DEFAUT QUE CE BLOC CORRIGE, signale a l'ecran.
+    # AXE X : POSE UNE SEULE FOIS, ICI, POUR TOUS LES TYPES.
     # 1. LES TYPES SANS AXE X CARTESIEN sont exclus.
     # 2. ON NE POSE RIEN SI LE CONSTRUCTEUR L'A DEJA FAIT.
     # 3. L'ECHELLE SE BATIT SUR CE QUE LA FIGURE PORTE, pas sur la colonne
@@ -3772,8 +3769,7 @@ mod_viz_server <- function(id, values) {
       p <- p + ggplot2::labs(color = input$legendTitle, fill = input$legendTitle)
     }
     
-    # ---- Graduations et limites des axes ----
-    # Calculer les breaks Y si demandé
+    # Graduations et limites des axes
     y_breaks_custom <- NULL
     x_breaks_custom <- NULL
     
@@ -3820,7 +3816,7 @@ mod_viz_server <- function(id, values) {
       tryCatch({ p <- p + ggplot2::scale_x_continuous(breaks = x_breaks_custom) }, error = function(e) NULL)
     }
     
-    # ---- Limites des axes via coord_cartesian uniquement 
+    # Limites des axes via coord_cartesian uniquement
     y_min_val <- input$yAxisMin
     y_max_val <- input$yAxisMax
     x_min_val <- input$xAxisMin
@@ -4269,7 +4265,6 @@ mod_viz_server <- function(id, values) {
         return()
       }
       
-      # Lire le fichier en binaire et encoder en base64
       file_content <- readBin(temp_file, "raw", file.info(temp_file)$size)
       base64_content <- base64enc::base64encode(file_content)
       
