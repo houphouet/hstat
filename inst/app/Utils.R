@@ -4,7 +4,7 @@
 # 1. AMENER LE SOCLE dans l'environnement de l'application ;
 # 2. FAIRE CE QUI DOIT L'ETRE AU DEMARRAGE.
 
-# --- 1.
+# 1.
 .hstat_charger_socle <- function(envir = globalenv()) {
   rel <- c(".", "..", file.path("..", ".."), file.path("..", "..", ".."))
   cands <- file.path(rel, "R", "utils.R")
@@ -35,7 +35,7 @@
 }
 .hstat_charger_socle()
 
-# --- 2.
+# 2.
 
 options(encoding = "UTF-8")
 
@@ -44,11 +44,11 @@ options(encoding = "UTF-8")
 if (!is.finite(.hstat_max_mb) || .hstat_max_mb <= 0) .hstat_max_mb <- 102400
 options(shiny.maxRequestSize = .hstat_max_mb * 1024^2)
 
-# --- Qualite d'affichage des graphiques --------------------------------------
+# Qualite d'affichage des graphiques
 
 options(shiny.plot.res = 96)
 
-# --- Locale UTF-8 robuste ----------------------------------------------------
+# Locale UTF-8 robuste
 
 local({
   candidates <- if (.Platform$OS.type == "windows") {
@@ -67,9 +67,9 @@ local({
 install_and_load(required_packages)
 hstat_load_model_packages()
 
-# -- Blindage contre la pollution du chemin de recherche.
+# Blindage contre la pollution du chemin de recherche.
 em     <- shiny::em
 margin <- ggplot2::margin
 
-# --- Replis des paquets d'interface optionnels.
+# Replis des paquets d'interface optionnels.
 hstat_installer_replis_ui()

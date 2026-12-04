@@ -38,10 +38,8 @@
 
   var NOMBRE_NU = /^\s*[-+]?\d+(\.\d+)?([eE][-+]?\d+)?\s*$/;
 
-  // Le mode "excel" ne fait plus d'exception : un nombre laisse NU dans un
-  // classeur s'affiche selon les reglages regionaux d'Excel, donc avec un point
-  // sur un poste regle au point, quel que soit le choix fait ici -- c'est le
-  // defaut signale.
+  // Le mode "excel" convertit aussi : un nombre laisse nu dans un classeur
+  // s'affiche selon les reglages regionaux d'Excel, quel que soit ce choix.
   window.hstatDecimaleCellule = function (d, mode) {
     if (choix !== "," || d === null || d === undefined) return d;
     if (typeof d === "number") return convertirTexte(String(d));

@@ -3,7 +3,7 @@
 # manuel), TBATS, Thêta, STL+ETS, NNAR (réseau de neurones autorégressif) et
 # Prophet (optionnel).
 
-# -- Catalogue des modèles ------------------------------------------------------
+# Catalogue des modèles
 .ts_catalog <- function() c(
   "Naïf (dernière valeur)"                    = "naive",
   "Naïf saisonnier"                           = "snaive",
@@ -170,7 +170,6 @@ mod_timeseries_server <- function(id, values) {
                         selected = if (length(num) > 1) num[2] else NULL)
     })
 
-    # Construction de la série ts
     ts_freq <- shiny::reactive({
       f <- hstat_finite(input$tsFreqCustom, NA)
       if (is.finite(f) && f >= 1) as.integer(round(f))
@@ -219,7 +218,7 @@ mod_timeseries_server <- function(id, values) {
            row_idx = row_idx)
     }
 
-    # Objet 'forecast' minimal a partir d'une moyenne et d'un ecart-type ------
+    # Objet 'forecast' minimal a partir d'une moyenne et d'un ecart-type
     .ts_fc_obj <- function(mu, se, train, method) {
       fq <- stats::frequency(train); tsp <- stats::tsp(train)
       z80 <- stats::qnorm(0.90); z95 <- stats::qnorm(0.975)
@@ -408,7 +407,7 @@ mod_timeseries_server <- function(id, values) {
            dates = ser$dates, labels = cat_all, expo = expo_ser)
     })
 
-    # Table comparative -------------------------------------------------------
+    # Table comparative
     comp_df <- shiny::reactive({
       f <- fits(); shiny::req(f)
       rows <- lapply(names(f$res), function(idm) {
@@ -480,7 +479,7 @@ mod_timeseries_server <- function(id, values) {
            label = names(f$labels)[match(input$tsShow, f$labels)])
     })
 
-    # Graphique prévision -------------------------------------------------------
+    # Graphique prévision
     fc_plot <- function(fc, y, col, lwd, title_def) {
       hist_df <- data.frame(t = as.numeric(stats::time(y)), y = as.numeric(y))
       tm <- as.numeric(stats::time(fc$mean))
@@ -521,7 +520,7 @@ mod_timeseries_server <- function(id, values) {
     output$tsPlDl <- hstat_export_plot_handler(input, "tsPl",
                        function() ts_plot_gg(), "prevision_serie")
 
-    # Métriques + interprétation ------------------------------------------------
+    # Métriques + interprétation
     output$tsMetrics <- DT::renderDataTable({
       DT::datatable(cur()$r$metrics, rownames = FALSE,
                     options = list(dom = "t", scrollX = TRUE))
@@ -555,7 +554,7 @@ mod_timeseries_server <- function(id, values) {
           shiny::icon("lightbulb"), shiny::strong(" Interprétation : "), txt)
     })
 
-    # Diagnostics des résidus ----------------------------------------------------
+    # Diagnostics des résidus
     resid_gg <- shiny::reactive({
       c0 <- cur()
       res <- as.numeric(stats::residuals(c0$r$fc) %||% c0$r$fc$residuals)
@@ -641,7 +640,7 @@ mod_timeseries_server <- function(id, values) {
     output$tsDeDl <- hstat_export_plot_handler(input, "tsDe",
                        function() decomp_gg(), "decomposition_stl")
 
-    # Simulateur ------------------------------------------------------------------
+    # Simulateur
     sim <- shiny::eventReactive(input$simRun, {
       c0 <- cur()
       y <- c0$f$y

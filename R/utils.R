@@ -96,7 +96,7 @@ required_packages <- c(
   "VIM"
 )
 
-# -- Packages de modelisation predictive (series temporelles / ML / DL) -------
+# Packages de modelisation predictive (series temporelles / ML / DL)
 # CES PACKAGES NE DOIVENT JAMAIS ETRE ATTACHES PAR library().
 hstat_model_packages <- c(
   "forecast", "glmnet", "rpart", "randomForest", "xgboost", "e1071",
@@ -981,7 +981,7 @@ hstat_plotly_clean <- function(p) {
   tryCatch(.hstat_plotly_alleger(b), error = function(e) b)
 }
 
-# -- Un nuage interactif ne porte pas un million de points --------------------
+# Un nuage interactif ne porte pas un million de points
 # La conversion et l'envoi sont LINEAIRES en nombre de points.
 HSTAT_PLOTLY_POINTS_MAX <- 20000L
 
@@ -2027,7 +2027,7 @@ check_transformation_feasibility <- function(x, method) {
   }
 }
 
-# -- Noms de mois et de jours : DECLARES, jamais lus dans la locale ----------
+# Noms de mois et de jours : DECLARES, jamais lus dans la locale
 # `%B`, `%b`, `%A` et `%a` lisent LC_TIME.
 HSTAT_MOIS <- list(
   fr = c("janvier", "f\u00e9vrier", "mars", "avril", "mai", "juin",
@@ -2909,7 +2909,7 @@ HSTAT_PALETTES_DEGRADE <- c("Dégradé de bleus" = "Blues",
                             "Spectral (froid -> chaud)" = "Spectral",
                             "Rouge-jaune-bleu" = "RdYlBu")
 
-# -- LA PALETTE NE SE POSE QU'A UN ENDROIT -------------------------------------
+# LA PALETTE NE SE POSE QU'A UN ENDROIT
 
 # Liste de choix commune.
 hstat_palettes_choix <- function(degrades = TRUE, autres = TRUE) {
@@ -5546,7 +5546,7 @@ color_groups_dt <- function(dt, df, col = "Groupes") {
 
 #  Moteur de donnees HStat -- chargement en memoire (fread) + hors-memoire (DuckDB)
 
-# -- Parametres globaux (modifiables).
+# Parametres globaux (modifiables).
 HSTAT_BIGDATA_THRESHOLD <- {
   v <- suppressWarnings(as.numeric(Sys.getenv("HSTAT_BIGDATA_THRESHOLD_MB", "500")))
   if (!is.finite(v) || v < 50) v <- 500
@@ -5558,7 +5558,7 @@ HSTAT_SAMPLE_SIZE <- {
   if (!is.finite(v) || v < 1000) 100000L else v
 }
 
-# -- Gros volumes : garde-fous pour 1 000 000+ lignes -------------------------
+# Gros volumes : garde-fous pour 1 000 000+ lignes
 # Nombre maximal de points traces sur un nuage de points.
 HSTAT_PLOT_MAX_POINTS <- {
   v <- suppressWarnings(as.integer(Sys.getenv("HSTAT_PLOT_MAX_POINTS", "100000")))
@@ -6087,7 +6087,7 @@ HSTAT_APPARIE_METHODES <- c(t = "ttest", wilcoxon = "wilcoxon", signe = "sign")
   signe    = tr("Test du signe apparié"),
   methode)
 
-# -- Construire les paires
+# Construire les paires
 # Deux formes de
 # fichier, et aucune ne se devine.
 hstat_paires_large <- function(a, b) {
@@ -6122,7 +6122,7 @@ hstat_paires_longue <- function(y, groupe, sujet) {
        ecartees = sum(!ok) , doublons = doublons, incomplets = incomplets)
 }
 
-# -- Mesures repetees non parametriques : Friedman et Durbin.
+# Mesures repetees non parametriques : Friedman et Durbin.
 hstat_rm_blocs <- function(y, groupe, sujet, complets = TRUE) {
   y <- suppressWarnings(as.numeric(y))
   g <- if (is.factor(groupe)) droplevels(groupe) else factor(as.character(groupe))
@@ -6201,7 +6201,7 @@ hstat_rm_np <- function(y, groupe, sujet, methode = c("friedman", "durbin")) {
        notes = hstat_rm_blocs_notes(b), motif = NA_character_)
 }
 
-# -- Le test ----------------------------------------------------------------------
+# Le test
 # Rend une liste a plat, du meme esprit que `.hstat_ref_out()`, et ne leve
 # jamais sur une donnee degeneree : des differences toutes egales rendent la
 # statistique incalculable (ecart-type nul), ce qui se DIT plutot que de faire
@@ -6397,7 +6397,7 @@ hstat_finite <- function(x, default) {
   if (length(x) != 1 || !is.finite(x)) default else x
 }
 
-# -- Filtre par valeur : la saisie est un TEXTE, jamais un motif.
+# Filtre par valeur : la saisie est un TEXTE, jamais un motif.
 HSTAT_FILTRE_VALEURS_MAX <- 500L
 hstat_filtre_valeurs <- function(x, valeurs, exact = TRUE, casse = FALSE) {
   x <- as.character(x)
@@ -6418,7 +6418,7 @@ hstat_filtre_valeurs <- function(x, valeurs, exact = TRUE, casse = FALSE) {
   m
 }
 
-# -- Lire un .rds venu de l'exterieur -----------------------------------------
+# Lire un .rds venu de l'exterieur
 # LA DESERIALISATION DE R N'EST PAS INOFFENSIVE AVANT R 4.4.0.
 hstat_rds_autorise <- function(version = getRversion())
   version >= "4.4.0" || isTRUE(getOption("hstat.rds.autoriser"))
@@ -6430,7 +6430,7 @@ hstat_lire_rds <- function(path, version = getRversion()) {
   readRDS(path)
 }
 
-# -- Lire un classeur Excel venu de l'exterieur.
+# Lire un classeur Excel venu de l'exterieur.
 HSTAT_EXCEL_DECOMP_MAX  <- 500e6
 HSTAT_EXCEL_RATIO_MAX   <- 100
 HSTAT_EXCEL_RATIO_SEUIL <- 50e6
@@ -6463,13 +6463,13 @@ hstat_lire_excel <- function(path, sheet = 1, ...) {
   as.data.frame(readxl::read_excel(path, sheet = sheet, ...))
 }
 
-# -- Un refus de l'application, distinct d'une erreur de R --------------------
+# Un refus de l'application, distinct d'une erreur de R
 # `stop(hstat_refus(msg))`.
 hstat_refus <- function(msg)
   structure(class = c("hstat_refus", "error", "condition"),
             list(message = msg, call = NULL))
 
-# -- Table de contingence d'une AFC : une ligne n'est pas toujours UN individu
+# Table de contingence d'une AFC : une ligne n'est pas toujours UN individu
 HSTAT_EFFECTIF_NOMS <- c("freq", "frequence", "effectif", "effectifs", "n",
                          "count", "counts", "nombre", "nb", "poids", "weight")
 
@@ -6506,7 +6506,7 @@ hstat_table_contingence <- function(d, ligne, colonne, poids = NULL) {
   list(ok = TRUE, table = tab, poids = poids, notes = notes)
 }
 
-# -- Une table de contingence DEJA CONSTRUITE (format large).
+# Une table de contingence DEJA CONSTRUITE (format large).
 hstat_table_contingence_large <- function(d, etiquettes = "__lignes__", colonnes) {
   colonnes <- intersect(as.character(colonnes), names(d))
   if (!is.null(etiquettes) && !identical(etiquettes, "__lignes__"))
@@ -6635,7 +6635,7 @@ hstat_borne_client <- function(x, defaut, min, max) {
   min(max(v, min), max)
 }
 
-# -- Un indice de ligne ou de colonne venu du navigateur ----------------------
+# Un indice de ligne ou de colonne venu du navigateur
 # UN entier, dans [1 ; n], ou NA.
 hstat_indice_client <- function(v, n) {
   v <- suppressWarnings(as.numeric(v))
@@ -6647,7 +6647,7 @@ hstat_indice_client <- function(v, n) {
 # Lignes d'un tableau de saisie editable (DL50, rendement, dilutions).
 HSTAT_SAISIE_MAX <- 1000L
 
-# -- Detection du type de fichier ---------------------------------------------
+# Detection du type de fichier
 hstat_file_kind <- function(path) {
   ext <- tolower(tools::file_ext(path))
   if (ext %in% c("csv", "txt", "tsv"))      return("csv")
@@ -6660,7 +6660,7 @@ hstat_file_kind <- function(path) {
   "inconnu"
 }
 
-# -- Taille du fichier (octets) -----------------------------------------------
+# Taille du fichier (octets)
 hstat_file_size <- function(path) {
   s <- tryCatch(file.info(path)$size, error = function(e) NA_real_)
   if (is.na(s)) 0 else s
@@ -6672,7 +6672,7 @@ hstat_format_size <- function(bytes) {
   paste0(round(bytes / 1024^i, 1), " ", u[i + 1])
 }
 
-# -- Chemin compatible SQL (slash avant, apostrophes echappees) ---------------
+# Chemin compatible SQL (slash avant, apostrophes echappees)
 hstat_sql_path <- function(path) {
   gsub("'", "''", gsub("\\\\", "/", path))
 }
@@ -6682,7 +6682,7 @@ HSTAT_I18N_KO_MAX <- 700
 
 HSTAT_I18N_MARQUEUR <- "%[-0-9.]*[sdfgeix%]"
 
-# -- Phrase COMPOSEE : on traduit le gabarit, jamais les arguments.
+# Phrase COMPOSEE : on traduit le gabarit, jamais les arguments.
 trf <- function(fmt, ..., lang = hstat_langue_session()) {
   g <- tr(fmt, lang)
   # [1] La traduction.
@@ -6752,7 +6752,7 @@ hstat_efficacite <- function(df, var_modalite, vars_reponse, temoin,
                              mode = c("cumul", "par_repetition"),
                              var_groupe = NULL) {
   agg <- match.arg(agg); mode <- match.arg(mode)
-  # `var_groupe` est l'ancien argument.
+  # `var_groupe` garde son sens d'origine : un decoupage par groupe.
   if (is.null(var_repetition) && !is.null(var_groupe)) {
     var_repetition <- var_groupe
     mode <- "par_repetition"
@@ -7851,7 +7851,7 @@ hstat_vars_zero <- function(df, seuil = 1) {
   res
 }
 
-# -- Saisie directe des valeurs d'une variable.
+# Saisie directe des valeurs d'une variable.
 hstat_zero_valeurs_parse <- function(txt, n) {
   n <- suppressWarnings(as.integer(n)[1])
   if (!is.finite(n) || n < 1)
@@ -7884,7 +7884,7 @@ hstat_zero_valeurs_parse <- function(txt, n) {
   list(ok = TRUE, valeurs = num, message = trf("%s valeur(s) prise(s) en compte.", n))
 }
 
-# -- Creation de classes d'intervalles (discretisation).
+# Creation de classes d'intervalles (discretisation).
 hstat_cut_intervals <- function(x, method = c("width", "quantile", "manual"),
                                 n_classes = 4, breaks_manual = NULL,
                                 labels_custom = NULL,
@@ -8179,7 +8179,7 @@ hstat_citation <- function(style = c("text", "bibtex", "ris", "apa", "vancouver"
   )
 }
 
-# -- Capuchons de moustache pour l'EXPORT des boxplots.
+# Capuchons de moustache pour l'EXPORT des boxplots.
 hstat_add_whisker_caps <- function(p, cap_width = 0.3) {
   if (!inherits(p, "ggplot") || length(p$layers) == 0) return(p)
   is_box <- vapply(p$layers, function(l) inherits(l$geom, "GeomBoxplot"), logical(1))
@@ -8224,13 +8224,13 @@ hstat_add_whisker_caps <- function(p, cap_width = 0.3) {
   p
 }
 
-# -- Disponibilite des moteurs ------------------------------------------------
+# Disponibilite des moteurs
 hstat_has_duckdb <- function()
   requireNamespace("duckdb", quietly = TRUE) && requireNamespace("DBI", quietly = TRUE)
 hstat_has_datatable <- function()
   requireNamespace("data.table", quietly = TRUE)
 
-# -- Lecture rapide d'un CSV en memoire (fread, repli read.csv) ---------------
+# Lecture rapide d'un CSV en memoire (fread, repli read.csv)
 # Detecte si le fichier est de l'UTF-8 valide.
 hstat_detect_encoding <- function(path) {
   enc <- tryCatch({
@@ -8262,7 +8262,7 @@ hstat_read_csv_mem <- function(path, header = TRUE, sep = ",") {
   hstat_df_to_utf8(df)
 }
 
-# -- Assainissement d'encodage : garantit des chaines UTF-8 valides.
+# Assainissement d'encodage : garantit des chaines UTF-8 valides.
 hstat_to_utf8 <- function(x) {
   if (is.character(x)) {
     bad <- is.na(iconv(x, "UTF-8", "UTF-8"))
@@ -8293,7 +8293,7 @@ hstat_df_to_utf8 <- function(df) {
   df
 }
 
-# -- Lecture generique en memoire pour la FUSION de fichiers.
+# Lecture generique en memoire pour la FUSION de fichiers.
 hstat_read_any_mem <- function(path, sep = ",", name = NULL) {
   ext <- tolower(tools::file_ext(path))
   df <- tryCatch({
@@ -8317,7 +8317,7 @@ hstat_read_any_mem <- function(path, sep = ",", name = NULL) {
   hstat_df_to_utf8(df)
 }
 
-# -- Moteur de fusion de plusieurs data.frames --------------------------------
+# Moteur de fusion de plusieurs data.frames
 # type : "inner"/"left"/"right"/"full" (jointures), "rows" (UNION), "cols" (cbind).
 
 # Noms des feuilles d'un classeur.
@@ -8605,7 +8605,7 @@ hstat_merge_frames <- function(frames, type = "inner",
                      type, length(frames), paste(kl, collapse = "+"), nrow(acc), ncol(acc)))
 }
 
-# -- Ouverture d'une connexion DuckDB en memoire ------------------------------
+# Ouverture d'une connexion DuckDB en memoire
 hstat_duckdb_connect <- function() {
   if (!hstat_has_duckdb()) stop("Le package 'duckdb' est requis pour le mode hors-mémoire.")
   con <- DBI::dbConnect(duckdb::duckdb())
@@ -8624,7 +8624,7 @@ hstat_duckdb_connect <- function() {
   con
 }
 
-# -- Enregistrement d'une source dans DuckDB sous forme de VUE ----------------
+# Enregistrement d'une source dans DuckDB sous forme de VUE
 # Aucune donnee n'est materialisee.
 hstat_duckdb_register <- function(con, path, kind, header = TRUE, sep = ",") {
   p   <- hstat_sql_path(path)
@@ -8645,7 +8645,7 @@ hstat_duckdb_register <- function(con, path, kind, header = TRUE, sep = ",") {
   tbl
 }
 
-# -- Connexion a un fichier DuckDB natif --------------------------------------
+# Connexion a un fichier DuckDB natif
 HSTAT_DUCKDB_FICHIER_CONFIG <- list(enable_external_access = "false")
 hstat_duckdb_open_file <- function(path) {
   if (!hstat_has_duckdb()) stop("Le package 'duckdb' est requis.")
@@ -8657,7 +8657,7 @@ hstat_duckdb_open_file <- function(path) {
   list(con = con, table = tbls[1], tables = tbls)
 }
 
-# -- Metadonnees d'une table/vue DuckDB ---------------------------------------
+# Metadonnees d'une table/vue DuckDB
 hstat_duckdb_nrow <- function(con, tbl) {
   as.numeric(DBI::dbGetQuery(con, sprintf("SELECT COUNT(*) AS n FROM %s", hstat_sql_ident(tbl)))$n[1])
 }
@@ -8673,7 +8673,7 @@ hstat_duckdb_na_total <- function(con, tbl) {
   as.numeric(DBI::dbGetQuery(con, sprintf("SELECT (%s) AS na FROM %s", expr, hstat_sql_ident(tbl)))$na[1])
 }
 
-# -- Echantillon representatif (reservoir sampling DuckDB) --------------------
+# Echantillon representatif (reservoir sampling DuckDB)
 hstat_duckdb_sample <- function(con, tbl, n = HSTAT_SAMPLE_SIZE) {
   total <- hstat_duckdb_nrow(con, tbl)
   if (total <= n) {
@@ -8687,18 +8687,18 @@ hstat_duckdb_sample <- function(con, tbl, n = HSTAT_SAMPLE_SIZE) {
   as.data.frame(df)
 }
 
-# -- Materialisation complete d'une source DuckDB (petits fichiers) -----------
+# Materialisation complete d'une source DuckDB (petits fichiers)
 hstat_duckdb_collect <- function(con, tbl) {
   as.data.frame(DBI::dbGetQuery(con, sprintf("SELECT * FROM %s", hstat_sql_ident(tbl))))
 }
 
-# -- Fermeture propre d'une connexion DuckDB ----------------------------------
+# Fermeture propre d'une connexion DuckDB
 hstat_duckdb_close <- function(con) {
   if (!is.null(con)) tryCatch(DBI::dbDisconnect(con, shutdown = TRUE),
                               error = function(e) NULL)
 }
 
-# -- Chargeur unifie ----------------------------------------------------------
+# Chargeur unifie
 # Retourne une liste.
 hstat_load_data <- function(path, kind, header = TRUE, sep = ",",
                             sheet = 1,
@@ -8771,7 +8771,7 @@ hstat_load_data <- function(path, kind, header = TRUE, sep = ",",
        kind = kind, size = size)
 }
 
-# -- Jeux de donnees integres a R ---------------------------------------------
+# Jeux de donnees integres a R
 # 1. LE NOM DU JEU N'EST PAS LE NOM DU FICHIER DE DONNEES.
 # 2. LA PLUPART DE CES JEUX NE SONT PAS DES `data.frame`.
 # 3. CE QUI NE SE CONVERTIT PAS EST NOMME.
@@ -8783,7 +8783,7 @@ HSTAT_DONNEES_R_COL <- "Nom"
 # propriete du PROCESSUS.
 .hstat_dr_cat <- new.env(parent = emptyenv())
 
-# -- Catalogue des jeux de donnees disponibles --------------------------------
+# Catalogue des jeux de donnees disponibles
 # Rend un data.frame.
 hstat_donnees_r_catalogue <- function(packages = NULL, rafraichir = FALSE) {
   if (is.null(packages)) {
@@ -8842,7 +8842,7 @@ hstat_donnees_r_catalogue <- function(packages = NULL, rafraichir = FALSE) {
   out
 }
 
-# -- Conversion en tableau d'observations -------------------------------------
+# Conversion en tableau d'observations
 # Rend `list(data, classe, note, msg)`.
 hstat_donnees_r_convertir <- function(x, nom = "donnees") {
   cl <- paste(class(x), collapse = "/")
@@ -8946,7 +8946,7 @@ hstat_donnees_r_convertir <- function(x, nom = "donnees") {
   trimws(v[1])
 }
 
-# -- « Vouliez-vous dire »
+# « Vouliez-vous dire »
 # Un refus qui ne propose
 # rien laisse chercher.
 .hstat_dr_proches <- function(nom, noms, n = 6L) {
@@ -8967,7 +8967,7 @@ hstat_donnees_r_convertir <- function(x, nom = "donnees") {
   utils::head(cand[order(d[pos], pos)], n)
 }
 
-# -- Resolution d'un nom ------------------------------------------------------
+# Resolution d'un nom
 # Rend `list(nom, paquet, fichier, suggestions)`, ou NULL si le nom est
 # inconnu.
 .hstat_dr_resoudre <- function(nom, cat) {
@@ -8995,7 +8995,7 @@ hstat_donnees_r_convertir <- function(x, nom = "donnees") {
        titre = sel$Titre[1], suggestions = character(0))
 }
 
-# -- Chargement d'un jeu integre ----------------------------------------------
+# Chargement d'un jeu integre
 # MEME FORME QUE `hstat_load_data()`.
 hstat_donnees_r <- function(nom, packages = NULL, catalogue = NULL) {
   ko <- function(msg, sug = character(0))
@@ -9058,7 +9058,7 @@ hstat_donnees_r <- function(nom, packages = NULL, catalogue = NULL) {
 
 #  Statistiques exactes sur le jeu COMPLET via DuckDB (mode hors-memoire)
 
-# -- Construit les expressions SQL d'agregation pour une colonne numerique ----
+# Construit les expressions SQL d'agregation pour une colonne numerique
 # Retourne un vecteur nomme statistique -> expression SQL.
 .hstat_sql_stat_exprs <- function(col, stats_sel) {
   q <- hstat_sql_ident(col)
@@ -9077,7 +9077,7 @@ hstat_donnees_r <- function(nom, packages = NULL, catalogue = NULL) {
   all_ex[stats_sel[stats_sel %in% names(all_ex)]]
 }
 
-# -- Statistiques descriptives GLOBALES exactes sur le jeu complet ------------
+# Statistiques descriptives GLOBALES exactes sur le jeu complet
 # Sortie identique a make_summ_global.
 hstat_duckdb_describe_global <- function(con, tbl, num_vars, stats_sel) {
   rows <- lapply(num_vars, function(v) {
@@ -9090,7 +9090,7 @@ hstat_duckdb_describe_global <- function(con, tbl, num_vars, stats_sel) {
   do.call(rbind, Filter(Negate(is.null), rows))
 }
 
-# -- Statistiques descriptives GROUPEES exactes sur le jeu complet -----------
+# Statistiques descriptives GROUPEES exactes sur le jeu complet
 # Sortie identique a make_summ_grouped.
 hstat_duckdb_describe_grouped <- function(con, tbl, group_vars, num_vars, stats_sel) {
   gcols <- paste(hstat_sql_ident(group_vars), collapse = ", ")
@@ -9107,7 +9107,7 @@ hstat_duckdb_describe_grouped <- function(con, tbl, group_vars, num_vars, stats_
   do.call(rbind, Filter(Negate(is.null), rows))
 }
 
-# -- Table de contingence exacte sur le jeu complet --------------------------
+# Table de contingence exacte sur le jeu complet
 hstat_duckdb_crosstab <- function(con, tbl, row_var, col_var) {
   r <- DBI::dbGetQuery(con, sprintf(
     'SELECT %s AS rv, %s AS cv, COUNT(*) AS n FROM %s GROUP BY 1, 2',
@@ -9116,7 +9116,7 @@ hstat_duckdb_crosstab <- function(con, tbl, row_var, col_var) {
   stats::xtabs(n ~ rv + cv, data = r)
 }
 
-# -- Matrice de correlation exacte sur le jeu complet ------------------------
+# Matrice de correlation exacte sur le jeu complet
 hstat_duckdb_cor <- function(con, tbl, num_vars) {
   k <- length(num_vars)
   if (k < 2) return(NULL)
@@ -9224,7 +9224,7 @@ auto_quote_colnames <- function(formula_str, col_names) {
   formula_str
 }
 
-# -- Evaluation SECURISEE des formules du calculateur de variables.
+# Evaluation SECURISEE des formules du calculateur de variables.
 # 1) l'expression est analysee (AST) : seules les fonctions de la liste blanche
 #    HSTAT_FORMULA_FUNS sont autorisees ;
 # 2) l'evaluation se fait dans un environnement clos (parent = emptyenv()) ne
@@ -9259,7 +9259,7 @@ hstat_check_formula_ast <- function(expr) {
   invisible(TRUE)
 }
 
-# -- Cout d'une formule : la liste blanche ne borne que ce qu'on appelle -----
+# Cout d'une formule : la liste blanche ne borne que ce qu'on appelle
 # Le bac a sable empeche d'EXECUTER autre chose.
 HSTAT_FORMULA_MAX_CHARS <- {
   v <- suppressWarnings(as.integer(Sys.getenv("HSTAT_FORMULA_MAX_CHARS", "10000")))
@@ -9300,7 +9300,7 @@ HSTAT_ML_MAX_N <- {
   if (!is.finite(v) || v < 1000) 200000L else v
 }
 
-# -- Interpretation automatique d'une valeur de R2 ----------------------------
+# Interpretation automatique d'une valeur de R2
 .hstat_interp_r2 <- function(r2) {
   if (!is.finite(r2)) return("Non calculable sur ces données.")
   if (r2 >= 0.9) "Excellent : le modèle explique la quasi-totalité de la variance."
@@ -9318,7 +9318,7 @@ HSTAT_ML_MAX_N <- {
   else "Précision faible : prévisions peu fiables en l'état."
 }
 
-# -- Metriques de REGRESSION avec interpretation -------------------------------
+# Metriques de REGRESSION avec interpretation
 # Retourne un data.frame : Metrique, Valeur, Interpretation.
 hstat_metrics_reg <- function(obs, pred) {
   obs <- as.numeric(obs); pred <- as.numeric(pred)
@@ -9353,13 +9353,13 @@ hstat_metrics_reg <- function(obs, pred) {
     stringsAsFactors = FALSE)
 }
 
-# -- Matrice de confusion en data.frame ----------------------------------------
+# Matrice de confusion en data.frame
 hstat_confusion_df <- function(obs, pred) {
   obs  <- factor(obs); pred <- factor(pred, levels = levels(obs))
   as.data.frame.matrix(table(Observe = obs, Predit = pred))
 }
 
-# -- Metriques de CLASSIFICATION avec interpretation
+# Metriques de CLASSIFICATION avec interpretation
 # prob : matrice/vecteur de probabilites (facultatif, pour l'AUC binaire).
 hstat_metrics_cls <- function(obs, pred, prob = NULL) {
   obs  <- factor(obs); pred <- factor(pred, levels = levels(obs))
@@ -9421,7 +9421,7 @@ hstat_metrics_cls <- function(obs, pred, prob = NULL) {
     stringsAsFactors = FALSE)
 }
 
-# -- Interpretation globale automatique d'un modele -----------------------------
+# Interpretation globale automatique d'un modele
 hstat_model_interpretation <- function(task, metrics_df, model_label,
                                        n_train, n_test, notes = NULL) {
   get_v <- function(m) {
@@ -10400,7 +10400,7 @@ hstat_ui_en_cache <- function(ui, prechauffer = TRUE) {
   f
 }
 
-# La premiere session ne paie plus la compilation de toute l'application
+# La premiere session ne paie pas la compilation de toute l'application.
 HSTAT_PRECHAUFFAGE_ECART <- 1
 
 hstat_prechauffer_session <- function(server, differer = TRUE) {
@@ -10453,11 +10453,11 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
   # UN AIGUILLAGE, PAS UN REPLI CONDITIONNEL.
   poser <- function(nom, valeur) assign(nom, valeur, envir = envir)
 
-  # -- shinycssloaders ---------------------------------------------------------
+  # shinycssloaders
   poser("withSpinner", if (has("shinycssloaders")) shinycssloaders::withSpinner
         else function(ui_element, ...) ui_element)
 
-  # -- plotly ------------------------------------------------------------------
+  # plotly
   poser("plotlyOutput", if (has("plotly")) plotly::plotlyOutput
         else function(outputId, width = "100%", height = "400px", ...)
           shiny::plotOutput(outputId, width = width, height = height))
@@ -10503,7 +10503,7 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
       } else rhs(lhs)
     })
 
-  # -- ggtext
+  # ggtext
   poser("element_markdown", if (has("ggtext")) ggtext::element_markdown
         else function(family = NULL, face = NULL, size = NULL, colour = NULL,
                       fill = NULL, box.colour = NULL, linetype = NULL,
@@ -10521,7 +10521,7 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
                                 lineheight = lineheight, margin = margin)
         })
 
-  # -- colourpicker ------------------------------------------------------------
+  # colourpicker
   poser("colourInput", if (has("colourpicker")) colourpicker::colourInput
         else function(inputId, label, value = "#000000", ...)
           shiny::textInput(inputId, label, value = value))
@@ -10531,7 +10531,7 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
         else function(session, inputId, label = NULL, value = NULL, ...)
           shiny::updateTextInput(session, inputId, label = label, value = value))
 
-  # -- shinyWidgets ------------------------------------------------------------
+  # shinyWidgets
   poser("pickerInput", if (has("shinyWidgets")) shinyWidgets::pickerInput
         else function(inputId, label = NULL, choices, selected = NULL,
                       multiple = FALSE, options = NULL, choicesOpt = NULL, ...)
@@ -10546,7 +10546,7 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
           shiny::updateSelectInput(session, inputId, choices = choices,
                                    selected = selected))
 
-  # -- sortable ----------------------------------------------------------------
+  # sortable
   poser("rank_list", if (has("sortable")) sortable::rank_list
         else function(text = NULL, labels = NULL, input_id, ...)
           shiny::selectInput(input_id, label = text, choices = labels,
@@ -10558,7 +10558,7 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
 # Toutes les statistiques vivent ICI et non dans le module : c'est la regle du
 # depot, et elle a une raison pratique.
 
-# -- LA BASE DU LOGARITHME N'EST PAS UN DETAIL D'AFFICHAGE
+# LA BASE DU LOGARITHME N'EST PAS UN DETAIL D'AFFICHAGE
 # `vegan::diversity()` calcule en logarithme NATUREL.
 HSTAT_DIV_BASES <- c("bits (log2)" = "2", "nats (ln)" = "e", "décibels (log10)" = "10")
 
@@ -10573,7 +10573,7 @@ hstat_div_convertir <- function(h, de = "2", vers = "2") {
   h * lb(de) / lb(vers)
 }
 
-# -- Matrice sites x especes.
+# Matrice sites x especes.
 .hstat_div_cle <- function(data, cols) {
   parts <- lapply(cols, function(k) {
     v <- data[[k]]
@@ -10609,7 +10609,7 @@ hstat_div_stades <- function(cols) {
        multi = multi, n_multi = length(multi))
 }
 
-# -- Bornes de la matrice releves x especes ---------------------------------
+# Bornes de la matrice releves x especes
 # La matrice est DENSE.
 HSTAT_DIV_CELLULES_MAX <- 2e6
 
@@ -10729,7 +10729,7 @@ hstat_div_matrice <- function(data, format = c("long", "large"),
   m
 }
 
-# -- Estimateurs de richesse --------------------------------------------------
+# Estimateurs de richesse
 # Un inventaire ne voit jamais toutes les especes presentes.
 hstat_div_richesse <- function(x) {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
@@ -10796,7 +10796,7 @@ hstat_div_richesse <- function(x) {
     stringsAsFactors = FALSE)
 }
 
-# -- Indices de diversite et d'equitabilite, releve par releve.
+# Indices de diversite et d'equitabilite, releve par releve.
 hstat_div_indices <- function(x, base = "2") {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
   S <- length(x); N <- sum(x)
@@ -10875,7 +10875,7 @@ hstat_div_indices <- function(x, base = "2") {
     stringsAsFactors = FALSE)
 }
 
-# -- Alpha de Fisher ----------------------------------------------------------
+# Alpha de Fisher
 # Fisher, Corbet & Williams (1943).
 hstat_div_fisher <- function(S, N) {
   S <- as.numeric(S)[1]; N <- as.numeric(N)[1]
@@ -10894,7 +10894,7 @@ hstat_div_fisher <- function(S, N) {
   (lo + hi) / 2
 }
 
-# -- Nombres de Hill : une seule famille, trois indices connus.
+# Nombres de Hill : une seule famille, trois indices connus.
 hstat_div_hill <- function(x, q = c(0, 1, 2, Inf)) {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
   if (!length(x)) return(stats::setNames(rep(NA_real_, length(q)), paste0("q=", q)))
@@ -10907,7 +10907,7 @@ hstat_div_hill <- function(x, q = c(0, 1, 2, Inf)) {
   stats::setNames(v, paste0("q=", q))
 }
 
-# -- Profil de Renyi ----------------------------------------------------------
+# Profil de Renyi
 # Renyi (1961) : H_a = ln(sum p^a) / (1 - a).
 hstat_div_renyi <- function(x, alphas = c(0, 0.25, 0.5, 1, 2, 4, 8, Inf)) {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
@@ -10921,7 +10921,7 @@ hstat_div_renyi <- function(x, alphas = c(0, 0.25, 0.5, 1, 2, 4, 8, Inf)) {
   stats::setNames(v, as.character(alphas))
 }
 
-# -- Entropie de Tsallis (HCDT) -----------------------------------------------
+# Entropie de Tsallis (HCDT)
 # Tsallis (1988) : (1 - sum p^q) / (q - 1).
 hstat_div_tsallis <- function(x, q = c(0, 1, 2)) {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
@@ -10934,7 +10934,7 @@ hstat_div_tsallis <- function(x, q = c(0, 1, 2)) {
   stats::setNames(v, paste0("q=", q))
 }
 
-# -- Abondances : absolue, relative, frequence d'occurrence.
+# Abondances : absolue, relative, frequence d'occurrence.
 hstat_div_abondance <- function(m) {
   m <- as.matrix(m)
   tot <- sum(m)
@@ -11060,7 +11060,7 @@ hstat_div_sim_abondance <- function(u, v, methode = "bray") {
   if (identical(forme, "jaccard")) U * V / (U + V - U * V) else 2 * U * V / (U + V)
 }
 
-# -- Matrice de (dis)similarite entre tous les releves.
+# Matrice de (dis)similarite entre tous les releves.
 .hstat_div_abc_mat <- function(m) {
   P <- (m > 0) * 1
   A <- tcrossprod(P)
@@ -11210,7 +11210,7 @@ hstat_div_beta <- function(m, methode = "jaccard", sortie = c("similarite", "dis
   out
 }
 
-# -- Partition de Baselga : remplacement contre emboitement -------------------
+# Partition de Baselga : remplacement contre emboitement
 # Baselga (2010).
 hstat_div_baselga <- function(m) {
   m <- as.matrix(m); n <- nrow(m)
@@ -11235,7 +11235,7 @@ hstat_div_baselga <- function(m) {
     stringsAsFactors = FALSE)
 }
 
-# -- Partition de Whittaker : alpha, beta, gamma ------------------------------
+# Partition de Whittaker : alpha, beta, gamma
 # Whittaker (1960).
 hstat_div_whittaker <- function(m, base = "2") {
   m <- as.matrix(m)
@@ -11263,7 +11263,7 @@ hstat_div_whittaker <- function(m, base = "2") {
     stringsAsFactors = FALSE)
 }
 
-# -- Rarefaction : comparer a effort egal -------------------------------------
+# Rarefaction : comparer a effort egal
 # Sanders (1968), corrige par Hurlbert (1971).
 hstat_div_rarefaction <- function(x, n) {
   x <- as.numeric(x); x <- x[is.finite(x) & x > 0]
@@ -11289,7 +11289,7 @@ hstat_div_courbe_rarefaction <- function(x, pas = NULL) {
              stringsAsFactors = FALSE)
 }
 
-# -- Courbe d'accumulation des especes ----------------------------------------
+# Courbe d'accumulation des especes
 # Combien d'especes de plus par releve supplementaire.
 hstat_div_accumulation <- function(m, permutations = 100L, graine = 123L) {
   m <- as.matrix(m); n <- nrow(m)
@@ -11517,7 +11517,7 @@ HSTAT_DIV_SEUILS <- list(
     origine = "usage")
 )
 
-# -- Le verdict : jamais de branchement sur une valeur non calculable ---------
+# Le verdict : jamais de branchement sur une valeur non calculable
 # Un indice rend NA des que le releve est degenere.
 hstat_div_verdict <- function(indice, valeur, base = "2") {
   g <- HSTAT_DIV_SEUILS[[as.character(indice)[1]]]
@@ -11563,7 +11563,7 @@ hstat_div_verdict <- function(indice, valeur, base = "2") {
   sub("[.]?0+$", "", formatC(x, format = "f", digits = 3))
 }
 
-# -- Tableau d'interpretation complet.
+# Tableau d'interpretation complet.
 hstat_div_interpreter <- function(indices, base = "2", cles = NULL) {
   cles <- cles %||% names(HSTAT_DIV_SEUILS)
   cles <- intersect(cles, names(HSTAT_DIV_SEUILS))
@@ -13956,7 +13956,7 @@ HSTAT_VOLCAN_CLASSES <- c(hausse = "Hausse significative",
                           baisse = "Baisse significative",
                           ns = "Non significatif")
 
-# -- Arbre CART : un predicteur qualitatif a trop de modalites.
+# Arbre CART : un predicteur qualitatif a trop de modalites.
 HSTAT_CART_NIVEAUX_MAX <- 20L
 
 hstat_cart_niveaux_bloquants <- function(d, cible, preds,

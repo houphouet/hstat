@@ -290,7 +290,6 @@ server <- function(input, output, session) {
           sheet = input$sheet %||% 1,
           threshold = thr, sample_size = smp)
         shiny::incProgress(0.8, detail = "Préparation")
-        # Fermer une eventuelle connexion DuckDB precedente
         if (!is.null(values$dbCon)) {
           hstat_duckdb_close(values$dbCon)
           values$dbCon <- NULL
@@ -1452,7 +1451,6 @@ server <- function(input, output, session) {
     })
   })
   
-  # Stocker les dataframes de l'ACP dans pour un acces fiable
   shiny::observe({
     shiny::req(pcaResultReactive())
     tryCatch({
@@ -3318,7 +3316,7 @@ server <- function(input, output, session) {
       })
       DB <- round(mean(DB_vals), 3)
       
-      # Silhouette ---- Gros volumes.
+      # Silhouette : gros volumes.
       sil_mean <- round(hstat_silhouette_mean(coords, clusters), 3)
       
       # Corrélation cophénétique
@@ -5418,7 +5416,7 @@ server <- function(input, output, session) {
           shiny::icon("info-circle"), " ", text))
   }
 
-  # -- Tableau de metriques structure (Metrique / Valeur / Seuil / Interpretation) --
+  # Tableau de metriques structure (Metrique / Valeur / Seuil / Interpretation)
   # df : Metrique, Valeur, Seuil, Interpretation, Statut
   mv_metrics_table <- function(df, accent = "#3a6186") {
     if (is.null(df) || nrow(df) == 0)
@@ -5446,7 +5444,7 @@ server <- function(input, output, session) {
       shiny::tags$tbody(rows))
   }
 
-  # -- Tableau generique (data.frame -> table HTML compacte) --
+  # Tableau generique (data.frame -> table HTML compacte)
   mv_data_table <- function(df, accent = "#3a6186", digits = 3) {
     if (is.null(df) || nrow(df) == 0) return(NULL)
     nums <- vapply(df, is.numeric, logical(1))

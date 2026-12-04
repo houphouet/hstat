@@ -389,7 +389,6 @@ hstat_code_new_segments <- function() {
              stringsAsFactors = FALSE)
 }
 
-# Ajout d'un segment.
 hstat_seg_add <- function(segments, doc_id, code_id, start, end, text = "",
                           source = "manuel") {
   if (is.null(segments)) segments <- hstat_code_new_segments()
@@ -1878,7 +1877,7 @@ mod_coding_ui <- function(id) {
             shiny::br(),
             DT::DTOutput(ns("dict_table"))),
 
-          # Memos ---- Le memo est ce qui transforme un codage en analyse.
+          # Memos : le memo est ce qui transforme un codage en analyse.
           shiny::tabPanel(shiny::tagList(shiny::icon("note-sticky"), " Mémos"),
             shiny::br(),
             shiny::div(style = "background:#eafaf1;border-left:5px solid #27ae60;padding:12px 16px;border-radius:6px;font-size:13px;",

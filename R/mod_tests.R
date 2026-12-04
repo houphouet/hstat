@@ -108,7 +108,7 @@ mod_tests_ui <- function(id) {
                                                            "BH (FDR)" = "BH", "Tukey" = "tukey", "Aucun" = "none"),
                                                selected = "holm")
                                ),
-                               # Configuration des tests apparies --- Aucun
+                               # Configuration des tests apparies : aucun
                                # selecteur de colonne de plus.
                                shiny::div(style = "background-color:#fff8e1; border-left:4px solid #ef6c00; padding:10px; margin-top:12px;",
                                    shiny::h6(shiny::tagList(shiny::icon("link"), " Données appariées"),
@@ -222,8 +222,7 @@ mod_tests_ui <- function(id) {
                                    shiny::actionButton(ns("testPERMANOVA"),       "PERMANOVA (>= 2 réponses)",  class = "btn-primary btn-block", icon = shiny::icon("layer-group"))
                                ),
 
-                               # Comparaison a une valeur de reference
-                               # (norme) ------------- Tests a UN echantillon.
+                               # Comparaison a une norme : tests a UN echantillon.
                                shiny::div(style = "border-left:4px solid #6a1b9a; padding-left:10px; margin-top:16px;",
                                    shiny::h4(shiny::tagList(shiny::icon("bullseye"), " Comparaison à une norme"),
                                       style = "color:#6a1b9a;"),
@@ -747,8 +746,7 @@ mod_tests_ui <- function(id) {
                       # MONTRE.
                       shiny::uiOutput(ns("testResultsBadge")),
                       DT::DTOutput(ns("testResultsDF")),
-                      # Les synthèses ne s'affichent plus ici, à la demande :
-                      # elles partent au classeur Excel, une feuille chacune.
+                      # Les synthèses partent au classeur Excel, une feuille chacune.
                       shiny::br(),
                       shiny::downloadButton(ns("downloadTestsExcel"), "Télécharger les résultats (Excel)", class = "btn-info"))
                 )
@@ -2174,7 +2172,7 @@ mod_correlation_server <- function(id, values) {
         NULL)
 
       # Rendu dédié au mode "une variable contre les autres" (matrice 1 x
-      # N) ---- La matrice n'est pas carrée.
+      # N) : la matrice n'est pas carrée.
       if (focus_mode) {
         cp_args <- list(corr = cor_matrix, method = if (display == "number") "color" else display,
                         is.corr = FALSE, col.lim = c(-1, 1),
@@ -3501,7 +3499,6 @@ mod_tests_server <- function(id, values) {
           names(safe_data)[names(safe_data) == input$factorVar[fi]] <- safe_factors[fi]
         }
         
-        # Préparer la formule avec noms sûrs
         if (isTRUE(input$interaction) && length(input$factorVar) == 2) {
           formula_str <- stats::as.formula(paste0(safe_resp, " ~ ", paste(safe_factors, collapse = "*")))
         } else {
@@ -4155,7 +4152,7 @@ mod_tests_server <- function(id, values) {
         paste0("`", resp, "` ~ ", fixed, " + ", rand))
   })
   
-  # Modele lineaire (generalise) mixte : lme4 ou glmmTMB --- UN SEUL
+  # Modele lineaire (generalise) mixte : lme4 ou glmmTMB : UN SEUL
   # AJUSTEMENT, DEUX PORTES.
   .run_mixed <- function(lineaire = FALSE) {
     shiny::req(input$responseVar, input$factorVar)
@@ -4224,7 +4221,7 @@ mod_tests_server <- function(id, values) {
     }
     
     # Validation prealable : la famille est-elle compatible avec les
-    # donnees ? --- Evite des messages d'erreur bruts de R (ex.
+    # donnees ? Evite des messages d'erreur bruts de R.
     fam_check <- function(var) {
       y <- hstat_reponse_numerique(df[[var]])
       y <- y[!is.na(y)]

@@ -60,7 +60,7 @@ run_hstat <- function(..., ouverture = NULL, statistiques = NULL,
          app_file, ").", call. = FALSE)
   }
 
-  # --- Installation prealable de TOUTES les dependances -------------------
+  # Installation prealable de TOUTES les dependances
   # C'est indispensable.
   if (isTRUE(install_missing)) {
     deps <- .hstat_required_packages()
