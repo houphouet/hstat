@@ -12810,3 +12810,24 @@ date-heure se grouperait autrement. Le test vérifie chaque cellule contre
 `t.test()`, et le module sous les trois modes ; deux mutations attrapées (mode
 ignoré, ordre lexical perdu). Les proportions ne prennent pas de facteur : leur
 comparaison porte sur les modalités de la variable elle-même.
+
+## Une signature de fonction ne porte pas d'accent (1.71.1)
+
+Signalé à l'écran, au chargement du paquet :
+
+```
+Dans gsub("^\\s+", "", signature) :
+  unable to translate 'function (items_df, levels_order = NULL, scale_name = "<c3>\u0089chelle") ' to a wide string
+```
+
+RStudio déparse la signature de chaque fonction du paquet pour son index de
+complétion ; sous Windows, une valeur par défaut accentuée ne se convertit pas
+et l'avertissement tombe au chargement. Six fonctions en portaient une
+(`hstat_btn_tout`, `hstat_btn_aucun`, `hstat_cap_Y_group`,
+`hstat_q_likert_scale`, `hstat_q_or_rr_2x2`, `hstat_synthese_reference`) :
+leur défaut vaut `NULL`, et le texte accentué est posé dans le corps — le
+comportement ne change pas. Écrire l'accent en `É` ne suffirait pas : la
+valeur reste la même chaîne, et c'est elle que le déparsage écrit.
+
+Un test balaie les signatures (`deparse(args(f))`) de toutes les fonctions du
+paquet et refuse tout caractère non ASCII ; il échoue quand on remet l'accent.

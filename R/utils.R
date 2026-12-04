@@ -5068,8 +5068,9 @@ hstat_synthese_groupes <- function(df, vars, fvars, res, symbole,
 
 # Comparaison a une norme : l'echantillon, puis la valeur de reference.
 hstat_synthese_reference <- function(x, var, reference, stat, ddl, p, symbole,
-                                     lettres = TRUE, libelle_ref = tr("Valeur de référence"),
-                                     facteur = tr("Comparaison à la norme")) {
+                                     lettres = TRUE, libelle_ref = NULL, facteur = NULL) {
+  if (is.null(libelle_ref)) libelle_ref <- tr("Valeur de référence")
+  if (is.null(facteur)) facteur <- tr("Comparaison à la norme")
   x <- suppressWarnings(as.numeric(x)); x <- x[is.finite(x)]
   if (length(x) < 1L) return(NULL)
   .hstat_synth_bloc(facteur, c(tr("Échantillon observé"), libelle_ref),
@@ -6320,8 +6321,8 @@ hstat_cap_df_rows <- function(df, max_n = HSTAT_DIST_MAX_N, what = "Analyse") {
 }
 
 # Plafonne conjointement une matrice de reponses Y et son facteur de groupes.
-hstat_cap_Y_group <- function(Y, group, max_n = HSTAT_DIST_MAX_N,
-                              what = "Analyse multivariée (distances)") {
+hstat_cap_Y_group <- function(Y, group, max_n = HSTAT_DIST_MAX_N, what = NULL) {
+  if (is.null(what)) what <- "Analyse multivariée (distances)"
   n0 <- nrow(Y)
   if (is.null(n0) || n0 <= max_n) return(list(Y = Y, group = group))
   idx <- hstat_cap_indices(n0, max_n)
@@ -14206,12 +14207,14 @@ hstat_outlier_lignes <- function(d, vars, method = "iqr", iqr_k = 1.5, z_thr = 3
 # « Tout sélectionner » / « Tout désélectionner » : une couleur chacun
 # Quatorze boutons dans quatre modules portaient chacun leur couleur -- vert,
 # rouge, orange ou gris selon le module.
-hstat_btn_tout <- function(inputId, label = "Tout sélectionner", ..., class = NULL) {
+hstat_btn_tout <- function(inputId, label = NULL, ..., class = NULL) {
+  if (is.null(label)) label <- "Tout sélectionner"
   shiny::actionButton(inputId, label, ...,
                       class = paste(c("hstat-btn-tout", class), collapse = " "))
 }
 
-hstat_btn_aucun <- function(inputId, label = "Tout désélectionner", ..., class = NULL) {
+hstat_btn_aucun <- function(inputId, label = NULL, ..., class = NULL) {
+  if (is.null(label)) label <- "Tout désélectionner"
   shiny::actionButton(inputId, label, ...,
                       class = paste(c("hstat-btn-aucun", class), collapse = " "))
 }

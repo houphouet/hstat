@@ -27976,3 +27976,26 @@ test_that("Le module compare la norme a chaque modalite du facteur, et a toutes 
     expect_equal(r2$p_value[1], stats::binom.test(9, 18, 1/3)$p.value, tolerance = 1e-12)
   })
 })
+
+test_that("Aucune signature de fonction du paquet ne porte de caractere non ASCII", {
+  # RStudio deparse la signature de chaque fonction au chargement du paquet :
+  # sous Windows, un accent dans une valeur par defaut leve « unable to
+  # translate ... to a wide string ». Le texte accentue se pose dans le corps.
+  env <- environment(hstat_btn_tout)
+  fautives <- character(0)
+  for (n in ls(env, all.names = TRUE)) {
+    f <- get(n, envir = env)
+    if (!is.function(f) || is.primitive(f)) next
+    s <- paste(deparse(args(f)), collapse = " ")
+    if (grepl("[^\x01-\x7f]", s, perl = TRUE)) fautives <- c(fautives, n)
+  }
+  expect_identical(fautives, character(0))
+  # Le comportement par defaut ne change pas.
+  expect_match(as.character(hstat_btn_tout("x")), "Tout sélectionner", fixed = TRUE)
+  expect_match(as.character(hstat_btn_aucun("x")), "Tout désélectionner", fixed = TRUE)
+  items <- data.frame(a = c(1, 2, 3, 4, 5, 4), b = c(2, 3, 4, 5, 5, 3))
+  lk <- hstat_q_likert_scale(items, levels_order = 1:5)
+  skip_if_not_installed("ggplot2")
+  p <- lk$plotfns[[1]]()
+  expect_match(p$labels$title, "Échelle", fixed = TRUE)
+})

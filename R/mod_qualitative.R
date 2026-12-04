@@ -1309,7 +1309,8 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
 
 # ANALYSE ORDINALE -- echelle de Likert multi-items (questionnaire)
 # items_df : data.frame ou chaque colonne est un item de la meme echelle.
-hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = "Échelle") {
+hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NULL) {
+  if (is.null(scale_name)) scale_name <- "Échelle"
   items_df <- as.data.frame(items_df)
   # Conversion de chaque item en rangs numeriques
   to_rank <- function(col) {
@@ -2131,8 +2132,10 @@ hstat_q_missing_summary <- function(df, vars = NULL, treat_blank_as_na = TRUE) {
 # Pour une table 2x2 : Issue + Issue - Exposé + a b Exposé - c d OR =
 # (a*d)/(b*c).
 hstat_q_or_rr_2x2 <- function(a, b, c, d, conf = 0.95,
-                              expo_pos = "Exposé +", expo_neg = "Exposé -",
+                              expo_pos = NULL, expo_neg = NULL,
                               issue_pos = "Issue +", issue_neg = "Issue -") {
+  if (is.null(expo_pos)) expo_pos <- "Exposé +"
+  if (is.null(expo_neg)) expo_neg <- "Exposé -"
   a <- as.numeric(a); b <- as.numeric(b); c <- as.numeric(c); d <- as.numeric(d)
   zero <- any(c(a, b, c, d) == 0)
   if (zero) { a <- a + 0.5; b <- b + 0.5; c <- c + 0.5; d <- d + 0.5 }
