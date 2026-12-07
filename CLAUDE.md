@@ -12935,13 +12935,14 @@ analyses suggérées, la carte du jeu chargé et le parcours à état
 (`hstat_accueil_profil()`, `hstat_accueil_suggestions()`,
 `hstat_accueil_type()`). La pastille du bandeau dit déjà quel jeu est chargé.
 
-La page compte quatre blocs, tous déclarés dans `R/mod_accueil.R` :
+La page compte trois blocs, tous déclarés dans `R/mod_accueil.R` (« Une
+analyse en cinq étapes » et le point fort « Session préservée » ont été retirés
+à la demande en 1.73.1) :
 
 | Bloc | Source | Lien |
 |---|---|---|
 | bandeau d'introduction | texte, et quatre chiffres | « Charger des données » (ou « Explorer le jeu chargé »), « Citer HStat » |
 | « Ce que couvre HStat » | `HSTAT_ACCUEIL_DOMAINES`, une carte par section du menu 1 à 5 | aucun |
-| « Une analyse en cinq étapes » | `HSTAT_ACCUEIL_ETAPES` | aucun |
 | « Pourquoi HStat » | `HSTAT_ACCUEIL_ATOUTS` | aucun |
 
 Trois décisions, chacune testée :
@@ -12954,9 +12955,38 @@ Trois décisions, chacune testée :
    Le test refuse tout autre `data-hstat-aller` sur la page.
 3. **Un point fort décrit ce que l'application fait** : conditions
    d'application, formats d'export, bilingue sans connexion, erreurs
-   expliquées, séparateur décimal, reprise de session — tous documentés plus
+   expliquées, séparateur décimal — tous documentés plus
    haut dans ce fichier.
 
 Piège rencontré : `.hstat-atout span` visait aussi la pastille de l'icône,
 qui passait en `display: block` et perdait son centrage. Les sélecteurs portent
 sur `div > span`.
+
+## Une variable X absente des données n'écrit pas de colonne vide (1.73.1)
+
+Signalé à l'écran : « Error in [[<-.data.frame: le tableau de remplacement a
+0 ligne, le tableau remplacé en a 60 », dans `plotData()` (Visualisation).
+Après le chargement d'un autre fichier, le sélecteur X garde l'ancien nom le
+temps de l'aller-retour, et la remise à zéro a purgé les étiquettes de
+niveaux : la branche « facteur sans étiquettes » faisait
+`factor(data[[x_var]])` sur une colonne absente, c'est-à-dire un facteur de
+longueur nulle écrit dans le tableau.
+
+Tout ce qui lit la variable X de l'onglet passe par
+`hstat_cols_pretes(values$filteredData, input$vizXVar)` (la règle « une
+sélection survit au jeu de données qu'elle désigne ») : `plotData()`,
+`aggregatedData()` — dont le `group_by` levait sur une colonne absente —, les
+deux observateurs qui relevaient le type et les niveaux de X (ils écrivaient
+des étiquettes vides pour l'ancien nom) et le volcan (X et Y). La variable
+périmée attend sa mise à jour (`req`). Présente dans le fichier mais retirée
+du regroupement de l'agrégation, X est nommée **avant** le calcul, et la
+figure précédente s'efface plutôt que de passer pour la nouvelle. Les
+vérifications de X devenues toujours vraies dans `plotData()` sont retirées.
+
+Écarté : geler les sélecteurs au changement de fichier
+(`freezeReactiveValue()`). Ils sont reconstruits par `renderUI`, et la garde
+par colonne couvre aussi l'agrégation sans dépendre du moment où le
+navigateur répond.
+
+Le test reproduit les deux cas, agrégation comprise ; il échoue, sur l'erreur
+d'origine, quand on retire la garde.

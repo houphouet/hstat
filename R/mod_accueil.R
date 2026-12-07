@@ -121,15 +121,6 @@ HSTAT_ACCUEIL_DOMAINES <- list(
        desc = "Plans d'expérience, puissance, doses et dilutions.")
 )
 
-# Le deroule d'une analyse : une description, pas un etat.
-HSTAT_ACCUEIL_ETAPES <- list(
-  list(nom = "Charger les données", desc = "Un fichier ou un jeu de données intégré à R."),
-  list(nom = "Préparer les données", desc = "Types, valeurs manquantes, aberrantes et doublons."),
-  list(nom = "Décrire les données", desc = "Moyennes, dispersion et distributions."),
-  list(nom = "Tester les hypothèses", desc = "Le test adapté, conditions d'application vérifiées."),
-  list(nom = "Illustrer les résultats", desc = "Une figure réglée, exportée en haute résolution.")
-)
-
 # Les points forts : chacun decrit ce que l'application fait reellement.
 HSTAT_ACCUEIL_ATOUTS <- list(
   list(icone = "check-double", titre = "Conditions d'application vérifiées",
@@ -141,9 +132,7 @@ HSTAT_ACCUEIL_ATOUTS <- list(
   list(icone = "circle-info", titre = "Erreurs expliquées",
        desc = "Chaque erreur dit sa cause et le geste qui la corrige."),
   list(icone = "file-excel", titre = "Exports complets",
-       desc = "Tableaux en Excel ou CSV, virgule ou point décimal au choix."),
-  list(icone = "rotate", titre = "Session préservée",
-       desc = "Après une mise en veille, la session reprend là où elle en était.")
+       desc = "Tableaux en Excel ou CSV, virgule ou point décimal au choix.")
 )
 
 # Modules d'analyse et d'outils : tout le menu, hors chargement et citation.
@@ -199,19 +188,6 @@ HSTAT_ACCUEIL_ATOUTS <- list(
       })))
 }
 
-.hstat_accueil_etapes_ui <- function() {
-  shiny::tags$section(class = "hstat-accueil-bloc",
-    shiny::h2(tr("Une analyse en cinq étapes")),
-    shiny::tags$ol(class = "hstat-etapes",
-      lapply(seq_along(HSTAT_ACCUEIL_ETAPES), function(i) {
-        e <- HSTAT_ACCUEIL_ETAPES[[i]]
-        shiny::tags$li(
-          shiny::span(class = "hstat-etape-num", `aria-hidden` = "true", i),
-          shiny::tags$b(tr(e$nom)),
-          shiny::span(tr(e$desc)))
-      })))
-}
-
 .hstat_accueil_atouts_ui <- function() {
   shiny::tags$section(class = "hstat-accueil-bloc",
     shiny::h2(tr("Pourquoi HStat")),
@@ -226,7 +202,6 @@ hstat_accueil_page <- function(df, nom = NULL) {
   shiny::div(class = "hstat-accueil",
     .hstat_accueil_hero_ui(!is.null(df), nom),
     .hstat_accueil_domaines_ui(),
-    .hstat_accueil_etapes_ui(),
     .hstat_accueil_atouts_ui())
 }
 

@@ -1412,7 +1412,8 @@ mod_viz_server <- function(id, values) {
   })
   
   shiny::observe({
-    shiny::req(values$filteredData, input$vizXVar)
+    shiny::req(values$filteredData, input$vizXVar,
+               hstat_cols_pretes(values$filteredData, input$vizXVar))
     
     if(input$xVarType == "auto") {
       data <- values$filteredData
@@ -1448,7 +1449,8 @@ mod_viz_server <- function(id, values) {
   }, priority = 1000)
   
   shiny::observe({
-    shiny::req(values$filteredData, input$vizXVar)
+    shiny::req(values$filteredData, input$vizXVar,
+               hstat_cols_pretes(values$filteredData, input$vizXVar))
     
     data    <- values$filteredData
     x_var   <- input$vizXVar
@@ -1861,6 +1863,8 @@ mod_viz_server <- function(id, values) {
     
     data <- values$filteredData
     x_var <- input$vizXVar
+    # UNE SELECTION SURVIT AU JEU DE DONNEES QU'ELLE DESIGNE : group_by leverait.
+    shiny::req(hstat_cols_pretes(data, x_var))
     y_vars <- input$vizYVar
     
     if(isTRUE(input$useAggregation) && !is.null(input$aggFunction)) {
@@ -1872,6 +1876,15 @@ mod_viz_server <- function(id, values) {
       }
       group_vars <- intersect(group_vars, names(data))
       if (length(group_vars) == 0) group_vars <- x_var
+      # X retiree du regroupement : la figure precedente s'efface plutot que
+      # de passer pour la nouvelle, et l'agregation n'est pas calculee.
+      if (!x_var %in% group_vars) {
+        values$plotData <- NULL
+        shiny::showNotification(
+          trf("La variable X « %s » ne fait pas partie des variables de regroupement de l'agrégation : ajoutez-la pour la tracer.", x_var),
+          type = "warning", duration = 8, id = session$ns("vizXAbsente"))
+        shiny::req(FALSE)
+      }
       
       # Ajouter la variable de couleur au groupement si présente et pas en mode multi-Y
       if(!is.null(input$vizColorVar) && input$vizColorVar != "Aucun" && 
@@ -1964,6 +1977,7 @@ mod_viz_server <- function(id, values) {
     values$y2VarsActive
     values$dualAxisActive
     
+    shiny::req(hstat_cols_pretes(values$filteredData, input$vizXVar))
     data <- if(isTRUE(input$useAggregation)) {
       aggregatedData()
     } else {
@@ -1980,8 +1994,7 @@ mod_viz_server <- function(id, values) {
     } else input$xVarType
     
     # TOUTE LA COLONNE EN UNE POSITION.
-    if (hstat_viz_x_regroupe(input$xRegrouper, input$vizType) &&
-        x_var %in% names(data)) {
+    if (hstat_viz_x_regroupe(input$xRegrouper, input$vizType)) {
       data[[x_var]] <- factor(rep(x_var, nrow(data)), levels = x_var)
       x_type <- "categorical"
     }
@@ -2030,7 +2043,7 @@ mod_viz_server <- function(id, values) {
     }
     
     # Nuage de points / X numerique.
-    if (x_type == "numeric" && !is.null(x_var) && x_var %in% names(data) &&
+    if (x_type == "numeric" &&
         !is.numeric(data[[x_var]]) &&
         !inherits(data[[x_var]], c("Date", "POSIXct", "POSIXlt"))) {
       x_num <- hstat_as_numeric_fr(data[[x_var]])
@@ -2058,7 +2071,7 @@ mod_viz_server <- function(id, values) {
       }
     }
     
-    if(x_type == "date" && !is.null(x_var) && x_var %in% names(data) &&
+    if(x_type == "date" &&
        !inherits(data[[x_var]], "Date")) {
       # `hstat_date_auto` lit les ecritures francaise, anglaise et ISO sans
       # dependre de la langue de l'application, et n'ecrase jamais un format
@@ -2119,10 +2132,6 @@ mod_viz_server <- function(id, values) {
           shiny::showNotification(
             "Aucune variable Y utilisable : choisissez au moins une variable quantitative différente de la variable X.",
             type = "error", duration = 6)
-          return(data)
-        }
-        if (!x_var %in% names(data)) {
-          shiny::showNotification("Erreur : variable X non disponible", type = "error")
           return(data)
         }
         
@@ -3046,7 +3055,8 @@ mod_viz_server <- function(id, values) {
 
   volcan_donnees <- shiny::reactive({
     shiny::req(identical(input$vizType, "volcano"), values$filteredData,
-               input$vizXVar, input$vizYVar)
+               input$vizXVar, input$vizYVar,
+               hstat_cols_pretes(values$filteredData, c(input$vizXVar, input$vizYVar[1])))
     lv <- input$volcanLabelVar
     hstat_volcan_donnees(values$filteredData, input$vizXVar, input$vizYVar[1],
                          seuil_fc = input$volcanSeuilFc %||% 1,
