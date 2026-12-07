@@ -21835,11 +21835,13 @@ test_that("série temporelle : une ligne à date illisible est écartée, pas ra
   v <- shiny::reactiveValues(cleanData = d)
   shiny::testServer(mod_timeseries_server, args = list(values = v), {
     session$setInputs(tsVar = "Y", tsDate = "Date", tsFreq = "12",
-                      tsModels = "naive", tsTestN = 3)
+                      tsModels = "naive", tsPartMode = "manuel",
+                      tsPartTrain = 50, tsPartVal = 25)
     session$setInputs(tsRun = 1)
     f <- fits()
     expect_false(999 %in% as.numeric(f$y))
     expect_false(anyNA(f$dates))
+    expect_equal(as.numeric(f$val), c(16, 17, 18))
     expect_equal(as.numeric(f$test), c(19, 20, 21))
   })
 })
@@ -23460,7 +23462,7 @@ test_that("l'arbre CART refuse un predicteur qualitatif a trop de modalites sur 
   vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
   shiny::testServer(mod_ml_server, args = list(values = vals), {
     session$setInputs(mlTarget = "Cible", mlPreds = c("Texte", "Bloc", "Mesure"),
-                      mlModels = "rpart", hpAuto = TRUE, mlSplit = 75, mlSeed = 1)
+                      mlModels = "rpart", hpAuto = TRUE, mlSeed = 1)
     t0 <- proc.time()[["elapsed"]]
     session$setInputs(mlRun = 1)
     cmp <- comp_df()
@@ -28145,4 +28147,202 @@ test_that("Refonte : aucun degrade, et le theme sombre redefinit chaque jeton du
   # Le theme est retenu, Ctrl K ouvre la recherche, un lien mene a un onglet.
   for (m in c('CLE_THEME = "hstat-theme"', "ev.ctrlKey || ev.metaKey", "data-hstat-aller"))
     expect_true(grepl(m, js, fixed = TRUE), info = m)
+})
+
+
+# =============================================================================
+#  MODELISATION & PREDICTION : ENTRAINEMENT / VALIDATION / TEST
+# =============================================================================
+
+test_that("la partition proposee depend de la taille, des deux cotes de chaque seuil", {
+  p <- function(n) unname(hstat_partition_proposee(n))
+  expect_identical(p(499), c(60, 20, 20))
+  expect_identical(p(500), c(70, 15, 15))
+  expect_identical(p(49999), c(70, 15, 15))
+  expect_identical(p(50000), c(80, 10, 10))
+  expect_identical(names(hstat_partition_proposee(10)), HSTAT_PARTITION_JEUX)
+  for (pr in HSTAT_PARTITION_PROPOSITIONS) expect_equal(sum(pr$parts), 100)
+})
+
+test_that("une partition personnalisee est controlee, le test prend le reste", {
+  a <- hstat_partition_parts("auto", 50, 10, 1000)
+  expect_true(a$ok); expect_equal(unname(a$parts), c(70, 15, 15))
+  m <- hstat_partition_parts("manuel", 65, 20, 1000)
+  expect_true(m$ok); expect_equal(unname(m$parts), c(65, 20, 15))
+  expect_false(hstat_partition_parts("manuel", 95, 2, 1000)$ok)      # > 90
+  expect_false(hstat_partition_parts("manuel", 30, 30, 1000)$ok)     # < 40
+  expect_false(hstat_partition_parts("manuel", 70, 4, 1000)$ok)      # validation < 5
+  expect_false(hstat_partition_parts("manuel", 80, 18, 1000)$ok)     # test 2 %
+  expect_match(hstat_partition_parts("manuel", 80, 18, 1000)$motif, "test 2 %", fixed = TRUE)
+  expect_false(hstat_partition_parts("manuel", NA, 20, 1000)$ok)
+  expect_true(hstat_partition_parts("manuel", 90, 5, 1000)$ok)       # aux bornes
+})
+
+test_that("les effectifs somment a n et chaque jeu garde un minimum", {
+  e <- hstat_partition_effectifs(101, c(entrainement = 70, validation = 15, test = 15))
+  expect_true(e$ok); expect_equal(sum(e$effectifs), 101L)
+  expect_equal(unname(e$effectifs), c(71L, 15L, 15L))
+  e <- hstat_partition_effectifs(8, c(entrainement = 90, validation = 5, test = 5))
+  expect_equal(unname(e$effectifs[c("validation", "test")]), c(2L, 2L))
+  expect_false(hstat_partition_effectifs(5, c(entrainement = 60, validation = 20, test = 20))$ok)
+})
+
+test_that("les trois jeux sont disjoints, couvrent tout, et la strate garde chaque classe", {
+  parts <- c(entrainement = 60, validation = 20, test = 20)
+  set.seed(1); ix <- hstat_partition_indices(100, parts)
+  expect_identical(sort(unlist(ix, use.names = FALSE)), 1:100)
+  expect_equal(lengths(ix), c(entrainement = 60, validation = 20, test = 20))
+  # Ordre du temps : trois blocs successifs, le test a la fin.
+  ch <- hstat_partition_indices(10, parts, chrono = TRUE)
+  expect_identical(ch$entrainement, 1:6); expect_identical(ch$validation, 7:8)
+  expect_identical(ch$test, 9:10)
+  # Strate : effectifs globaux exacts, parts de chaque classe respectees.
+  y <- factor(rep(c("a", "b"), c(150, 50)))
+  set.seed(2); ix <- hstat_partition_indices(200, parts, strate = y)
+  expect_equal(lengths(ix), c(entrainement = 120, validation = 40, test = 40))
+  expect_equal(as.numeric(table(y[ix$test])), c(30, 10), tolerance = 2)
+  # Une classe de deux observations reste toujours representee a l'entrainement.
+  y2 <- factor(c(rep("a", 98), "rare", "rare"))
+  for (g in 1:20) {
+    set.seed(g); ix <- hstat_partition_indices(100, parts, strate = y2)
+    expect_true("rare" %in% y2[ix$entrainement], info = g)
+    expect_identical(sort(unlist(ix, use.names = FALSE)), 1:100)
+  }
+  # Reproductible a graine egale.
+  set.seed(5); a <- hstat_partition_indices(50, parts)
+  set.seed(5); b <- hstat_partition_indices(50, parts)
+  expect_identical(a, b)
+})
+
+test_that("metriques de validation et de test cote a cote", {
+  v <- hstat_metrics_reg(c(1, 2, 3, 4), c(1.1, 2.2, 2.9, 4.2))
+  t <- hstat_metrics_reg(c(1, 2, 3, 4), c(1.5, 2.5, 2.5, 4.5))
+  m <- hstat_metriques_val_test(v, t)
+  expect_identical(names(m)[1:3], c("Metrique", "Validation", "Test"))
+  expect_equal(m$Validation, v$Valeur); expect_equal(m$Test, t$Valeur)
+  expect_identical(hstat_metriques_val_test(NULL, t), t)
+})
+
+test_that("les modules de modelisation proposent la partition en trois jeux", {
+  ui <- paste(as.character(mod_ml_ui("ml")), as.character(mod_dl_ui("dl")),
+              as.character(mod_timeseries_ui("ts")))
+  for (id in c("ml-mlPartMode", "ml-mlPartTrain", "ml-mlPartVal", "dl-dlPartMode",
+               "dl-lstmPartMode", "ts-tsPartMode", "ts-tsPartVal"))
+    expect_true(grepl(sprintf('id="%s"', id), ui, fixed = TRUE), info = id)
+  for (id in c("mlSplit", "dlSplit", "lstmTestN", "tsTestN"))
+    expect_false(grepl(id, ui, fixed = TRUE), info = id)
+  expect_true(grepl("hstat-partition", ui, fixed = TRUE))
+})
+
+test_that("Machine learning : reglage sur la validation, classement sur la validation, test a l'ecart", {
+  skip_if_not_installed("rpart")
+  # Deux modeles sans paquet facultatif (rpart, nnet sont livres avec R) :
+  # le classement ne depend pas de ce que l'environnement a installe.
+  set.seed(5)
+  n <- 240
+  d <- data.frame(Cible = factor(sample(c("a", "b", "c"), n, TRUE)),
+                  x1 = rnorm(n), x2 = rnorm(n))
+  d$Cible[d$x1 > 0.8] <- "a"
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+  envoyes <- list()
+  shiny::testServer(mod_ml_server, args = list(values = vals), {
+    racine <- session$rootScope()
+    racine$sendInputMessage <- function(inputId, message)
+      envoyes[[sub("^.*-", "", inputId)]] <<- message
+    session$setInputs(mlTarget = "Cible", mlPreds = c("x1", "x2"),
+                      mlModels = c("rpart", "lmglm"), hpAuto = TRUE,
+                      mlSeed = 1, mlPartMode = "auto")
+    expect_equal(unname(partition()$effectifs), c(144L, 48L, 48L))
+    # Passer en personnalise part de la proposition courante.
+    session$setInputs(mlPartMode = "manuel")
+    expect_equal(as.numeric(envoyes$mlPartTrain$value), 60)
+    expect_equal(as.numeric(envoyes$mlPartVal$value), 20)
+    session$setInputs(mlPartTrain = 50, mlPartVal = 30)
+    session$setInputs(mlRun = 1)
+    f <- fits()
+    expect_equal(c(nrow(f$p$train), nrow(f$p$val), nrow(f$p$test)), c(120, 72, 48))
+    # Les trois jeux sont disjoints, chaque classe est a l'entrainement.
+    expect_length(intersect(rownames(f$p$val), rownames(f$p$test)), 0L)
+    expect_length(intersect(rownames(f$p$train), rownames(f$p$test)), 0L)
+    expect_setequal(unique(as.character(f$p$train$Cible)), c("a", "b", "c"))
+    # Le classement suit la validation, le test reste affiche a cote. Les
+    # resultats dependent des versions de rpart et glmnet : on cherche, parmi
+    # plusieurs graines, une partition ou les deux classements different, seule
+    # situation ou un tri sur le test se verrait.
+    cmp <- comp_df()
+    expect_identical(names(cmp)[2:3], c("Exactitude (validation)", "Exactitude (test)"))
+    discrimine <- FALSE
+    for (g in 1:25) {
+      session$setInputs(mlSeed = g, mlRun = 1 + g)
+      ok <- comp_df()
+      ok <- ok[ok$Statut == "OK", ]
+      expect_equal(nrow(ok), 2L)
+      expect_false(is.unsorted(-ok[[2]]))
+      if (is.unsorted(-ok[[3]])) { discrimine <- TRUE; break }
+    }
+    expect_true(discrimine)
+    r <- fits()$res$rpart
+    expect_false(is.null(r$metrics_val))
+    expect_match(r$hp, "jeu de validation", fixed = TRUE)
+    # Une partition invalide refuse le calcul, avec son motif.
+    session$setInputs(mlPartTrain = 80, mlPartVal = 18)
+    expect_false(partition()$ok)
+    expect_error(prepare(), "test 2 %", fixed = TRUE)
+  })
+})
+
+test_that("Deep learning : la standardisation est apprise sur l'entrainement seul", {
+  skip_if_not_installed("neuralnet")
+  set.seed(6)
+  d <- data.frame(y = rnorm(150), x1 = rnorm(150, 10, 3), x2 = rnorm(150))
+  d$y <- d$y + d$x1
+  vals <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_dl_server, args = list(values = vals), {
+    session$setInputs(dlEngine = "neuralnet", dlTarget = "y", dlPreds = c("x1", "x2"),
+                      dlHidden = "3", dlSeed = 1, dlAct = "logistic",
+                      dlStepmax = 1e5, dlPartMode = "auto")
+    session$setInputs(dlRun = 1)
+    f <- dlfit()
+    expect_equal(c(f$p$n_train, f$p$n_val, f$p$n_test), c(90L, 30L, 30L))
+    expect_equal(unname(colMeans(f$p$x_train)), c(0, 0), tolerance = 1e-8)
+    expect_false(isTRUE(all.equal(unname(colMeans(f$p$x_test)), c(0, 0))))
+    expect_false(is.null(f$metrics_val))
+  })
+})
+
+test_that("la courbe d'apprentissage porte la validation et l'epoque retenue", {
+  g <- hstat_courbe_pertes(c(3, 2, 1.5, 1.2), c(3.1, 2.2, 1.9, 2.0), 3)
+  b <- ggplot2::ggplot_build(g)
+  expect_equal(length(unique(b$data[[1]]$group)), 2L)
+  expect_equal(b$data[[2]]$xintercept, 3)
+  b1 <- ggplot2::ggplot_build(hstat_courbe_pertes(c(3, 2, 1)))
+  expect_length(b1$data, 1L)
+})
+
+test_that("Series temporelles : trois blocs dans l'ordre du temps, classement sur la validation", {
+  skip_if_not_installed("forecast")
+  # Modeles sans ajustement numerique : le resultat ne depend pas de
+  # l'environnement. La tendance se poursuit en validation (la derive y est
+  # parfaite) puis retombe au niveau moyen en test (la moyenne l'emporte).
+  y <- c(1:48, rep(24.5, 12))
+  d <- data.frame(Date = format(seq(as.Date("2015-01-01"), by = "month", length.out = 60)),
+                  Y = y)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_timeseries_server, args = list(values = v), {
+    session$setInputs(tsVar = "Y", tsDate = "Date", tsFreq = "1",
+                      tsModels = c("naive", "meanf", "drift"), tsPartMode = "auto")
+    expect_equal(unname(partition()$effectifs), c(36L, 12L, 12L))
+    session$setInputs(tsRun = 1)
+    f <- fits()
+    expect_equal(as.numeric(f$val), y[37:48])
+    expect_equal(as.numeric(f$test), y[49:60])
+    expect_length(f$train_val, 48L)
+    cmp <- comp_df()
+    expect_identical(names(cmp)[2:3], c("RMSE (validation)", "RMSE (test)"))
+    ok <- cmp[cmp$Statut == "OK", ]
+    expect_false(is.unsorted(ok[["RMSE (validation)"]]))
+    expect_match(ok$Modele[1], "rive")
+    # Les deux classements different : un tri sur le test se verrait.
+    expect_true(is.unsorted(ok[["RMSE (test)"]]))
+  })
 })

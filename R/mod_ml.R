@@ -45,11 +45,9 @@ mod_ml_ui <- function(id) {
               shiny::uiOutput(ns("mlTaskInfo")),
               shiny::selectizeInput(ns("mlPreds"), "Variables explicatives", choices = NULL,
                              multiple = TRUE),
-              shiny::fluidRow(
-                shiny::column(6, shiny::sliderInput(ns("mlSplit"), "Part d'entraînement (%)",
-                                      min = 50, max = 90, value = 75, step = 5)),
-                shiny::column(6, shiny::numericInput(ns("mlSeed"), "Graine aléatoire",
-                                       value = 123, min = 1, step = 1))),
+              hstat_partition_ui(ns, "ml"),
+              shiny::numericInput(ns("mlSeed"), "Graine aléatoire",
+                                  value = 123, min = 1, step = 1),
               shiny::checkboxGroupInput(ns("mlModels"), "Modèles à comparer",
                 choices = .ml_catalog(),
                 selected = c("lmglm", "rpart", "rf")),
@@ -60,11 +58,7 @@ mod_ml_ui <- function(id) {
                   "Recherche automatique des hyperparamètres (grille + validation) — recommandé",
                   value = TRUE),
                 shiny::tags$small(style = "color:#6b7280; display:block; margin-bottom:8px;",
-                  "Pour chaque modèle, une grille de réglages est évaluée sur une ",
-                  "validation interne au jeu d'entraînement ; le meilleur réglage est ",
-                  "retenu puis le modèle final est réentraîné avec. Le jeu de test ",
-                  "reste totalement à l'écart de cette recherche. Les valeurs ",
-                  "ci-dessous ne servent que si la recherche automatique est décochée."),
+                  "Pour chaque modèle, une grille de réglages est ajustée sur le jeu d'entraînement et évaluée sur le jeu de validation ; le meilleur réglage est retenu. Le jeu de test reste totalement à l'écart de cette recherche. Les valeurs ci-dessous ne servent que si la recherche automatique est décochée."),
                 shiny::fluidRow(
                   shiny::column(6, shiny::numericInput(ns("hpAlpha"), "glmnet : alpha (0=Ridge, 1=Lasso)",
                                          value = 0.5, min = 0, max = 1, step = 0.1)),
@@ -215,6 +209,14 @@ mod_ml_server <- function(id, values) {
     task_of <- function(x)
       if (is.numeric(x) && length(unique(x[!is.na(x)])) > 10) "regression" else "classification"
 
+    # Partition entraînement / validation / test
+    partition <- hstat_partition_serveur(input, output, session, "ml", function() {
+      df <- values$cleanData
+      if (is.null(df) || !nzchar(input$mlTarget %||% "")) return(NULL)
+      cols <- intersect(c(input$mlTarget, input$mlPreds), names(df))
+      min(sum(stats::complete.cases(df[, cols, drop = FALSE])), HSTAT_ML_MAX_N)
+    })
+
     output$mlTaskInfo <- shiny::renderUI({
       df <- values$cleanData; shiny::req(df, nzchar(input$mlTarget %||% ""))
       tk <- task_of(df[[input$mlTarget]])
@@ -249,16 +251,14 @@ mod_ml_server <- function(id, values) {
       map <- stats::setNames(make.names(names(d), unique = TRUE), names(d))
       di <- d; names(di) <- unname(map)
       ti <- unname(map[target]); pi_ <- unname(map[preds])
+      part <- partition()
+      shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
       set.seed(as.integer(hstat_finite(input$mlSeed, 123)))
-      n <- nrow(di)
-      idx <- sample.int(n, floor(n * hstat_finite(input$mlSplit, 75) / 100))
-      if (task == "classification") { # garantir toutes les classes dans le train
-        for (lv in levels(di[[ti]])) {
-          w <- which(di[[ti]] == lv)
-          if (!any(w %in% idx)) idx <- c(idx, w[1])
-        }
-      }
-      list(train = di[idx, , drop = FALSE], test = di[-idx, , drop = FALSE],
+      ix <- hstat_partition_indices(nrow(di), part$parts,
+        strate = if (task == "classification") di[[ti]] else NULL)
+      list(train = di[ix$entrainement, , drop = FALSE],
+           val = di[ix$validation, , drop = FALSE],
+           test = di[ix$test, , drop = FALSE], parts = part$parts,
            task = task, target = target, preds = preds, ti = ti, pi = pi_,
            map = map, ref = d,
            f = stats::as.formula(paste(ti, "~ .")))
@@ -281,14 +281,11 @@ mod_ml_server <- function(id, values) {
       al
     }
 
-    # Recherche d'hyperparamètres : validation interne au train
-    # Le jeu de test n'est JAMAIS utilisé ici.
-    tune_split <- function(tr, cap = 20000) {
-      n <- nrow(tr)
-      if (n > cap) tr <- tr[sample.int(n, cap), , drop = FALSE]
-      n <- nrow(tr)
-      ix <- sample.int(n, max(2, floor(n * 0.75)))
-      list(fit = tr[ix, , drop = FALSE], val = tr[-ix, , drop = FALSE])
+    # Recherche d'hyperparamètres : ajustement sur l'entraînement, score sur la
+    # validation. Le jeu de test n'est JAMAIS utilisé ici.
+    tune_split <- function(p, cap = 20000) {
+      borne <- function(d) if (nrow(d) > cap) d[sample.int(nrow(d), cap), , drop = FALSE] else d
+      list(fit = borne(p$train), val = borne(p$val))
     }
     tune_score <- function(obs, pred, cls) {
       if (cls) mean(as.character(pred) != as.character(obs))
@@ -333,11 +330,15 @@ mod_ml_server <- function(id, values) {
         alpha <- hstat_finite(input$hpAlpha, 0.5)
         if (auto) {
           grid <- c(0, 0.25, 0.5, 0.75, 1)
-          cvm <- vapply(grid, function(a)
-            min(glmnet::cv.glmnet(x, y, alpha = a, family = fam, nfolds = 5)$cvm),
-            numeric(1))
-          alpha <- grid[which.min(cvm)]
-          hp <- trf("alpha = %.2f (%s), lambda par validation croisée",
+          xv <- mk_mm(p, p$val)
+          sc <- vapply(grid, function(a) {
+            mm <- glmnet::cv.glmnet(x, y, alpha = a, family = fam, nfolds = 5)
+            pv <- if (!cls) as.numeric(stats::predict(mm, xv, s = "lambda.min"))
+                  else as.character(stats::predict(mm, xv, s = "lambda.min", type = "class"))
+            tune_score(p$val[[ti]], pv, cls)
+          }, numeric(1))
+          alpha <- grid[which.min(sc)]
+          hp <- trf("alpha = %.2f (%s, validation), lambda par validation croisée",
                         alpha, if (alpha == 0) "Ridge" else if (alpha == 1) "Lasso"
                                else "Elastic-Net")
         }
@@ -368,10 +369,16 @@ mod_ml_server <- function(id, values) {
         if (auto) {
           m0 <- rpart::rpart(p$f, data = tr, method = if (cls) "class" else "anova",
                              cp = 5e-4)
-          ct <- m0$cptable
-          cp_best <- as.numeric(ct[which.min(ct[, "xerror"]), "CP"])
+          cps <- unique(as.numeric(m0$cptable[, "CP"]))
+          sc <- vapply(cps, function(cp) {
+            mm <- rpart::prune(m0, cp = cp)
+            pv <- if (cls) stats::predict(mm, p$val, type = "class")
+                  else stats::predict(mm, p$val)
+            tune_score(p$val[[ti]], pv, cls)
+          }, numeric(1))
+          cp_best <- cps[which.min(sc)]
           m <- rpart::prune(m0, cp = cp_best)
-          hp <- trf("cp = %.4g (élagage au minimum d'erreur de validation croisée, %d feuille(s))",
+          hp <- trf("cp = %.4g (élagage au minimum d'erreur sur le jeu de validation, %d feuille(s))",
                         cp_best, sum(m$frame$var == "<leaf>"))
         } else
         m <- rpart::rpart(p$f, data = tr, method = if (cls) "class" else "anova",
@@ -392,7 +399,7 @@ mod_ml_server <- function(id, values) {
           nv <- ncol(tr) - 1
           cands <- sort(unique(pmax(1, c(floor(sqrt(nv)), floor(nv / 3),
                                          floor(nv / 2)))))
-          tsp <- tune_split(tr)
+          tsp <- tune_split(p)
           sc <- vapply(cands, function(mt) {
             mm <- randomForest::randomForest(p$f, data = tsp$fit,
                                              ntree = 150, mtry = mt)
@@ -423,7 +430,7 @@ mod_ml_server <- function(id, values) {
         eta <- hstat_finite(input$hpEta, 0.1)
         nrounds <- as.integer(hstat_borne_client(input$hpRounds, 150, 20, 2000))
         if (auto) {
-          tsp <- tune_split(tr)
+          tsp <- tune_split(p)
           xf <- mk_mm(p, tsp$fit); xv <- mk_mm(p, tsp$val)
           xv <- xv[, colnames(xf), drop = FALSE]
           lf <- if (!cls) tsp$fit[[ti]] else as.numeric(tsp$fit[[ti]]) - 1
@@ -476,7 +483,7 @@ mod_ml_server <- function(id, values) {
         cost <- max(0.01, hstat_finite(input$hpCost, 1))
         kern <- input$hpKernel %||% "radial"
         if (auto) {
-          tsp <- tune_split(tr, cap = 4000)
+          tsp <- tune_split(p, cap = 4000)
           grid <- c(0.25, 1, 4, 16)
           sc <- vapply(grid, function(cc) {
             mm <- e1071::svm(p$f, data = tsp$fit, kernel = kern, cost = cc)
@@ -500,7 +507,7 @@ mod_ml_server <- function(id, values) {
         need_pkg("kknn")
         k <- as.integer(hstat_borne_client(input$hpK, 7, 1, 100))
         if (auto) {
-          tsp <- tune_split(tr, cap = 10000)
+          tsp <- tune_split(p, cap = 10000)
           grid <- c(3, 5, 7, 11, 15, 21, 31)
           grid <- grid[grid < nrow(tsp$fit)]
           sc <- vapply(grid, function(kk) {
@@ -531,7 +538,7 @@ mod_ml_server <- function(id, values) {
         size <- as.integer(hstat_borne_client(input$hpSize, 8, 1, 50))
         decay <- 5e-4
         if (auto) {
-          tsp <- tune_split(tr, cap = 10000)
+          tsp <- tune_split(p, cap = 10000)
           grid <- expand.grid(size = c(4L, 8L, 16L), decay = c(1e-4, 1e-3, 1e-2))
           scv <- vapply(seq_len(nrow(grid)), function(i) {
             mm <- nnet::nnet(p$f, data = sc(tsp$fit), size = grid$size[i],
@@ -562,11 +569,17 @@ mod_ml_server <- function(id, values) {
         }
       } else stop("Modèle inconnu : ", idm)
 
-      out <- pf(te)
-      mets <- if (cls) hstat_metrics_cls(te[[ti]], out$pred, out$prob)
-              else hstat_metrics_reg(te[[ti]], out$pred)
+      metr <- function(d) {
+        o <- pf(d)
+        list(o = o, m = if (cls) hstat_metrics_cls(d[[ti]], o$pred, o$prob)
+                        else hstat_metrics_reg(d[[ti]], o$pred))
+      }
+      m_val <- metr(p$val)
+      m_test <- metr(te)
+      out <- m_test$o; mets <- m_test$m
       if (!is.null(imp)) imp <- imp[order(-imp$Importance), , drop = FALSE]
       list(ok = TRUE, label = label, predict_fun = pf, metrics = mets,
+           metrics_val = m_val$m,
            pred = out$pred, prob = out$prob, imp = imp, hp = hp, warn = warn)
     }
 
@@ -590,23 +603,28 @@ mod_ml_server <- function(id, values) {
     comp_df <- shiny::reactive({
       f <- fits(); shiny::req(f)
       cls <- f$p$task == "classification"
+      # Le modèle se choisit sur la validation ; le test donne sa performance.
       rows <- lapply(f$res, function(r) {
         if (!isTRUE(r$ok))
-          return(data.frame(Modele = r$label, C1 = NA, C2 = NA, C3 = NA,
+          return(data.frame(Modele = r$label, V = NA, C1 = NA, C2 = NA, C3 = NA,
                             HP = "", Statut = trf("Échec : %s", r$err)))
-        v <- function(m) { i <- match(m, r$metrics$Metrique)
-                           if (is.na(i)) NA else r$metrics$Valeur[i] }
-        if (cls) data.frame(Modele = r$label, C1 = v("Exactitude (accuracy)"),
+        v <- function(m, d = r$metrics) { i <- match(m, d$Metrique)
+                                          if (is.na(i)) NA else d$Valeur[i] }
+        if (cls) data.frame(Modele = r$label,
+                            V = v("Exactitude (accuracy)", r$metrics_val),
+                            C1 = v("Exactitude (accuracy)"),
                             C2 = v("F1-score (macro)"), C3 = v("AUC (ROC)"),
                             HP = r$hp %||% "", Statut = "OK")
-        else data.frame(Modele = r$label, C1 = v("RMSE"), C2 = v("MAE"),
+        else data.frame(Modele = r$label, V = v("RMSE", r$metrics_val),
+                        C1 = v("RMSE"), C2 = v("MAE"),
                         C3 = v("R2"), HP = r$hp %||% "", Statut = "OK")
       })
       out <- do.call(rbind, rows)
-      names(out) <- if (cls) c("Modèle", "Exactitude", "F1 (macro)", "AUC",
+      names(out) <- if (cls) c("Modèle", "Exactitude (validation)", "Exactitude (test)",
+                               "F1 macro (test)", "AUC (test)",
                                "Hyperparamètres retenus", "Statut")
-                    else c("Modèle", "RMSE", "MAE", "R2",
-                           "Hyperparamètres retenus", "Statut")
+                    else c("Modèle", "RMSE (validation)", "RMSE (test)", "MAE (test)",
+                           "R2 (test)", "Hyperparamètres retenus", "Statut")
       key <- if (cls) -out[[2]] else out[[2]]
       out[order(is.na(key), key), , drop = FALSE]
     })
@@ -623,9 +641,11 @@ mod_ml_server <- function(id, values) {
       cls <- fits()$p$task == "classification"
       shiny::div(class = "callout callout-info", style = "margin-top:10px;", shiny::icon("trophy"),
           shiny::strong(trf(" Meilleur modèle : %s ", d[["Modèle"]][1])),
-          if (cls) sprintf("(exactitude = %.3f). ", d[[2]][1])
-          else sprintf("(RMSE = %s). ", format(d[[2]][1], big.mark = " ")),
-          "Classement établi sur le jeu de test, jamais vu à l'entraînement.")
+          if (cls) trf("(exactitude : %s en validation, %s en test). ",
+                       format(round(d[[2]][1], 3)), format(round(d[[3]][1], 3)))
+          else trf("(RMSE : %s en validation, %s en test). ",
+                   format(d[[2]][1], big.mark = " "), format(d[[3]][1], big.mark = " ")),
+          "Le modèle est choisi sur le jeu de validation ; sa performance est mesurée sur le jeu de test, resté à l'écart de l'entraînement et du choix.")
     })
 
     shiny::observeEvent(fits(), {
@@ -762,10 +782,11 @@ mod_ml_server <- function(id, values) {
 
     # Métriques + interprétation
     output$mlMetrics <- DT::renderDataTable(
-      DT::datatable(cur()$r$metrics, rownames = FALSE,
-                    options = list(dom = "t", scrollX = TRUE)))
+      DT::datatable(hstat_metriques_val_test(cur()$r$metrics_val, cur()$r$metrics),
+                    rownames = FALSE, options = list(dom = "t", scrollX = TRUE)))
     hstat_export_table_handlers(output, "mlMet",
-      function() cur()$r$metrics, "ml_metriques",
+      function() hstat_metriques_val_test(cur()$r$metrics_val, cur()$r$metrics),
+      "ml_metriques",
       # Un RMSE seul ne se rattache a aucune analyse : le classeur porte donc
       # en seconde feuille de quoi refaire exactement ce calcul.
       details_fun = function() {
@@ -778,8 +799,11 @@ mod_ml_server <- function(id, values) {
           "Nombre de predicteurs"        = length(p$preds),
           "Predicteurs"                  = p$preds,
           "Observations (apprentissage)" = nrow(p$train),
+          "Observations (validation)"    = nrow(p$val),
           "Observations (test)"          = nrow(p$test),
-          "Part d'entrainement (%)"      = hstat_finite(input$mlSplit, 75),
+          "Partition (%)"                = sprintf("%s / %s / %s",
+                                             p$parts[["entrainement"]],
+                                             p$parts[["validation"]], p$parts[["test"]]),
           "Graine aleatoire"             = hstat_finite(input$mlSeed, 123),
           "Hyperparametres"              = r$hp)
       })
@@ -790,6 +814,7 @@ mod_ml_server <- function(id, values) {
           shiny::icon("lightbulb"), shiny::strong(" Interprétation : "),
           hstat_model_interpretation(c0$p$task, c0$r$metrics, c0$r$label,
                                      nrow(c0$p$train), nrow(c0$p$test),
+            n_val = nrow(c0$p$val),
             notes = if (!is.null(c0$r$hp) && !identical(c0$r$hp, "réglages manuels"))
               trf("Hyperparamètres retenus par la recherche automatique : %s.", c0$r$hp)
             else NULL))

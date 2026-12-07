@@ -12990,3 +12990,76 @@ navigateur répond.
 
 Le test reproduit les deux cas, agrégation comprise ; il échoue, sur l'erreur
 d'origine, quand on retire la garde.
+
+## Modélisation & prédiction : entraînement, validation, test (1.74.0)
+
+Demandé à l'écran : diviser les données en trois jeux, proposer une division et
+laisser l'utilisateur la modifier. Les quatre entraînements de la section 4 —
+séries temporelles, Machine Learning, Deep Learning (MLP) et LSTM — passent par
+le même socle (`R/utils.R`) :
+
+| Fonction | Rôle |
+|---|---|
+| `hstat_partition_proposee(n)` | parts proposées d'après la taille (`HSTAT_PARTITION_PROPOSITIONS`) |
+| `hstat_partition_parts()` | la proposition, ou la saisie de l'utilisateur contrôlée |
+| `hstat_partition_effectifs()` | effectifs de chaque jeu, au moins 2 observations chacun |
+| `hstat_partition_indices()` | tirage aléatoire, stratifié par classe, ou blocs dans l'ordre du temps |
+| `hstat_partition_ui()` / `hstat_partition_serveur()` | choix, proposition et résumé (parts, effectifs, rôle de chaque jeu) |
+
+| Observations | Proposition |
+|---|---|
+| moins de 500 | 60 / 20 / 20 |
+| 500 à 49 999 | 70 / 15 / 15 |
+| 50 000 et plus | 80 / 10 / 10 |
+
+Un petit jeu garde des parts de validation et de test plus grandes, sans quoi
+elles ne compteraient que quelques lignes. En mode « Personnalisée »,
+l'utilisateur saisit l'entraînement (40 à 90 %) et la validation ; le test
+reçoit le reste, et validation et test gardent chacun au moins 5 %. Passer en
+personnalisé part de la proposition courante. Les champs `mlSplit`, `dlSplit`,
+`tsTestN` et `lstmTestN` sont retirés.
+
+Rôle de chaque jeu, dans chaque module :
+
+- **Machine Learning** : la recherche d'hyperparamètres ajuste sur
+  l'entraînement et note sur la validation (glmnet, rpart compris : l'alpha et
+  l'élagage se choisissent sur la validation). Les modèles sont **classés sur
+  la validation** ; le test donne leur performance, resté à l'écart du réglage
+  et du choix. Une cible qualitative est répartie classe par classe, et chaque
+  classe garde au moins une observation à l'entraînement.
+- **Deep Learning** : la standardisation est apprise sur l'entraînement seul
+  (elle l'était sur toutes les lignes). Sous torch, la perte de validation suit
+  chaque époque et le réseau rendu est celui de l'époque où elle est minimale
+  (arrêt précoce) ; la courbe d'apprentissage porte les deux pertes.
+- **Séries temporelles** : trois blocs successifs. Chaque modèle est ajusté sur
+  l'entraînement et classé sur sa prévision de la validation, puis réajusté sur
+  l'entraînement et la validation réunis et évalué sur sa prévision du test.
+- **LSTM** : la partition porte sur les fenêtres, dans l'ordre du temps ; arrêt
+  précoce sur la validation, comme le MLP. Le centrage est appris sur la partie
+  de la série que voit l'entraînement.
+
+Les tableaux de métriques portent les colonnes Validation et Test
+(`hstat_metriques_val_test()`), et l'interprétation nomme les trois effectifs.
+
+Le chemin torch (MLP et LSTM) n'a pas pu être exécuté ici : la bibliothèque
+libtorch manque, `install_torch()` étant refusé par le mandataire. Il est
+vérifié à l'analyse syntaxique seulement.
+
+Les tests du classement exigent des données où **validation et test ne
+rangent pas les modèles dans le même ordre** : sur deux modèles les deux
+classements coïncidaient, et un tri sur le test passait l'assertion. Les
+graines retenues les font diverger, et la mutation « trier sur le test » fait
+échouer les tests du Machine Learning et des séries temporelles.
+
+Sous `R CMD check`, la CI n'installe pas tous les paquets suggérés : le test du
+classement en Machine Learning, qui comparait quatre modèles dont kNN et Naïve
+Bayes, n'en gardait que deux et échouait. Il compare désormais l'arbre et le
+modèle linéaire, livrés avec R (rpart, nnet), sur une graine où leurs
+classements de validation et de test divergent (1.74.1).
+
+En CI, glmnet 5.2 (4.1.8 ici) rangeait les deux modèles dans le même ordre sur
+la validation et sur le test, et le test échouait sur un code juste (1.74.2).
+Il parcourt désormais les graines de partition jusqu'à en trouver une où les
+deux classements diffèrent, exige le tri sur la validation à chacune, et échoue
+s'il n'en trouve aucune : un tri sur le test ne rendrait jamais de classements
+différents. La mutation reste attrapée.
