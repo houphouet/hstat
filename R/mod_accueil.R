@@ -1,8 +1,8 @@
 # Accueil, logo, pastille du jeu charge et en-tetes de page.
 
 # UNE ENTREE PAR ONGLET DU MENU : section, titre, icone et description.
-# L'en-tete de chaque page, la grille des modules de l'accueil et la recherche
-# en derivent ; un test confronte cette table aux entrees du menu.
+# L'en-tete de chaque page et la recherche en derivent ; un test confronte
+# cette table aux entrees du menu.
 HSTAT_PAGES <- list(
   load          = list(section = "1. Préparation des données", titre = "Chargement", icone = "upload",
                        desc = "Importez un fichier (CSV, Excel, SPSS, Stata, Parquet…) ou un jeu de données intégré à R."),
@@ -98,202 +98,136 @@ hstat_jeu_pastille <- function(df, nom = NULL, n_total = NULL, p_total = NULL) {
                             paste0(.hstat_entier(n), " × ", p)))
 }
 
-# PROFIL DU JEU DE DONNEES : un type par colonne, et ce qu'on en montre.
-# Une chaine a peu de modalites est un facteur ; au-dela, du texte libre.
-HSTAT_ACCUEIL_MODALITES_MAX <- 30L
-
-hstat_accueil_type <- function(x) {
-  if (inherits(x, c("Date", "POSIXt"))) return("date")
-  if (is.logical(x) || is.factor(x)) return("fac")
-  if (is.numeric(x)) return("num")
-  u <- length(unique(x[!is.na(x) & nzchar(as.character(x))]))
-  if (u <= HSTAT_ACCUEIL_MODALITES_MAX) "fac" else "txt"
-}
-
-hstat_accueil_profil <- function(df) {
-  if (is.null(df) || !ncol(df)) return(NULL)
-  types <- vapply(df, hstat_accueil_type, character(1))
-  detail <- vapply(seq_along(df), function(j) {
-    x <- df[[j]]
-    obs <- x[!is.na(x)]
-    if (!length(obs)) return(tr("colonne vide"))
-    switch(types[j],
-      num = paste(format(signif(range(obs), 3), trim = TRUE), collapse = " – "),
-      date = paste(format(range(obs)), collapse = " – "),
-      fac = {
-        niv <- if (is.factor(x)) levels(droplevels(x)) else sort(unique(as.character(obs)))
-        txt <- paste(utils::head(niv, 3), collapse = " · ")
-        if (length(niv) > 3) txt <- paste0(txt, " · …")
-        txt
-      },
-      trf("%s valeurs distinctes", length(unique(obs))))
-  }, character(1))
-  list(n = nrow(df), p = ncol(df), na = sum(is.na(df)),
-       noms = names(df), types = unname(types), detail = detail,
-       n_num = sum(types == "num"), n_fac = sum(types == "fac"),
-       n_date = sum(types == "date"), n_txt = sum(types == "txt"))
-}
-
 # Accord du nombre : 0 et 1 au singulier, comme en francais.
 .hstat_nb <- function(n, sing, plur) trf(if (n <= 1) sing else plur, .hstat_entier(n))
 
-# ANALYSES SUGGEREES : deduites de la structure, jamais de valeurs inventees.
-# La premiere est mise en avant ; les suivantes sont des tuiles.
-hstat_accueil_suggestions <- function(pr) {
-  if (is.null(pr)) return(list())
-  num <- pr$noms[pr$types == "num"]
-  fac <- pr$noms[pr$types == "fac"]
-  s <- list()
-  ajoute <- function(onglet, icone, titre, desc)
-    s[[length(s) + 1L]] <<- list(onglet = onglet, icone = icone, titre = titre, desc = desc)
-  if (length(num) && length(fac))
-    ajoute("tests", "chart-column", tr("Comparer des groupes"),
-           trf("Comparer %s entre les modalités de %s : ANOVA ou Kruskal-Wallis, conditions d'application vérifiées.",
-               num[1], fac[1]))
-  if (pr$na > 0)
-    ajoute("clean", "broom", tr("Traiter les valeurs manquantes"),
-           .hstat_nb(pr$na, "%s valeur manquante à examiner avant d'analyser.",
-                     "%s valeurs manquantes à examiner avant d'analyser."))
-  if (length(num) >= 2)
-    ajoute("corrélation", "link", tr("Corrélations"),
-           trf("Mesurer le lien entre les %s variables numériques.", length(num)))
-  if (length(num) >= 3)
-    ajoute("multivariate", "project-diagram", tr("Analyse en composantes principales"),
-           trf("Résumer les %s variables numériques sur quelques axes.", length(num)))
-  if (length(fac) >= 2)
-    ajoute("qualitative", "table-cells", tr("Tableaux croisés"),
-           trf("Croiser %s et %s, test du chi² à l'appui.", fac[1], fac[2]))
-  if (pr$n_date >= 1 && length(num))
-    ajoute("timeseries", "clock", tr("Séries temporelles"),
-           trf("Suivre %s dans le temps et la prévoir.", num[1]))
-  if (length(num))
-    ajoute("descriptive", "chart-bar", tr("Statistiques descriptives"),
-           .hstat_nb(length(num), "Moyenne, écart-type et intervalle de confiance de %s variable.",
-                     "Moyenne, écart-type et intervalle de confiance de %s variables."))
-  ajoute("visualization", "chart-line", tr("Visualisation des données"),
-         tr("Une figure prête à publier, exportée en haute résolution."))
-  s
-}
-
-# Les cinq etapes du parcours. Seul le chargement se constate : les autres
-# restent des destinations, sans etat invente.
-HSTAT_ACCUEIL_ETAPES <- list(
-  list(onglet = "load", nom = "Charger les données"),
-  list(onglet = "clean", nom = "Préparer les données"),
-  list(onglet = "descriptive", nom = "Décrire les données"),
-  list(onglet = "tests", nom = "Tester les hypothèses"),
-  list(onglet = "visualization", nom = "Illustrer les résultats")
+# L'ACCUEIL PRESENTE L'APPLICATION : il ne lance aucune analyse.
+# Les domaines suivent les sections du menu ; leur nombre de modules en derive.
+HSTAT_ACCUEIL_DOMAINES <- list(
+  list(section = "1. Préparation des données", icone = "database",
+       titre = "Préparation des données",
+       desc = "Importer un fichier, l'explorer, le nettoyer et le filtrer avant de l'analyser."),
+  list(section = "2. Analyses descriptives", icone = "chart-bar",
+       titre = "Description et figures",
+       desc = "Résumer chaque variable et construire des figures prêtes à publier."),
+  list(section = "3. Analyses statistiques", icone = "calculator",
+       titre = "Inférence et méthodes spécialisées",
+       desc = "Tests, post-hoc, multivarié, génétique, épidémiologie, bioessais et écologie."),
+  list(section = "4. Modélisation & prédiction", icone = "brain",
+       titre = "Modélisation et prédiction",
+       desc = "Séries temporelles, machine learning et réseaux de neurones."),
+  list(section = "5. Planification & outils", icone = "flask",
+       titre = "Planification de l'essai",
+       desc = "Plans d'expérience, puissance, doses et dilutions.")
 )
 
-.hstat_accueil_etapes_ui <- function(charge) {
-  courante <- if (charge) 2L else 1L
-  shiny::tags$ol(class = "hstat-etapes", `aria-label` = "Parcours d'analyse",
-    lapply(seq_along(HSTAT_ACCUEIL_ETAPES), function(i) {
-      e <- HSTAT_ACCUEIL_ETAPES[[i]]
-      cl <- if (charge && i == 1L) "hstat-fait" else if (i == courante) "hstat-courante" else NULL
-      etat <- if (identical(cl, "hstat-fait")) tr("Étape faite")
-              else if (identical(cl, "hstat-courante")) tr("Étape suivante")
-              else trf("Étape %d", i)
-      shiny::tags$li(class = cl,
-        shiny::tags$a(href = "#", `data-hstat-aller` = e$onglet,
-          `aria-current` = if (identical(cl, "hstat-courante")) "step" else NULL,
-          shiny::span(class = "hstat-etape-etat", etat),
-          shiny::span(class = "hstat-etape-nom", tr(e$nom))))
-    }))
+# Le deroule d'une analyse : une description, pas un etat.
+HSTAT_ACCUEIL_ETAPES <- list(
+  list(nom = "Charger les données", desc = "Un fichier ou un jeu de données intégré à R."),
+  list(nom = "Préparer les données", desc = "Types, valeurs manquantes, aberrantes et doublons."),
+  list(nom = "Décrire les données", desc = "Moyennes, dispersion et distributions."),
+  list(nom = "Tester les hypothèses", desc = "Le test adapté, conditions d'application vérifiées."),
+  list(nom = "Illustrer les résultats", desc = "Une figure réglée, exportée en haute résolution.")
+)
+
+# Les points forts : chacun decrit ce que l'application fait reellement.
+HSTAT_ACCUEIL_ATOUTS <- list(
+  list(icone = "check-double", titre = "Conditions d'application vérifiées",
+       desc = "Normalité et homogénéité sont testées, et le test qui convient est proposé."),
+  list(icone = "image", titre = "Figures de publication",
+       desc = "Thème, tailles et couleurs réglables ; export en PNG, TIFF, PDF, SVG ou EPS."),
+  list(icone = "language", titre = "Français et anglais",
+       desc = "L'interface change de langue d'un clic, sans connexion à un service extérieur."),
+  list(icone = "circle-info", titre = "Erreurs expliquées",
+       desc = "Chaque erreur dit sa cause et le geste qui la corrige."),
+  list(icone = "file-excel", titre = "Exports complets",
+       desc = "Tableaux en Excel ou CSV, virgule ou point décimal au choix."),
+  list(icone = "rotate", titre = "Session préservée",
+       desc = "Après une mise en veille, la session reprend là où elle en était.")
+)
+
+# Modules d'analyse et d'outils : tout le menu, hors chargement et citation.
+.hstat_accueil_modules <- function() setdiff(names(HSTAT_PAGES), c("load", "cite"))
+
+.hstat_accueil_hero_ui <- function(charge, nom) {
+  mods <- .hstat_accueil_modules()
+  chiffres <- list(
+    c(length(mods), "modules d'analyse"),
+    c(length(HSTAT_ACCUEIL_DOMAINES), "domaines couverts"),
+    c(length(HSTAT_FORMATS_IMG), "formats d'image"),
+    c(.hstat_entier(HSTAT_DPI_MAX), "DPI au plus"))
+  shiny::tags$section(class = "hstat-hero",
+    shiny::div(class = "hstat-hero-texte",
+      shiny::div(class = "hstat-surtitre", tr("Application Shiny d'analyse statistique")),
+      shiny::h1(tr("L'analyse statistique, du fichier à la figure publiée")),
+      shiny::p(tr("HStat réunit dans une seule interface la préparation des données, les tests, les analyses multivariées et spécialisées, et des figures prêtes à publier. Aucune ligne de code n'est nécessaire.")),
+      shiny::div(class = "hstat-hero-actions",
+        if (charge)
+          shiny::tags$a(href = "#", class = "hstat-hero-principal", `data-hstat-aller` = "explore",
+                        shiny::icon("binoculars"), shiny::span(tr("Explorer le jeu chargé")))
+        else
+          shiny::tags$a(href = "#", class = "hstat-hero-principal", `data-hstat-aller` = "load",
+                        shiny::icon("upload"), shiny::span(tr("Charger des données"))),
+        shiny::tags$a(href = "#", class = "hstat-hero-second", `data-hstat-aller` = "cite",
+                      shiny::icon("quote-right"), shiny::span(tr("Citer HStat")))),
+      shiny::div(class = "hstat-hero-meta",
+        shiny::span(`data-hstat-notranslate` = NA, paste0("v", hstat_version())),
+        shiny::span(tr("Licence GPL-3")),
+        if (charge && length(nom) && nzchar(nom))
+          shiny::span(class = "hstat-hero-jeu", shiny::icon("database"),
+                      shiny::span(`data-hstat-notranslate` = NA, nom)))),
+    shiny::tags$dl(class = "hstat-hero-chiffres",
+      lapply(chiffres, function(ch)
+        shiny::div(shiny::tags$dt(`data-hstat-notranslate` = NA, ch[1]),
+                   shiny::tags$dd(tr(ch[2]))))))
 }
 
-.hstat_accueil_modules_ui <- function() {
-  ong <- setdiff(names(HSTAT_PAGES), c("load", "cite"))
-  shiny::div(class = "hstat-modules",
-    lapply(ong, function(o) {
-      pg <- HSTAT_PAGES[[o]]
-      shiny::tags$a(href = "#", class = "hstat-tuile", `data-hstat-aller` = o,
-        shiny::tags$b(shiny::icon(pg$icone), shiny::span(pg$titre)),
-        shiny::span(pg$desc))
-    }))
+.hstat_accueil_domaines_ui <- function() {
+  sections <- vapply(HSTAT_PAGES, `[[`, "", "section")
+  shiny::tags$section(class = "hstat-accueil-bloc",
+    shiny::h2(tr("Ce que couvre HStat")),
+    shiny::div(class = "hstat-domaines",
+      lapply(seq_along(HSTAT_ACCUEIL_DOMAINES), function(i) {
+        d <- HSTAT_ACCUEIL_DOMAINES[[i]]
+        n <- sum(sections == d$section)
+        shiny::div(class = paste0("hstat-domaine hstat-domaine-", i),
+          shiny::span(class = "hstat-domaine-icone", shiny::icon(d$icone)),
+          shiny::tags$b(tr(d$titre)),
+          shiny::p(tr(d$desc)),
+          shiny::span(class = "hstat-domaine-nb",
+                      .hstat_nb(n, "%s module", "%s modules")))
+      })))
 }
 
-.hstat_accueil_jeu_ui <- function(pr, nom) {
-  max_v <- 6L
-  k <- min(pr$p, max_v)
-  libelles <- c(num = "NUM", fac = "FAC", date = "DATE", txt = "TXT")
-  shiny::tags$section(class = "hstat-carte hstat-carte-jeu",
-    shiny::div(class = "hstat-carte-tete",
-      shiny::h2(if (length(nom) && nzchar(nom)) nom else tr("Jeu de données"),
-                `data-hstat-notranslate` = if (length(nom) && nzchar(nom)) NA else NULL),
-      shiny::tags$a(href = "#", `data-hstat-aller` = "explore", tr("Explorer le jeu"))),
-    shiny::div(class = "hstat-chiffres",
-      shiny::div(class = "hstat-chiffre",
-        shiny::tags$b(.hstat_entier(pr$n)), shiny::span(tr("observations"))),
-      shiny::div(class = "hstat-chiffre",
-        shiny::tags$b(pr$p), shiny::span(tr("variables"))),
-      shiny::div(class = if (pr$na > 0) "hstat-chiffre hstat-alerte" else "hstat-chiffre hstat-bon",
-        shiny::tags$b(.hstat_entier(pr$na)), shiny::span(tr("valeurs manquantes")))),
-    shiny::tags$ul(class = "hstat-variables",
-      lapply(seq_len(k), function(j) {
-        t <- pr$types[j]
+.hstat_accueil_etapes_ui <- function() {
+  shiny::tags$section(class = "hstat-accueil-bloc",
+    shiny::h2(tr("Une analyse en cinq étapes")),
+    shiny::tags$ol(class = "hstat-etapes",
+      lapply(seq_along(HSTAT_ACCUEIL_ETAPES), function(i) {
+        e <- HSTAT_ACCUEIL_ETAPES[[i]]
         shiny::tags$li(
-          shiny::span(class = paste0("hstat-type hstat-type-", t), `data-hstat-notranslate` = NA,
-                      libelles[[t]]),
-          shiny::span(class = "hstat-var-nom", `data-hstat-notranslate` = NA, pr$noms[j]),
-          shiny::span(class = "hstat-var-detail", `data-hstat-notranslate` = NA, pr$detail[j]))
-      }),
-      if (pr$p > max_v)
-        shiny::tags$li(class = "hstat-var-plus",
-                       .hstat_nb(pr$p - max_v, "+ %s autre variable", "+ %s autres variables"))))
+          shiny::span(class = "hstat-etape-num", `aria-hidden` = "true", i),
+          shiny::tags$b(tr(e$nom)),
+          shiny::span(tr(e$desc)))
+      })))
 }
 
-.hstat_accueil_suggestions_ui <- function(sug) {
-  if (!length(sug)) return(NULL)
-  une <- sug[[1]]
-  autres <- utils::head(sug[-1], 4)
-  shiny::tags$section(class = "hstat-suggestions",
-    shiny::h2(tr("Analyses suggérées")),
-    shiny::tags$a(href = "#", class = "hstat-suggestion-une", `data-hstat-aller` = une$onglet,
-      shiny::span(class = "hstat-suggestion-icone", shiny::icon(une$icone)),
-      shiny::span(class = "hstat-suggestion-texte",
-        shiny::tags$b(une$titre), shiny::span(une$desc)),
-      shiny::span(class = "hstat-suggestion-action", tr("Ouvrir l'analyse"))),
-    if (length(autres))
-      shiny::div(class = "hstat-grille-2",
-        lapply(autres, function(s)
-          shiny::tags$a(href = "#", class = "hstat-tuile", `data-hstat-aller` = s$onglet,
-            shiny::tags$b(shiny::icon(s$icone), shiny::span(s$titre)),
-            shiny::span(s$desc)))))
+.hstat_accueil_atouts_ui <- function() {
+  shiny::tags$section(class = "hstat-accueil-bloc",
+    shiny::h2(tr("Pourquoi HStat")),
+    shiny::div(class = "hstat-atouts",
+      lapply(HSTAT_ACCUEIL_ATOUTS, function(a)
+        shiny::div(class = "hstat-atout",
+          shiny::span(class = "hstat-atout-icone", shiny::icon(a$icone)),
+          shiny::div(shiny::tags$b(tr(a$titre)), shiny::span(tr(a$desc)))))))
 }
 
 hstat_accueil_page <- function(df, nom = NULL) {
-  pr <- hstat_accueil_profil(df)
-  charge <- !is.null(pr)
-  tete <- if (charge)
-    shiny::div(class = "hstat-accueil-tete",
-      shiny::div(class = "hstat-surtitre", tr("Données chargées")),
-      shiny::h1(tr("Votre jeu de données est prêt à analyser")),
-      shiny::p(trf("%s, %s et %s. Voici les analyses qui conviennent à cette structure.",
-                   .hstat_nb(pr$n_num, "%s variable numérique", "%s variables numériques"),
-                   .hstat_nb(pr$n_fac, "%s qualitative", "%s qualitatives"),
-                   .hstat_nb(pr$n_date, "%s date", "%s dates"))))
-  else
-    shiny::div(class = "hstat-accueil-tete",
-      shiny::div(class = "hstat-surtitre hstat-attente", tr("Bienvenue dans HStat")),
-      shiny::h1(tr("L'analyse statistique, du fichier à la figure publiée")),
-      shiny::p(tr("Chargez vos données : HStat propose ensuite les analyses adaptées à leur structure, en français ou en anglais.")))
   shiny::div(class = "hstat-accueil",
-    tete,
-    .hstat_accueil_etapes_ui(charge),
-    if (charge)
-      shiny::div(class = "hstat-accueil-rangee",
-        .hstat_accueil_jeu_ui(pr, nom),
-        .hstat_accueil_suggestions_ui(hstat_accueil_suggestions(pr)))
-    else
-      shiny::div(class = "hstat-accueil-depot",
-        shiny::div(
-          shiny::tags$b(tr("Commencer par vos données")),
-          shiny::span(tr("CSV, Excel, SPSS, Stata, RDS, Parquet ou DuckDB, ou un jeu intégré à R comme iris ou PlantGrowth."))),
-        shiny::tags$a(href = "#", `data-hstat-aller` = "load", tr("Charger des données"))),
-    shiny::tags$section(style = "display:flex; flex-direction:column; gap:12px;",
-      shiny::h2(tr("Tous les modules")),
-      .hstat_accueil_modules_ui()))
+    .hstat_accueil_hero_ui(!is.null(df), nom),
+    .hstat_accueil_domaines_ui(),
+    .hstat_accueil_etapes_ui(),
+    .hstat_accueil_atouts_ui())
 }
 
 mod_accueil_ui <- function(id) {

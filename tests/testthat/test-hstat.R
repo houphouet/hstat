@@ -28023,50 +28023,41 @@ test_that("Refonte : chaque entree du menu a son en-tete de page, et reciproquem
   expect_error(hstat_page_tete("inexistant"), "inexistant")
 })
 
-test_that("Accueil : le profil et les suggestions viennent de la structure, sans rien inventer", {
-  d <- data.frame(poids = c(4.2, 5.1, NA, 6.3), groupe = c("a", "b", "a", "b"),
-                  date = as.Date("2026-01-01") + 0:3, stringsAsFactors = FALSE)
-  pr <- hstat_accueil_profil(d)
-  expect_identical(pr$types, c("num", "fac", "date"))
-  expect_equal(c(pr$n, pr$p, pr$na), c(4, 3, 1))
-  s <- hstat_accueil_suggestions(pr)
-  ong <- vapply(s, `[[`, "", "onglet")
-  # Un numerique et un facteur : la comparaison de groupes vient en tete.
-  expect_identical(ong[1], "tests")
-  expect_match(s[[1]]$desc, "poids", fixed = TRUE)
-  expect_match(s[[1]]$desc, "groupe", fixed = TRUE)
-  # Une valeur manquante fait proposer le nettoyage ; une date, les series.
-  expect_true(all(c("clean", "timeseries") %in% ong))
-  # Une seule variable numerique : ni correlations ni ACP.
-  expect_false(any(c("corrélation", "multivariate") %in% ong))
-  # Toute suggestion mene a un onglet qui existe.
-  expect_true(all(ong %in% names(HSTAT_PAGES)))
-  # Accord du nombre : une valeur manquante, au singulier.
-  expect_match(s[[which(ong == "clean")]]$desc, "^1 valeur manquante ")
-  # Une chaine a valeurs uniques nombreuses est du texte, pas un facteur.
-  expect_identical(hstat_accueil_type(as.character(seq_len(HSTAT_ACCUEIL_MODALITES_MAX + 1))), "txt")
-  expect_null(hstat_accueil_profil(NULL))
-  expect_length(hstat_accueil_suggestions(NULL), 0L)
-})
-
-test_that("Accueil : la page se construit avec et sans donnees, et le parcours ne s'invente pas", {
+test_that("Accueil : la page presente l'application sans lancer d'analyse", {
   vide <- as.character(hstat_accueil_page(NULL))
-  expect_match(vide, 'data-hstat-aller="load"', fixed = TRUE)
-  expect_false(grepl("hstat-fait", vide, fixed = TRUE))
   plein <- as.character(hstat_accueil_page(datasets::PlantGrowth, "PlantGrowth"))
-  # Seul le chargement est constate : une etape faite, pas davantage.
-  expect_equal(lengths(regmatches(plein, gregexpr('class="hstat-fait"', plein, fixed = TRUE))), 1L)
-  expect_match(plein, "hstat-suggestion-une", fixed = TRUE)
+  for (h in list(vide, plein)) {
+    # Seuls le chargement (ou l'exploration du jeu charge) et la citation sont des liens.
+    liens <- regmatches(h, gregexpr('data-hstat-aller="[^"]+"', h))[[1]]
+    expect_true(all(liens %in% c('data-hstat-aller="load"', 'data-hstat-aller="explore"',
+                                 'data-hstat-aller="cite"')), info = paste(liens, collapse = " "))
+    # Ni grille de tous les modules, ni suggestions d'analyses.
+    expect_false(grepl("Tous les modules", h, fixed = TRUE))
+    expect_false(grepl("hstat-tuile", h, fixed = TRUE))
+    expect_false(grepl("hstat-suggestion", h, fixed = TRUE))
+    # Les quatre blocs de la presentation.
+    for (cl in c("hstat-hero", "hstat-domaines", "hstat-etapes", "hstat-atouts"))
+      expect_match(h, cl, fixed = TRUE)
+    expect_false(grepl("(s)", h, fixed = TRUE))
+  }
+  expect_match(vide, 'data-hstat-aller="load"', fixed = TRUE)
+  expect_match(plein, 'data-hstat-aller="explore"', fixed = TRUE)
   expect_match(plein, "PlantGrowth", fixed = TRUE)
-  # Le pluriel suit le nombre : « 1 variable numérique », jamais « variable(s) ».
-  expect_match(plein, "1 variable numérique, 1 qualitative et 0 date.", fixed = TRUE)
-  expect_false(grepl("(s)", plein, fixed = TRUE))
+  # Les chiffres derivent des tables : rien n'est ecrit en dur.
+  n_mod <- length(setdiff(names(HSTAT_PAGES), c("load", "cite")))
+  expect_match(vide, sprintf("<dt data-hstat-notranslate>%d</dt>", n_mod), fixed = TRUE)
+  expect_match(vide, sprintf("<dt data-hstat-notranslate>%d</dt>", length(HSTAT_FORMATS_IMG)),
+               fixed = TRUE)
+  # Chaque domaine correspond a une section du menu, et compte ses modules.
+  sections <- vapply(HSTAT_PAGES, `[[`, "", "section")
+  for (d in HSTAT_ACCUEIL_DOMAINES) expect_true(d$section %in% sections, info = d$section)
+  expect_match(vide, "2 modules", fixed = TRUE)
   # Le module rend la page depuis l'etat de session.
   vals <- shiny::reactiveValues(data = datasets::PlantGrowth,
                                 filteredData = datasets::PlantGrowth, sourceNom = "PlantGrowth")
   shiny::testServer(mod_accueil_server, args = list(values = vals), {
     h <- output$page$html
-    expect_match(h, "Comparer des groupes", fixed = TRUE)
+    expect_match(h, "Explorer le jeu chargé", fixed = TRUE)
   })
 })
 
