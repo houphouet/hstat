@@ -1846,12 +1846,8 @@ mod_design_ui <- function(id) {
   }
   banner <- if (exists(".hstat_scope_banner")) .hstat_scope_banner(exact = FALSE) else NULL
   shinydashboard::tabItem(tabName = "design",
+    hstat_page_tete("design"),
     banner,
-    shiny::fluidRow(
-      shinydashboard::box(width = 12, status = "primary", solidHeader = FALSE, background = "navy",
-          shiny::h3(shiny::icon("flask"), " Dispositifs expérimentaux & Puissance statistique",
-             style = "margin:0;color:white;"))
-    ),
     shiny::tabsetPanel(id = ns("designTabs"),
       shiny::tabPanel(shiny::tagList(shiny::icon("bolt"), " Puissance statistique"), value = "power", shiny::br(),
         shiny::fluidRow(

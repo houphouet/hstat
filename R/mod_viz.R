@@ -513,7 +513,7 @@ mod_viz_ui <- function(id) {
                       width = 4,
                       shiny::div(
                         class = "well",
-                        style = "background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%); border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
+                        style = "background: #f8fafc; border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
                         
                         shiny::h4(shiny::icon("font"), " Textes, Labels et Légende",
                            style = "color: #9c27b0; font-weight: bold; border-bottom: 3px solid #9c27b0; padding-bottom: 10px; margin-top: 0;"),
@@ -625,7 +625,7 @@ mod_viz_ui <- function(id) {
                       width = 4,
                       shiny::div(
                         class = "well",
-                        style = "background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%); border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
+                        style = "background: #f8fafc; border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
                         
                         shiny::h4(shiny::icon("ruler-combined"), " Axes : Formatage et Échelle",
                            style = "color: #ff5722; font-weight: bold; border-bottom: 3px solid #ff5722; padding-bottom: 10px; margin-top: 0;"),
@@ -742,7 +742,7 @@ mod_viz_ui <- function(id) {
               ns = ns,
                           condition = "output.multiYIndicator == true",
                           shiny::div(
-                            style = "margin-top:15px; padding:15px; background:linear-gradient(135deg,#fff8e1,#fffde7); border:2px solid #ff9800; border-radius:8px;",
+                            style = "margin-top:15px; padding:15px; background:#f6efe6; border:2px solid #ff9800; border-radius:8px;",
                             shiny::h5(
                               shiny::icon("chart-line", style="color:#e65100;"),
                               shiny::tags$b(style="color:#e65100; margin-left:4px;", " Axe Y Secondaire (droite)"),
@@ -846,7 +846,7 @@ mod_viz_ui <- function(id) {
                       
                       shiny::div(
                         class = "well",
-                        style = "background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%); border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px;",
+                        style = "background: #f8fafc; border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px; margin-bottom: 15px;",
                         
                         shiny::h4(shiny::icon("palette"), " Apparence Visuelle",
                            style = "color: #ff9800; font-weight: bold; border-bottom: 3px solid #ff9800; padding-bottom: 10px; margin-top: 0;"),
@@ -963,7 +963,7 @@ mod_viz_ui <- function(id) {
                       
                       shiny::div(
                         class = "well",
-                        style = "background: linear-gradient(to bottom, #f8f9fa 0%, #ffffff 100%); border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
+                        style = "background: #f8fafc; border: 2px solid #e0e0e0; border-radius: 8px; padding: 20px;",
                         
                         shiny::h4(shiny::icon("layer-group"), " Éléments du Graphique",
                            style = "color: #2196F3; font-weight: bold; border-bottom: 3px solid #2196F3; padding-bottom: 10px; margin-top: 0;"),
@@ -4189,7 +4189,7 @@ mod_viz_server <- function(id, values) {
     px_h <- dims$px_h
     
     shiny::div(
-      style = "padding: 8px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); 
+      style = "padding: 8px; background: #2556ab; 
              border-radius: 5px; color: white; font-size: 13px;",
       shiny::div(style = "font-weight: bold;", sprintf("%.1f x %.1f pouces", w, h)),
       shiny::div(style = "font-size: 11px; opacity: 0.9;",

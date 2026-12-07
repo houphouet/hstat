@@ -43,7 +43,7 @@
         if (anime) $items.stop(true, true).slideDown(DUREE); else $items.show();
       }
       function masquer(anime) {
-        if (!ouvert || $t.hasClass("hstat-epingle")) return;
+        if (!ouvert || $t.hasClass("hstat-epingle") || $t.hasClass("hstat-section-active")) return;
         ouvert = false;
         $t.removeClass("hstat-ouvert"); $b.attr("aria-expanded", "false");
         if (anime) $items.stop(true, true).slideUp(DUREE); else $items.hide();
@@ -85,6 +85,23 @@
         $items.hide();
       }
       $t.addClass("hstat-repli-pret");
+      $t.data("hstatAfficher", afficher);
+    });
+
+    // La section de l'onglet ouvert reste visible : l'entree active ne se cache pas.
+    function revelerActif() {
+      $titres.filter(".hstat-section-active").removeClass("hstat-section-active")
+        .each(function () { var $h = $(this); if (!$h.hasClass("hstat-epingle")) $h.trigger("mouseleave"); });
+      var $actif = $(".sidebar-menu > li.active.hstat-repli-item").first();
+      if (!$actif.length) return;
+      var $titre = $actif.prevAll("li.header[data-hstat-repli]").first();
+      $titre.addClass("hstat-section-active");
+      var f = $titre.data("hstatAfficher");
+      if (f) f(false);
+    }
+    revelerActif();
+    $(document).on("shiny:inputchanged", function (e) {
+      if (e.name === "tabs") setTimeout(revelerActif, 0);
     });
   }
 

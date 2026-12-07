@@ -2347,13 +2347,12 @@ mod_qualitative_ui <- function(id) {
   ns <- shiny::NS(id)
   shinydashboard::tabItem(
     tabName = "qualitative",
+    hstat_page_tete("qualitative"),
     shiny::fluidRow(
-      shinydashboard::box(width = 12, status = "warning", solidHeader = FALSE, background = "navy",
-        shiny::h3(shiny::icon("comments"), " Analyses de données qualitatives d'enquête",
-                  style = "margin:0;color:white;"),
+      shinydashboard::box(width = 12, status = "warning", solidHeader = FALSE,
         # Le selecteur de famille vit dans le bandeau (et non dans la boite de
         # configuration).
-        shiny::div(style = "max-width:560px;margin-top:12px;",
+        shiny::div(style = "max-width:560px;",
           shiny::selectInput(ns("family"), "Famille d'analyse",
             choices = c("Nominale (catégories)" = "nominal",
                         "Ordinale (échelles, Likert)" = "ordinal",

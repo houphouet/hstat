@@ -224,7 +224,7 @@ Le code vit dans `R/` — c'est le code du **paquet**. `inst/app/` ne garde que 
 qui **agit** au démarrage :
 
 - `R/utils.R` — le socle : fonctions de calcul et utilitaires partagés
-- `R/mod_*.R` — les **19 modules** Shiny (tests, visualisation, ML, DL,
+- `R/mod_*.R` — les **20 modules** Shiny (accueil, tests, visualisation, ML, DL,
   qualitatif, diversité écologique, etc.), UI et serveur
 - `inst/app/Utils.R` — le pont : charge le socle, puis effets de bord de
   démarrage (locale, installation des paquets, aiguillages d'interface)
@@ -12849,3 +12849,80 @@ des covariables) et coupait sur « p. ex. ». Sont retirés à la place :
 
 Vérifié : dans les 20 fichiers R modifiés, la suite des jetons hors
 commentaires et le texte des chaînes sont identiques à ceux d'avant.
+
+## La refonte de l'interface (1.72.0)
+
+Demandée à l'écran : appliquer à toute l'application la maquette « HStat —
+Refonte UI » (Claude Design, quatre écrans : accueil et analyse, clair et
+sombre). La palette et les polices (IBM Plex Sans et Mono, Newsreader) étaient
+déjà celles du thème ; l'écart portait sur l'en-tête, la barre latérale, les
+cartes et l'absence de page d'accueil.
+
+| Élément | Avant | Après |
+|---|---|---|
+| En-tête | bandeau bleu d'AdminLTE | blanc ; logo (flacon), version, pastille du jeu chargé, recherche Ctrl K |
+| Barre latérale | gris anthracite, liseré bleu | blanche ; entrée active en pastille bleu clair |
+| Boîtes | liseré de couleur de 3 px | cartes à 14 px de rayon ; le statut colore l'icône du titre |
+| Encadrés (callout) | aplats saturés à texte blanc | fonds doux, texte sombre (contraste AA) |
+| Interprétation | encadré à liseré gauche | phrase de verdict en Newsreader italique |
+| Thème sombre | partiel, perdu au rechargement | chaque jeton redéfini, choix retenu (`localStorage`) |
+| Dégradés en ligne | 35 | 0 (aplats de la palette) |
+
+**Tout passe par les jetons** (`--paper`, `--ink`, `--line`, `--accent-text`…) :
+le sombre ne redéfinit que les jetons, et un test exige que `body.hstat-dark`
+redéfinisse **chacun** de ceux du clair. Un jeton oublié laisserait un texte
+sombre sur fond sombre, sans que rien le signale.
+
+Ce qui n'a **pas** changé, et c'est voulu : la structure du menu (six sections
+numérotées, sections repliables), les tailles de texte de la barre latérale
+(demandées à l'écran en 1.36.3, gardées par un test), les couleurs de famille
+des boutons, les en-têtes pleins (contraste AA vérifié), et le vert des
+téléchargements.
+
+### Une page d'accueil, et un en-tête par onglet
+
+`R/mod_accueil.R` est le 20ᵉ module. `HSTAT_PAGES` déclare une entrée par
+onglet (section, titre, icône, description) : l'en-tête de chaque page
+(`hstat_page_tete()`), la grille des modules de l'accueil et la recherche en
+dérivent. Un test confronte la table aux entrées du menu **dans les deux sens**
+et exige que le titre soit le libellé du menu, mot pour mot.
+
+L'accueil montre le parcours, la carte du jeu chargé (dimensions, valeurs
+manquantes, type de chaque variable) et des analyses **suggérées d'après la
+structure** (`hstat_accueil_suggestions()`) : un numérique et un facteur
+proposent la comparaison de groupes, des valeurs manquantes le nettoyage, une
+date les séries temporelles. Rien n'y est inventé : seule l'étape « Charger »
+peut être constatée, les autres restent des destinations sans état — un
+« Fait » posé sur « Préparer » serait un faux.
+
+Les phrases suivent le nombre (`.hstat_nb()`) : « 1 variable numérique »,
+jamais « variable(s) ». Un test barre le retour de « (s) » sur la page.
+
+### Trois défauts trouvés en vérifiant au navigateur
+
+1. **Une règle sombre sur `.btn-default` effaçait les couleurs de famille.**
+   Shiny ajoute `btn-default` à **tout** bouton ; `body.hstat-dark .btn-default`
+   (spécificité 0,2,1) l'emportait sur `.btn-success` : en sombre, les boutons
+   de test, les téléchargements et « Réinitialiser » devenaient gris. Les jetons
+   suffisent ; un test barre le retour de la règle.
+2. **Sur téléphone, une colonne flex se réduisait à zéro de large.** La page
+   d'accueil sortait un mot par ligne. Mesuré : `display: flex` → 0 px,
+   `display: block` → 304 px, dans le même parent. Le conteneur passe en bloc et
+   les colonnes flex portent `width: 100%`.
+3. **L'en-tête mobile recouvrait le contenu** : AdminLTE plafonne
+   `.main-header` à 100 px de haut. Levé sur téléphone, et la barre de commandes
+   passe en flex pour que le bouton de menu ne reste pas seul sur sa ligne.
+
+### Îlots clairs en thème sombre
+
+Trois cents fonds clairs sont posés **en ligne** dans les modules. Les réécrire
+tous ne tiendrait pas ; `hstat-ui.js` repère, en sombre, les éléments dont le
+fond en ligne est clair (luminance > 0,6) et leur pose `hstat-ilot-clair`, qui
+garde un texte sombre. L'îlot reste clair, mais il se lit.
+
+### Ce que la sonde a appris
+
+La première session après un redémarrage compile toute l'application : plus de
+vingt secondes. Une sonde qui dort six secondes conclut que l'accueil est vide.
+On attend ce qu'on veut voir (`waitForSelector`), on ne dort pas — la règle déjà
+écrite pour le chargement d'un jeu intégré.

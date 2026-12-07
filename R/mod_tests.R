@@ -3,6 +3,7 @@
 mod_tests_ui <- function(id) {
   ns <- shiny::NS(id)
       shinydashboard::tabItem(tabName = "tests",
+                hstat_page_tete("tests"),
                 .hstat_scope_banner(exact = FALSE),
                 shiny::fluidRow(
                   shinydashboard::box(title = "Paramètres des tests", status = "danger", width = 12, solidHeader = TRUE,
@@ -810,6 +811,7 @@ mod_tests_ui <- function(id) {
 mod_posthoc_ui <- function(id) {
   ns <- shiny::NS(id)
       shinydashboard::tabItem(tabName = "multiple",
+                hstat_page_tete("multiple"),
                 .hstat_scope_banner(exact = FALSE),
                 shiny::fluidRow(
                 
@@ -936,7 +938,7 @@ mod_posthoc_ui <- function(id) {
                           )
                       ),
                     
-                      shiny::div(style = "border: 3px solid #e74c3c; border-radius: 8px; padding: 15px; margin-bottom: 15px; background: linear-gradient(135deg, #fff5f5 0%, #ffe8e8 100%);",
+                      shiny::div(style = "border: 3px solid #e74c3c; border-radius: 8px; padding: 15px; margin-bottom: 15px; background: #fdecea;",
                           shiny::h4(style = "color: #c0392b; margin-top: 0;", 
                              shiny::icon("project-diagram"), " Analyse des interactions"),
                           shiny::checkboxInput(ns("posthocInteraction"), 
@@ -1010,7 +1012,7 @@ mod_posthoc_ui <- function(id) {
                                     shiny::conditionalPanel(
                                       ns = ns,
                                       condition = "output.showSimpleEffects",
-                                      shiny::div(style = "background: linear-gradient(135deg, #fff5f5 0%, #ffe8e8 100%); padding: 15px; border-radius: 8px; border-left: 5px solid #e74c3c; margin-bottom: 15px;",
+                                      shiny::div(style = "background: #fdecea; padding: 15px; border-radius: 8px; border-left: 5px solid #e74c3c; margin-bottom: 15px;",
                                           shiny::h4(style = "color: #c0392b; margin-top: 0;", 
                                              shiny::icon("info-circle"), " Interprétation des effets simples"),
                                           shiny::HTML("<div style='color: #34495e;'>
@@ -1088,7 +1090,7 @@ mod_posthoc_ui <- function(id) {
                                     shiny::conditionalPanel(
                                       ns = ns,
                                       condition = "output.showVariableNavigation",
-                                      shiny::wellPanel(style = "background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border: none; color: white;",
+                                      shiny::wellPanel(style = "background: #2556ab; border: none; color: white;",
                                                 shiny::div(style = "display: flex; align-items: center; justify-content: center;",
                                                     shiny::uiOutput(ns("variableNavigation"))
                                                 )
@@ -1205,7 +1207,7 @@ mod_posthoc_ui <- function(id) {
                                         shiny::uiOutput(ns("fullAnalysisReport"))
                                     ),
                                   
-                                    shiny::div(style = "background: linear-gradient(135deg, #27ae60 0%, #229954 100%); padding: 20px; border-radius: 8px;",
+                                    shiny::div(style = "background: #17774f; padding: 20px; border-radius: 8px;",
                                         shiny::h4(style = "color: white; margin-top: 0;", 
                                            shiny::icon("download"), " Téléchargements"),
                                         shiny::fluidRow(
@@ -1663,6 +1665,7 @@ mod_posthoc_ui <- function(id) {
 mod_correlation_ui <- function(id) {
   ns <- shiny::NS(id)
   shinydashboard::tabItem(tabName = "corrélation",
+    hstat_page_tete("corrélation"),
     .hstat_scope_banner(exact = FALSE),
     shiny::fluidRow(
       shinydashboard::box(title = shiny::tagList(shiny::icon("cog"), " Configuration"),
@@ -8009,7 +8012,7 @@ mod_tests_server <- function(id, values) {
     # L'ajustement ne s'applique qu'aux méthodes par paires
     adj_applies <- (is_param && (input$multiTest %||% "") %in% c("lsd", "bonferroni", "lm_emmeans")) || !is_param
 
-    shiny::div(style = "background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 15px; border-radius: 8px;",
+    shiny::div(style = "background: #2556ab; color: white; padding: 15px; border-radius: 8px;",
         shiny::h5(shiny::icon("layer-group"), " Effets principaux", style = "margin-top: 0;"),
         shiny::tags$ul(
           shiny::tags$li(shiny::strong(n_vars), " variable(s) analysée(s)"),
@@ -8033,7 +8036,7 @@ mod_tests_server <- function(id, values) {
     n_tests <- nrow(simple_data)
     n_directions <- length(unique(simple_data$Direction[!is.na(simple_data$Direction)]))
     
-    shiny::div(style = "background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); color: white; padding: 15px; border-radius: 8px; margin-bottom: 15px;",
+    shiny::div(style = "background: #8a520c; color: white; padding: 15px; border-radius: 8px; margin-bottom: 15px;",
         shiny::h5(shiny::icon("project-diagram"), " Décomposition des interactions", style = "margin-top: 0;"),
         shiny::tags$ul(
           shiny::tags$li(shiny::strong(n_interactions), " interaction(s) significative(s)"),

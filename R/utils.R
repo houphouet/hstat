@@ -783,7 +783,7 @@ hstat_valeurs_initiales <- function() {
     # Moteur de donnees (memoire / hors-memoire DuckDB)
     dbCon = NULL, dbTable = NULL, dataMode = "memory",
     fullNrow = NULL, fullNcol = NULL, fullNA = NULL, isSampled = FALSE,
-    sourceSize = NULL,
+    sourceSize = NULL, sourceNom = NULL,
     # Chemin du fichier NEUTRALISE par la derniere reinitialisation.
     fichierNeutralise = NULL,
     resetSignal = 0
