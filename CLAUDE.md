@@ -13181,3 +13181,40 @@ le tableau de comparaison (`mlExclus`). Il n'occupe plus une ligne « Échec » 
 tableau, qui ne compare que des modèles ajustés. Quand aucun modèle choisi ne
 s'applique, la comparaison le dit au lieu d'afficher un tableau vide. Les
 gardes dans `fit_ml()` restent : la fonction peut être appelée autrement.
+
+### Revue 1.76.1 : neuf points sur le lot 1.75–1.76
+
+Revue de code sur toute l'application, chaque point gardé par un test ou
+vérifié :
+
+1. **Le réseau de neurones automatique pouvait figer le processus partagé.**
+   Le decay se réglait par trois ajustements sur **tout** l'entraînement
+   (jusqu'à 200 000 lignes), et le module DL entraînait chaque profondeur sur
+   tout l'entraînement. Profondeurs et decay se comparent désormais sur
+   `HSTAT_NN_ESSAI_N` (2 000) lignes ; seule l'architecture retenue voit tout
+   l'entraînement (une couche) ou `HSTAT_NN_ML_MAX_N` (3 000) lignes (plusieurs,
+   neuralnet). Le test compte les ajustements `nnet` : trois sur l'échantillon,
+   un seul sur tout l'entraînement — la mutation qui règle sur tout échoue.
+2. **Plafond de poids.** `nnet` refusait en anglais (« too many weights ») un
+   réseau large ; `HSTAT_NN_POIDS_MAX` (20 000) borne les largeurs proposées, et
+   `hstat_nn_filtrer()` écarte et **nomme** une architecture saisie trop lourde.
+3. **Une architecture en échec n'était pas nommée**, et le texte annonçait une
+   comparaison qui n'avait pas eu lieu (sans neuralnet, toutes les profondes
+   échouaient). Elles sont écartées d'avance sans neuralnet, les échecs sont
+   cités dans le diagnostic d'ajustement (ML) ou dans la colonne « Motif de
+   l'échec » (DL), et le compte ne porte que sur les architectures entraînées.
+4. **`test[A-Z]…` attrapait aussi le bouton radio `testType`** : changer le
+   type de comparaisons ne relançait rien. Le script ignore désormais un
+   changement seulement s'il vient d'un vrai bouton (`.action-button`), pas
+   d'après l'identifiant.
+5. **Le geste se rattache à sa boîte** : un clic dans une autre boîte ou un
+   autre onglet ne fait plus passer une mise à jour du serveur pour un réglage
+   de l'utilisateur. Les listes et calendriers posés hors de la boîte comptent.
+6. **Un échec mis en cache ne se retentait jamais** ; ne sont gardés que les
+   modèles réussis.
+7. **Un modèle lancé seul gardait des résultats aux réglages antérieurs**, ou
+   de modèles décochés, classés à côté de lui. Ils sont retirés.
+8. **Les noms de modèles écartés restaient en français** dans l'interface
+   anglaise : ils passent par `tr()`.
+9. **Une prédiction qui échoue sur la validation** emportait les autres
+   architectures du module DL : elle est gardée comme un échec d'entraînement.

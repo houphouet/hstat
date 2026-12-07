@@ -9,7 +9,8 @@
     new RegExp("^(?:[A-Za-z0-9_]+-)?(?:" + noms.join("|") + ")$") : null;
   var armes = new Map();      // portee -> identifiant du dernier bouton clique
   var minuteurs = new Map();  // portee -> minuteur en attente
-  var dernierGeste = 0;       // dernier clic, frappe ou toucher dans la page
+  var dernierGeste = 0;       // dernier clic, frappe ou toucher
+  var boiteGeste = null;      // boite ou il a eu lieu (null : liste deroulante)
   var derniereRelance = 0;
 
   function lire() { try { return window.localStorage.getItem(CLE); } catch (e) { return null; } }
@@ -21,9 +22,16 @@
     return el.closest(".box") || el.closest(".tab-pane") || null;
   }
 
-  // Un geste de l'utilisateur, et non une mise a jour envoyee par le serveur
+  // Un geste de l'utilisateur, et non une mise a jour envoyee par le serveur.
+  // Les listes et calendriers poses hors de la boite ne disent pas laquelle.
+  var POPUPS = ".selectize-dropdown, .datepicker, .dropdown-menu";
   ["mousedown", "keydown", "touchstart", "input"].forEach(function (t) {
-    document.addEventListener(t, function () { dernierGeste = Date.now(); }, true);
+    document.addEventListener(t, function (ev) {
+      var c = ev.target && ev.target.closest ? ev.target : null;
+      if (c && c.closest(POPUPS) && !portee(c)) boiteGeste = "popup";
+      else boiteGeste = c ? portee(c) : null;
+      dernierGeste = Date.now();
+    }, true);
   });
 
   document.addEventListener("click", function (ev) {
@@ -59,7 +67,7 @@
   }
 
   $(document).on("shiny:inputchanged", function (ev) {
-    if (!active() || !motif || estBouton(ev.name)) return;
+    if (!active() || !motif) return;
     // Seul un changement fait par l'utilisateur apres la derniere relance compte :
     // les mises a jour du serveur qui suivent un calcul ne relancent rien.
     if (dernierGeste <= derniereRelance) return;
@@ -67,6 +75,8 @@
     if (!el || exclu(el)) return;
     var p = portee(el);
     if (!p || !armes.has(p)) return;
+    // Le geste doit avoir eu lieu dans cette boite (ou dans une liste ouverte)
+    if (boiteGeste !== p && boiteGeste !== "popup") return;
     clearTimeout(minuteurs.get(p));
     minuteurs.set(p, setTimeout(function () { relancer(p); }, DELAI));
   });

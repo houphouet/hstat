@@ -9577,6 +9577,10 @@ HSTAT_NN_COUCHES_MAX <- 5L
 HSTAT_NN_AUTO_MAX <- 3L
 HSTAT_NN_TOLERANCE <- 0.02
 HSTAT_NN_NEURONES_MAX <- 512L
+# Au-dela, nnet refuse le reseau et l'entrainement figerait le processus partage
+HSTAT_NN_POIDS_MAX <- 20000
+# Les profondeurs se comparent sur un echantillon ; seule la retenue voit tout
+HSTAT_NN_ESSAI_N <- 2000L
 # Effectif d'entrainement minimal pour essayer 1, 2, 3... couches
 HSTAT_NN_SEUILS_PROFONDEUR <- c(0, 200, 1000, 5000, 20000)
 
@@ -9593,7 +9597,8 @@ hstat_nn_largeurs <- function(couches, n_entrees, n_sorties = 1L, n_obs = Inf) {
   h1 <- max(2L, min(64L, as.integer(ceiling(2 * n_entrees / 3 + n_sorties))))
   repeat {
     h <- pmax(2L, as.integer(round(h1 / 2^(seq_len(couches) - 1L))))
-    if (h1 <= 2L || hstat_nn_poids(n_entrees, h, n_sorties) <= n_obs / 2) break
+    w <- hstat_nn_poids(n_entrees, h, n_sorties)
+    if (h1 <= 2L || (w <= n_obs / 2 && w <= HSTAT_NN_POIDS_MAX)) break
     h1 <- h1 - 1L
   }
   h
@@ -9657,6 +9662,23 @@ hstat_nn_candidats <- function(couches, neurones, n_entrees, n_sorties = 1L,
                           n_entrees = n_entrees, n_sorties = n_sorties, n_obs = n_obs))
 }
 
+# Ecarte les architectures trop lourdes, et les profondes sans neuralnet ;
+# chaque retrait est nomme. Rend les candidats gardes et les notes.
+hstat_nn_filtrer <- function(candidats, n_entrees, n_sorties = 1L,
+                             neuralnet = requireNamespace("neuralnet", quietly = TRUE)) {
+  notes <- character(0)
+  lourd <- vapply(candidats, function(h) hstat_nn_poids(n_entrees, h, n_sorties),
+                  numeric(1)) > HSTAT_NN_POIDS_MAX
+  if (any(lourd))
+    notes <- c(notes, trf("architecture(s) %s écartée(s) : plus de %s poids à entraîner",
+      paste(vapply(candidats[lourd], paste, character(1), collapse = "-"), collapse = ", "),
+      format(HSTAT_NN_POIDS_MAX, big.mark = " ")))
+  profond <- lengths(candidats) > 1L & !neuralnet
+  if (any(profond & !lourd))
+    notes <- c(notes, tr("réseaux à plusieurs couches écartés : paquet neuralnet non installé"))
+  list(candidats = candidats[!lourd & !profond], notes = notes)
+}
+
 hstat_nn_lire <- function(input, prefixe, n_entrees, n_sorties = 1L, n_obs = Inf)
   hstat_nn_candidats(input[[paste0(prefixe, "Couches")]],
                      input[[paste0(prefixe, "Neurones")]],
@@ -9715,13 +9737,15 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
 }
 
 # Table des architectures essayees (ordre des candidats), la retenue marquee
-hstat_nn_table <- function(candidats, n_params, erreurs, retenu, cls) {
+hstat_nn_table <- function(candidats, n_params, erreurs, retenu, cls,
+                           motifs = rep("", length(candidats))) {
   data.frame(
     Couches = vapply(candidats, length, integer(1)),
     Neurones = vapply(candidats, paste, character(1), collapse = " → "),
     Parametres = as.integer(round(n_params)),
     Erreur_validation = erreurs,
     Retenue = ifelse(seq_along(candidats) == retenu, "✔", ""),
+    Motif = motifs,
     stringsAsFactors = FALSE)
 }
 

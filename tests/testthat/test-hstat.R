@@ -28532,3 +28532,43 @@ test_that("l'actualisation automatique ne vise que des boutons d'analyse existan
   expect_match(ux, 'id = "hstatRelance"', fixed = TRUE)
   expect_true(file.exists(file.path(.hstat_repo_root(), "inst/app/www/hstat-relance.js")))
 })
+
+test_that("reseau de neurones : poids plafonnes, architectures ecartees nommees", {
+  expect_lte(hstat_nn_poids(2000, hstat_nn_largeurs(1, 2000, 1, n_obs = 1e7), 1),
+             HSTAT_NN_POIDS_MAX)
+  f <- hstat_nn_filtrer(list(4L, c(4L, 2L), 600L), n_entrees = 50, neuralnet = FALSE)
+  expect_identical(f$candidats, list(4L))
+  expect_length(f$notes, 2L)
+  expect_match(f$notes[1], "600", fixed = TRUE)
+  expect_match(f$notes[2], "neuralnet", fixed = TRUE)
+  expect_identical(hstat_nn_filtrer(list(4L, c(4L, 2L)), 5, neuralnet = TRUE)$candidats,
+                   list(4L, c(4L, 2L)))
+  t <- hstat_nn_table(list(2L, c(2L, 1L)), c(10, NA), c(0.3, NA), 1L, FALSE,
+                      motifs = c("", "n'a pas convergé"))
+  expect_identical(t$Motif, c("", "n'a pas convergé"))
+})
+
+test_that("Machine learning : le reseau se regle sur un echantillon, la retenue voit tout", {
+  skip_if_not_installed("nnet")
+  set.seed(2); n <- 5000
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  d$y <- d$x1 - d$x2 + rnorm(n, 0, 0.5)
+  tailles <- new.env(); tailles$n <- integer(0)
+  trace("nnet.formula", where = asNamespace("nnet"), print = FALSE,
+        tracer = bquote(assign("n", c(get("n", envir = .(tailles)), nrow(data)),
+                               envir = .(tailles))))
+  on.exit(untrace("nnet.formula", where = asNamespace("nnet")), add = TRUE)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = TRUE, mlModels = "nnet",
+                      mlCouches = "1", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    expect_true(isTRUE(fits()$res$nnet$ok))
+    ntr <- nrow(fits()$p$train)
+    expect_gt(ntr, HSTAT_NN_ESSAI_N)
+    # Trois decays sur l'echantillon, puis une seule fois sur tout l'entrainement
+    expect_identical(sum(tailles$n == ntr), 1L)
+    expect_identical(sum(tailles$n == HSTAT_NN_ESSAI_N), 3L)
+  })
+})

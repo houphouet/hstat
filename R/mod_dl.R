@@ -384,30 +384,51 @@ mod_dl_server <- function(id, values) {
     dlfit <- shiny::eventReactive(input$dlRun, {
       p <- prepare_dl()
       cls <- p$task == "classification"
+      n_sort <- if (cls) nlevels(p$y_train) else 1L
       archi <- hstat_nn_lire(input, "dl", n_entrees = ncol(p$x_train),
-                             n_sorties = if (cls) nlevels(p$y_train) else 1L,
-                             n_obs = p$n_train)
-      ajuste <- function(hidden) {
+                             n_sorties = n_sort, n_obs = p$n_train)
+      filtre <- hstat_nn_filtrer(archi$candidats, ncol(p$x_train), n_sort,
+        neuralnet = identical(input$dlEngine, "torch") ||
+                    requireNamespace("neuralnet", quietly = TRUE))
+      shiny::validate(shiny::need(length(filtre$candidats),
+        paste(c(tr("Aucune architecture de réseau ne peut être entraînée"), filtre$notes),
+              collapse = " : ")))
+      cand <- filtre$candidats
+      ajuste <- function(pp, hidden) {
         set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
-        tryCatch({
-          if (identical(input$dlEngine, "torch")) fit_torch(p, hidden)
-          else fit_neuralnet(p, hidden)
-        }, error = function(e) e)
+        if (identical(input$dlEngine, "torch")) fit_torch(pp, hidden)
+        else fit_neuralnet(pp, hidden)
       }
-      essais <- lapply(archi$candidats, ajuste)
-      erreurs <- vapply(essais, function(r) {
-        if (inherits(r, "error")) return(NA_real_)
-        hstat_nn_erreur(p$y_val, r$predict_fun(p$x_val)$pred, cls)
-      }, numeric(1))
-      k <- if (length(essais) == 1L) 1L else hstat_nn_selection(erreurs)
-      if (is.na(k)) k <- 1L
-      r <- essais[[k]]
+      # Plusieurs architectures : comparees sur un echantillon de l'entrainement,
+      # la retenue est ensuite entrainee sur tout l'entrainement.
+      pe <- p
+      if (length(cand) > 1L && p$n_train > HSTAT_NN_ESSAI_N) {
+        set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
+        i <- sample.int(p$n_train, HSTAT_NN_ESSAI_N)
+        pe$x_train <- p$x_train[i, , drop = FALSE]; pe$y_train <- p$y_train[i]
+        pe$n_train <- length(i)
+      }
+      essais <- lapply(cand, function(h) tryCatch({
+        r <- ajuste(pe, h)
+        list(r = r, err = hstat_nn_erreur(p$y_val, r$predict_fun(p$x_val)$pred, cls))
+      }, error = function(e) e))
+      echec <- vapply(essais, inherits, logical(1), "error")
+      erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
+                        numeric(1))
+      shiny::validate(shiny::need(!all(echec),
+        if (all(echec)) conditionMessage(essais[[1]]) else ""))
+      k <- hstat_nn_selection(erreurs)
+      if (is.na(k)) k <- which(!echec)[1]
+      r <- if (identical(pe, p)) essais[[k]]$r
+           else tryCatch(ajuste(p, cand[[k]]), error = function(e) e)
       shiny::validate(shiny::need(!inherits(r, "error"),
                     if (inherits(r, "error")) conditionMessage(r) else ""))
-      essais_tab <- if (length(essais) > 1L)
-        hstat_nn_table(archi$candidats,
-          vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$n_params, numeric(1)),
-          erreurs, k, cls)
+      essais_tab <- if (length(cand) > 1L)
+        hstat_nn_table(cand,
+          vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$r$n_params, numeric(1)),
+          erreurs, k, cls,
+          motifs = vapply(essais, function(e) if (inherits(e, "error")) conditionMessage(e) else "",
+                          character(1)))
       metr <- function(x, y) {
         o <- r$predict_fun(x)
         list(o = o, m = if (cls) hstat_metrics_cls(y, o$pred, o$prob)
@@ -417,7 +438,9 @@ mod_dl_server <- function(id, values) {
       m_test <- metr(p$x_test, p$y_test)
       list(p = p, fit = r, pred = m_test$o$pred, prob = m_test$o$prob,
            metrics = m_test$m, metrics_val = m_val$m,
-           hidden = archi$candidats[[k]], mode = archi$mode, essais = essais_tab)
+           hidden = cand[[k]], mode = archi$mode, essais = essais_tab,
+           notes = filtre$notes,
+           echantillon = if (!identical(pe, p)) pe$n_train)
     })
 
     # Diagnostic principal
@@ -525,15 +548,23 @@ mod_dl_server <- function(id, values) {
           if (identical(f$mode, "auto"))
             shiny::tags$div(style = "margin-top:6px;",
               trf("Nombre de couches choisi automatiquement : %d (la plus simple des architectures dont l'erreur de validation reste à moins de %s %% de la meilleure).",
-                  length(f$hidden), format(100 * HSTAT_NN_TOLERANCE))))
+                  length(f$hidden), format(100 * HSTAT_NN_TOLERANCE))),
+          if (!is.null(f$echantillon))
+            shiny::tags$div(style = "margin-top:6px;",
+              trf("Les architectures ont été comparées sur %d lignes tirées de l'entraînement ; la retenue a été entraînée sur tout l'entraînement.",
+                  f$echantillon)),
+          if (length(f$notes))
+            shiny::tags$div(style = "margin-top:6px;", paste(f$notes, collapse = " ; ")))
     })
     output$dlEssais <- shiny::renderTable({
       f <- dlfit(); shiny::req(!is.null(f$essais))
       e <- f$essais
+      if (all(!nzchar(e$Motif))) e$Motif <- NULL
       names(e) <- c(tr("Couches cachées"), tr("Neurones par couche"),
                     tr("Paramètres entraînés"),
                     if (f$p$task == "classification") tr("Taux d'erreur (validation)")
-                    else tr("RMSE (validation)"), tr("Architecture retenue"))
+                    else tr("RMSE (validation)"), tr("Architecture retenue"),
+                    if (!is.null(e$Motif)) tr("Motif de l'échec"))
       e
     }, digits = 4, striped = TRUE, spacing = "s")
 

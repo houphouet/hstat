@@ -53,7 +53,7 @@ HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
 }
 
 # Au-dela, un reseau a plusieurs couches s'entraine sur un echantillon
-HSTAT_NN_ML_MAX_N <- 5000L
+HSTAT_NN_ML_MAX_N <- 3000L
 
 # Selection gardee quand la tache change : le lineaire devient logistique et
 # inversement, ce qui ne s'applique plus a la tache est retire.
@@ -617,64 +617,86 @@ mod_ml_server <- function(id, values) {
         xm <- function(d) mk_mm(p, sc(d))
         n_in <- ncol(xm(utils::head(tr, 2)))
         n_out <- if (cls) nlevels(tr[[ti]]) else 1L
-        archi <- hstat_nn_lire(input, "ml", n_entrees = n_in,
-                               n_sorties = if (cls && n_out == 2L) 1L else n_out,
+        n_sort <- if (cls && n_out == 2L) 1L else n_out
+        archi <- hstat_nn_lire(input, "ml", n_entrees = n_in, n_sorties = n_sort,
                                n_obs = nrow(tr))
+        filtre <- hstat_nn_filtrer(archi$candidats, n_in, n_sort)
+        if (!length(filtre$candidats))
+          stop(paste(c(tr("Aucune architecture de réseau ne peut être entraînée"),
+                       filtre$notes), collapse = " : "))
+        cand <- filtre$candidats
         y_ctr <- if (cls) 0 else mean(tr[[ti]])
         y_scl <- if (cls) 1 else max(stats::sd(tr[[ti]]), 1e-9)
-        # Une couche : nnet (decay regle sur la validation) ; plusieurs : neuralnet
-        ajuste <- function(h) {
+        lv <- levels(tr[[ti]])
+        pf_nnet <- function(m) function(nd) {
+          nd <- sc(nd)
+          if (!cls) return(list(pred = as.numeric(stats::predict(m, nd)), prob = NULL))
+          pr <- stats::predict(m, nd)
+          if (length(lv) == 2)
+            list(pred = factor(lv[1 + (as.numeric(pr) > 0.5)], levels = lv),
+                 prob = as.numeric(pr))
+          else list(pred = factor(colnames(pr)[max.col(pr)], levels = lv), prob = pr)
+        }
+        fit_nnet <- function(d, h, dc, maxit)
+          nnet::nnet(p$f, data = sc(d), size = h, decay = dc, maxit = maxit,
+                     trace = FALSE, linout = !cls,
+                     MaxNWts = 2 * hstat_nn_poids(n_in, h, n_sort) + 100)
+        # Profondeurs et decay se comparent sur un echantillon de l'entrainement ;
+        # seule l'architecture retenue est entrainee ensuite sur tout
+        # l'entrainement (une couche) ou sur HSTAT_NN_ML_MAX_N lignes (plusieurs).
+        tsp <- tune_split(p, cap = HSTAT_NN_ESSAI_N)
+        essai <- function(h) {
           if (length(h) == 1L) {
             decays <- if (auto) c(1e-4, 1e-3, 1e-2) else 5e-4
-            fits <- lapply(decays, function(dc)
-              nnet::nnet(p$f, data = sc(tr), size = h, decay = dc, maxit = 400,
-                         trace = FALSE, linout = !cls, MaxNWts = 20000))
-            pfs <- lapply(fits, function(m) function(nd) {
-              nd <- sc(nd)
-              if (!cls) return(list(pred = as.numeric(stats::predict(m, nd)), prob = NULL))
-              pr <- stats::predict(m, nd)
-              if (nlevels(tr[[ti]]) == 2)
-                list(pred = factor(levels(tr[[ti]])[1 + (as.numeric(pr) > 0.5)],
-                                   levels = levels(tr[[ti]])), prob = as.numeric(pr))
-              else list(pred = factor(colnames(pr)[max.col(pr)], levels = levels(tr[[ti]])),
-                        prob = pr)
-            })
-            ev <- vapply(pfs, function(f) tune_score(p$val[[ti]], f(p$val)$pred, cls), numeric(1))
-            j <- which.min(ev)
-            list(pf = pfs[[j]], err = ev[j], decay = decays[j],
-                 n_params = length(fits[[j]]$wts))
+            ev <- vapply(decays, function(dc) {
+              f <- pf_nnet(fit_nnet(tsp$fit, h, dc, 200))
+              tune_score(tsp$val[[ti]], f(tsp$val)$pred, cls)
+            }, numeric(1))
+            list(err = min(ev), decay = decays[which.min(ev)])
           } else {
-            need_pkg("neuralnet")
-            tra <- if (nrow(tr) > HSTAT_NN_ML_MAX_N)
-              tr[sample.int(nrow(tr), HSTAT_NN_ML_MAX_N), , drop = FALSE] else tr
-            nn <- hstat_nn_neuralnet(xm(tra), tra[[ti]], h, y_ctr = y_ctr, y_scl = y_scl,
-                                     seuils = c(0.05, 0.1))
+            nn <- hstat_nn_neuralnet(xm(tsp$fit), tsp$fit[[ti]], h, y_ctr = y_ctr,
+                                     y_scl = y_scl, seuils = c(0.05, 0.1))
             f <- function(nd) nn$predict_fun(xm(nd))
-            list(pf = f, err = tune_score(p$val[[ti]], f(p$val)$pred, cls),
-                 decay = NA_real_, n_params = nn$n_params, echantillon = nrow(tra))
+            list(err = tune_score(tsp$val[[ti]], f(tsp$val)$pred, cls), decay = NA_real_)
           }
         }
-        essais <- lapply(archi$candidats, function(h) tryCatch(ajuste(h), error = function(e) e))
+        essais <- lapply(cand, function(h) tryCatch(essai(h), error = function(e) e))
+        echec <- vapply(essais, inherits, logical(1), "error")
         erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
                           numeric(1))
-        k <- if (length(essais) == 1L) 1L else hstat_nn_selection(erreurs)
-        if (is.na(k)) k <- 1L
-        if (inherits(essais[[k]], "error")) stop(conditionMessage(essais[[k]]))
-        ch <- essais[[k]]; h <- archi$candidats[[k]]
-        pf <- ch$pf
+        if (all(echec)) stop(conditionMessage(essais[[1]]))
+        k <- hstat_nn_selection(erreurs)
+        if (is.na(k)) k <- which(!echec)[1]
+        h <- cand[[k]]; decay <- essais[[k]]$decay
+        echantillon <- NULL
+        if (length(h) == 1L) {
+          m <- fit_nnet(tr, h, decay, 400)
+          pf <- pf_nnet(m)
+        } else {
+          tra <- if (nrow(tr) > HSTAT_NN_ML_MAX_N)
+            tr[sample.int(nrow(tr), HSTAT_NN_ML_MAX_N), , drop = FALSE] else tr
+          nn <- hstat_nn_neuralnet(xm(tra), tra[[ti]], h, y_ctr = y_ctr, y_scl = y_scl,
+                                   seuils = c(0.05, 0.1))
+          pf <- function(nd) nn$predict_fun(xm(nd))
+          if (nrow(tra) < nrow(tr)) echantillon <- nrow(tra)
+        }
+        archis <- function(l) paste(vapply(l, paste, character(1), collapse = "-"),
+                                    collapse = " / ")
+        notes <- c(filtre$notes,
+          if (any(echec)) trf("architecture(s) %s non entraînée(s) : %s", archis(cand[echec]),
+            paste(unique(vapply(essais[echec], conditionMessage, character(1))), collapse = " ; ")))
         hp <- paste0(
-          if (identical(archi$mode, "auto") && length(essais) == 1L)
+          if (identical(archi$mode, "auto") && sum(!echec) == 1L && length(cand) == 1L)
             trf("%d couche(s) cachée(s) (automatique : l'effectif d'entraînement ne justifie pas un réseau plus profond)", length(h))
           else if (identical(archi$mode, "auto"))
             trf("%d couche(s) cachée(s) choisie(s) sur la validation parmi %d architecture(s) : %s",
-                length(h), length(essais),
-                paste(vapply(archi$candidats, paste, character(1), collapse = "-"),
-                      collapse = " / "))
+                length(h), sum(!echec), archis(cand[!echec]))
           else trf("%d couche(s) cachée(s)", length(h)),
           trf(" ; neurones : %s", paste(h, collapse = " → ")),
-          if (is.finite(ch$decay)) trf(" ; decay = %s", format(signif(ch$decay, 3))) else "",
-          if (!is.null(ch$echantillon) && ch$echantillon < nrow(tr))
-            trf(" ; entraîné sur %d lignes tirées de l'entraînement", ch$echantillon) else "")
+          if (is.finite(decay)) trf(" ; decay = %s", format(signif(decay, 3))) else "",
+          if (!is.null(echantillon))
+            trf(" ; entraîné sur %d lignes tirées de l'entraînement", echantillon) else "")
+        if (length(notes)) warn <- paste(notes, collapse = " ; ")
       } else stop("Modèle inconnu : ", idm)
 
       metr <- function(d) {
@@ -712,7 +734,7 @@ mod_ml_server <- function(id, values) {
       e0 <- shiny::isolate(etat())
       exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
       if (length(exclus)) {
-        labs <- names(cat)[match(names(exclus), cat)]
+        labs <- vapply(names(cat)[match(names(exclus), cat)], tr, character(1))
         txt <- paste(sprintf("%s (%s)", labs, exclus), collapse = " ; ")
         shiny::showNotification(trf("Modèle(s) non exécuté(s), les variables choisies ne s'y prêtent pas : %s", txt),
                                 type = "warning", duration = 8)
@@ -723,12 +745,13 @@ mod_ml_server <- function(id, values) {
         return(etat(list(erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s", txt))))
       }
       ids <- setdiff(ids, names(exclus))
+      # Ne sont gardes que les modeles reussis, ajustes sur les memes donnees
+      # et les memes reglages, et toujours coches : un echec se retente, un
+      # resultat aux reglages anterieurs ne se compare pas aux nouveaux.
       garde <- if (identical(e0$sig, sig)) e0$res else list()
-      if (seul) res <- garde
-      else {
-        res <- garde[intersect(ids, names(garde))]
-        res <- res[vapply(res, function(r) identical(r$sig_hp, sig_hp), logical(1))]
-      }
+      garde <- garde[vapply(garde, function(r) isTRUE(r$ok) &&
+                              identical(r$sig_hp, sig_hp), logical(1))]
+      res <- garde[intersect(if (seul) union(input$mlModels, ids) else ids, names(garde))]
       a_faire <- if (seul) ids else setdiff(ids, names(res))
       graine <- as.integer(hstat_finite(input$mlSeed, 123))
       if (length(a_faire))
@@ -831,7 +854,7 @@ mod_ml_server <- function(id, values) {
         shiny::strong(" Non exécuté(s), les variables choisies ne s'y prêtent pas :"),
         shiny::tags$ul(style = "margin:4px 0 0 0;",
           lapply(names(ex), function(id)
-            shiny::tags$li(sprintf("%s : %s", names(cat)[match(id, cat)], ex[[id]])))))
+            shiny::tags$li(sprintf("%s : %s", tr(names(cat)[match(id, cat)]), ex[[id]])))))
     })
 
     shiny::observeEvent(etat(), {
