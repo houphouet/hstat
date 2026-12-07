@@ -167,6 +167,7 @@ consistency check, then the full suite.
 │   │       ├── hstat-favicon.svg   # tab icon; without it, a 404 on every visit
 │   │       ├── hstat-i18n.js       # FR/EN toggle applied to the rendered text
 │   │       ├── hstat-menu.js       # sidebar sections that unfold on hover and stay open on click
+│   │       ├── hstat-relance.js    # auto refresh: a changed setting reruns the analysis of its box
 │   │       ├── hstat-session.js    # session persistence: reconnect banner, keep-alive
 │   │       ├── hstat-theme.css     # light and dark theme of the redesign
 │   │       ├── hstat-ui.js         # remembered theme, module search (Ctrl K), links to a tab
@@ -227,7 +228,7 @@ citation("HStat")
 Or use one of the following:
 
 **Text**
-> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.74.2. https://github.com/houphouet/hstat
+> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.75.0. https://github.com/houphouet/hstat
 
 **BibTeX**
 ```bibtex
@@ -235,7 +236,7 @@ Or use one of the following:
   title  = {HStat: Application Shiny interactive pour l'analyse statistique},
   author = {Houphouet KOUADIO and {Claude Code}},
   year   = {2026},
-  note   = {Version 1.74.2},
+  note   = {Version 1.75.0},
   url    = {https://github.com/houphouet/hstat},
 }
 ```

@@ -19,8 +19,7 @@ mod_dl_ui <- function(id) {
               shiny::uiOutput(ns("dlTaskInfo")),
               shiny::selectizeInput(ns("dlPreds"), "Variables explicatives", choices = NULL,
                              multiple = TRUE),
-              shiny::textInput(ns("dlHidden"), "Couches cachées (neurones, séparés par des virgules)",
-                        value = "16,8"),
+              hstat_nn_ui(ns, "dl"),
               hstat_partition_ui(ns, "dl"),
               shiny::numericInput(ns("dlSeed"), "Graine aléatoire",
                                   value = 123, min = 1, step = 1),
@@ -62,6 +61,7 @@ mod_dl_ui <- function(id) {
           shinydashboard::box(title = shiny::tagList(shiny::icon("diagram-project"), " Architecture & apprentissage"),
               status = "warning", width = 6, solidHeader = TRUE,
               shiny::uiOutput(ns("dlArch")),
+              shiny::tableOutput(ns("dlEssais")),
               shiny::plotOutput(ns("dlLoss"), height = "260px"),
               hstat_export_plot_ui(ns, "dlLo", width = 9, height = 5, theme = FALSE))),
         shiny::fluidRow(
@@ -235,12 +235,6 @@ mod_dl_server <- function(id, values) {
       min(sum(stats::complete.cases(df[, cols, drop = FALSE])), HSTAT_ML_MAX_N)
     })
 
-    parse_hidden <- function(txt) {
-      v <- suppressWarnings(as.integer(strsplit(gsub("\\s", "", txt %||% "16,8"), ",")[[1]]))
-      v <- v[is.finite(v) & v >= 1 & v <= 512]
-      if (length(v) == 0) c(16L, 8L) else utils::head(v, 6)
-    }
-
     # Préparation : standardisation + encodage one-hot
     prepare_dl <- function() {
       df <- values$cleanData
@@ -300,46 +294,11 @@ mod_dl_server <- function(id, values) {
     }
 
     # Entraînement neuralnet
-    fit_neuralnet <- function(p, hidden) {
-      if (!requireNamespace("neuralnet", quietly = TRUE))
-        stop("Le package 'neuralnet' est requis (install.packages(\"neuralnet\")).")
-      xt <- as.data.frame(p$x_train)
-      names(xt) <- paste0("X", seq_len(ncol(xt)))
-      cls <- p$task == "classification"
-      if (cls) {
-        lv <- levels(p$y_train)
-        yt <- stats::model.matrix(~ y - 1, data.frame(y = p$y_train))
-        colnames(yt) <- paste0("Y", seq_along(lv))
-        dat <- cbind(as.data.frame(yt), xt)
-        f <- stats::as.formula(paste(paste(colnames(yt), collapse = "+"), "~",
-                                     paste(names(xt), collapse = "+")))
-      } else {
-        dat <- cbind(data.frame(Y1 = (p$y_train - p$y_ctr) / p$y_scl), xt)
-        f <- stats::as.formula(paste("Y1 ~", paste(names(xt), collapse = "+")))
-      }
-      m <- neuralnet::neuralnet(
-        f, data = dat, hidden = hidden,
-        act.fct = input$dlAct %||% "logistic",
-        linear.output = !cls,
+    fit_neuralnet <- function(p, hidden)
+      hstat_nn_neuralnet(p$x_train, p$y_train, hidden,
+        act = input$dlAct %||% "logistic",
         stepmax = hstat_borne_client(input$dlStepmax, 1e5, 1e4, 1e6),
-        rep = 1)
-      if (is.null(m$weights))
-        stop("Le réseau n'a pas convergé : augmenter les itérations max, réduire les couches ou simplifier les variables.")
-      pf <- function(nd_x) {
-        xn <- as.data.frame(nd_x); names(xn) <- names(xt)
-        pr <- stats::predict(m, xn)
-        if (!cls) list(pred = as.numeric(pr) * p$y_scl + p$y_ctr, prob = NULL)
-        else {
-          lv <- levels(p$y_train)
-          pm <- pr / pmax(rowSums(pr), 1e-9); colnames(pm) <- lv
-          list(pred = factor(lv[max.col(pm)], levels = lv), prob = pm)
-        }
-      }
-      err <- tryCatch(as.numeric(m$result.matrix["error", 1]), error = function(e) NA_real_)
-      list(predict_fun = pf, losses = NULL, final_err = err,
-           n_params = sum(vapply(m$weights[[1]], length, numeric(1))),
-           engine = "neuralnet")
-    }
+        y_ctr = p$y_ctr, y_scl = p$y_scl)
 
     # Entraînement torch (MLP)
     fit_torch <- function(p, hidden) {
@@ -424,23 +383,41 @@ mod_dl_server <- function(id, values) {
 
     dlfit <- shiny::eventReactive(input$dlRun, {
       p <- prepare_dl()
-      hidden <- parse_hidden(input$dlHidden)
-      set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
-      r <- tryCatch({
-        if (identical(input$dlEngine, "torch")) fit_torch(p, hidden)
-        else fit_neuralnet(p, hidden)
-      }, error = function(e) e)
+      cls <- p$task == "classification"
+      archi <- hstat_nn_lire(input, "dl", n_entrees = ncol(p$x_train),
+                             n_sorties = if (cls) nlevels(p$y_train) else 1L,
+                             n_obs = p$n_train)
+      ajuste <- function(hidden) {
+        set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
+        tryCatch({
+          if (identical(input$dlEngine, "torch")) fit_torch(p, hidden)
+          else fit_neuralnet(p, hidden)
+        }, error = function(e) e)
+      }
+      essais <- lapply(archi$candidats, ajuste)
+      erreurs <- vapply(essais, function(r) {
+        if (inherits(r, "error")) return(NA_real_)
+        hstat_nn_erreur(p$y_val, r$predict_fun(p$x_val)$pred, cls)
+      }, numeric(1))
+      k <- if (length(essais) == 1L) 1L else hstat_nn_selection(erreurs)
+      if (is.na(k)) k <- 1L
+      r <- essais[[k]]
       shiny::validate(shiny::need(!inherits(r, "error"),
                     if (inherits(r, "error")) conditionMessage(r) else ""))
+      essais_tab <- if (length(essais) > 1L)
+        hstat_nn_table(archi$candidats,
+          vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$n_params, numeric(1)),
+          erreurs, k, cls)
       metr <- function(x, y) {
         o <- r$predict_fun(x)
-        list(o = o, m = if (p$task == "classification") hstat_metrics_cls(y, o$pred, o$prob)
+        list(o = o, m = if (cls) hstat_metrics_cls(y, o$pred, o$prob)
                         else hstat_metrics_reg(y, o$pred))
       }
       m_val <- metr(p$x_val, p$y_val)
       m_test <- metr(p$x_test, p$y_test)
       list(p = p, fit = r, pred = m_test$o$pred, prob = m_test$o$prob,
-           metrics = m_test$m, metrics_val = m_val$m, hidden = hidden)
+           metrics = m_test$m, metrics_val = m_val$m,
+           hidden = archi$candidats[[k]], mode = archi$mode, essais = essais_tab)
     })
 
     # Diagnostic principal
@@ -537,15 +514,28 @@ mod_dl_server <- function(id, values) {
     # Architecture + courbe d'apprentissage
     output$dlArch <- shiny::renderUI({
       f <- dlfit()
+      cls <- f$p$task == "classification"
       shiny::div(class = "callout callout-info",
           shiny::icon("diagram-project"), shiny::strong(" Architecture : "),
           trf("%d entrées → %s → %s ; %s paramètres entraînés (moteur %s).",
                   ncol(f$p$x_train), paste(f$hidden, collapse = " → "),
-                  if (f$p$task == "classification")
-                    sprintf("%d sorties (classes)", nlevels(f$p$y_train))
-                  else "1 sortie (valeur)",
-                  format(round(f$fit$n_params), big.mark = " "), f$fit$engine))
+                  if (cls) trf("%d sorties (classes)", nlevels(f$p$y_train))
+                  else tr("1 sortie (valeur)"),
+                  format(round(f$fit$n_params), big.mark = " "), f$fit$engine),
+          if (identical(f$mode, "auto"))
+            shiny::tags$div(style = "margin-top:6px;",
+              trf("Nombre de couches choisi automatiquement : %d (la plus simple des architectures dont l'erreur de validation reste à moins de %s %% de la meilleure).",
+                  length(f$hidden), format(100 * HSTAT_NN_TOLERANCE))))
     })
+    output$dlEssais <- shiny::renderTable({
+      f <- dlfit(); shiny::req(!is.null(f$essais))
+      e <- f$essais
+      names(e) <- c(tr("Couches cachées"), tr("Neurones par couche"),
+                    tr("Paramètres entraînés"),
+                    if (f$p$task == "classification") tr("Taux d'erreur (validation)")
+                    else tr("RMSE (validation)"), tr("Architecture retenue"))
+      e
+    }, digits = 4, striped = TRUE, spacing = "s")
 
     dl_loss_gg <- shiny::reactive({
       f <- dlfit()

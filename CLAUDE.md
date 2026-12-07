@@ -13063,3 +13063,104 @@ Il parcourt désormais les graines de partition jusqu'à en trouver une où les
 deux classements diffèrent, exige le tri sur la validation à chacune, et échoue
 s'il n'en trouve aucune : un tri sur le test ne rendrait jamais de classements
 différents. La mutation reste attrapée.
+
+## Modèles séparés, réseau de neurones à profondeur choisie, actualisation automatique (1.75.0)
+
+Demandé à l'écran : séparer la régression logistique de la régression linéaire,
+et de même Ridge, Lasso et Elastic-Net ; pouvoir exécuter chaque modèle seul ;
+choisir automatiquement le nombre de couches du réseau de neurones tout en
+laissant l'utilisateur le fixer ; et que les résultats d'un module s'actualisent
+quand on y change un réglage.
+
+### Un modèle par entrée, filtré par la tâche
+
+`.ml_catalog(task)` (`R/mod_ml.R`) porte `lm`, `logit`, `ridge`, `lasso`,
+`enet` à la place de `lmglm` et `glmnet`. Le catalogue ne propose que ce qui
+s'applique à la tâche lue sur la cible : pas de logistique ni de Naïve Bayes
+pour une cible numérique, pas de régression linéaire pour une cible
+catégorielle. Changer de cible garde la sélection (`.ml_selection_tache()` : le
+linéaire devient logistique et inversement). Un modèle lancé sur la mauvaise
+tâche — possible par un message forgé — refuse et dit lequel choisir.
+
+| Modèle | alpha | Ce qu'il rend en plus |
+|---|---|---|
+| Ridge | 0 | toutes les variables, coefficients rétrécis |
+| Lasso | 1 | nombre de variables retenues (coefficients non nuls) |
+| Elastic-Net | 0,1 à 0,9 choisi sur la validation, ou saisi | alpha retenu et variables retenues |
+
+lambda reste choisi par validation croisée sur l'entraînement (`cv.glmnet`).
+La logistique passe en multinomiale au-delà de deux classes et le dit.
+
+### Chaque modèle s'exécute seul, et ne dépend pas des autres
+
+Un bouton par modèle coché (`mlRun1_<id>`, rendus par `mlRunUn`) l'entraîne
+seul ; les résultats des autres sont gardés tant que les données et la
+partition n'ont pas changé (`etat`, signature `rlang::hash` de
+l'entraînement, de la validation et du test). « Entraîner et comparer » garde
+les modèles déjà ajustés sur les mêmes données **et** les mêmes réglages
+(signature des hyperparamètres rangée par modèle) : cocher un modèle n'ajuste
+que lui, en décocher un le retire. Chaque modèle repart de sa propre graine
+(graine choisie + rang du modèle dans le catalogue, ce que demande la règle
+« une graine posée dans une boucle doit varier avec la boucle ») : sans
+cela, la forêt aléatoire rendait un autre résultat selon que le Lasso (dont la
+validation croisée tire au hasard) avait été lancé avant elle. Le test l'exige,
+et la mutation qui retire la graine par modèle échoue ; sur l'arbre seul,
+déterministe, elle passait.
+
+`fits()` devient un réactif sur l'état : une erreur de préparation y est rangée
+et rendue par `validate()`, parce qu'un `validate()` levé dans un observateur
+disparaît sans un mot.
+
+### Le nombre de couches se choisit sur la validation
+
+`hstat_nn_*` (`R/utils.R`) sert le module DL et le réseau du module ML :
+
+| Fonction | Rôle |
+|---|---|
+| `hstat_nn_ui(ns, prefixe)` | « Nombre de couches cachées » (Automatique, 1 à 5) et « Neurones par couche » (facultatif) |
+| `hstat_nn_candidats()` / `hstat_nn_lire()` | une architecture si l'utilisateur la fixe, plusieurs profondeurs sinon |
+| `hstat_nn_profondeurs(n)` | 1 couche ; 2 dès 200 lignes d'entraînement ; 3 dès 1000 (`HSTAT_NN_AUTO_MAX`) |
+| `hstat_nn_largeurs()` | 2/3 des entrées plus les sorties, divisé par deux à chaque couche ; poids sous n/2 |
+| `hstat_nn_selection()` | la plus simple dont l'erreur de validation reste à 2 % de la meilleure |
+| `hstat_nn_neuralnet()` | le perceptron neuralnet commun (classification et régression) |
+
+Automatique, chaque profondeur est entraînée et notée sur la validation ; le
+module DL affiche le tableau des architectures essayées. Une couche passe par
+`nnet` (decay réglé sur la validation), plusieurs par `neuralnet`, entraîné
+dans le module ML sur au plus `HSTAT_NN_ML_MAX_N` (5 000) lignes, ce que les
+hyperparamètres affichés disent. neuralnet ne converge pas toujours au seuil
+de 0,01 en classification : le module ML essaie 0,05 puis 0,1 (`seuils`). Le
+champ « Couches cachées » texte du module DL est retiré.
+
+### Actualisation automatique
+
+`www/hstat-relance.js` : un réglage changé dans la boîte d'une analyse déjà
+lancée relance cette analyse, 800 ms après la dernière modification.
+`HSTAT_RELANCE_AUTO` déclare les boutons d'analyse (motifs d'identifiants sans
+le préfixe de module) ; **les boutons qui modifient les données n'y sont pas**
+— appliquer un nettoyage, un filtre, remplacer le jeu de travail ne doit jamais
+se rejouer seul. La bascule « Actualisation auto » du bandeau l'arrête, et le
+choix est retenu (`localStorage`).
+
+Trois règles, chacune nécessaire :
+
+1. **La portée est la boîte du bouton** (`.box`) : changer l'affichage d'un
+   graphique, dans une autre boîte, ne réentraîne rien.
+2. **Seul un geste de l'utilisateur postérieur à la dernière relance compte.**
+   Les mises à jour envoyées par le serveur après un calcul (`updateSelectInput`
+   du modèle affiché…) déclenchent aussi `shiny:inputchanged` : sans cette
+   garde, elles relanceraient l'analyse en boucle.
+3. **Une relance attend que Shiny soit libre** (`shiny-busy`), puis clique le
+   dernier bouton cliqué dans la boîte.
+
+Un bouton peut désigner celui à relancer (`data-hstat-relance-cible`) : les
+boutons « un seul modèle » désignent « Entraîner et comparer ». Sans cela,
+l'actualisation qui suivait un modèle lancé seul ne relançait que lui, et les
+autres disparaissaient du tableau dès que les données changeaient — vu au
+navigateur, sur la capture du tableau réduit au seul Lasso.
+
+Vérifié au navigateur sur iris : le catalogue d'une cible numérique ne propose
+ni logistique ni Naïve Bayes ; un modèle coché puis lancé seul s'ajoute au
+tableau ; changer la graine actualise le tableau sans clic ; bascule éteinte,
+il ne bouge pas. Un test exige que chaque motif désigne un bouton réel et
+qu'aucun bouton qui modifie les données ne corresponde.

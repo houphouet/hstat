@@ -1,16 +1,41 @@
 # Module Shiny : Machine Learning Supervisé (régression & classification,
 # détection automatique de la tâche).
 
-.ml_catalog <- function() c(
-  "Modèle linéaire / logistique"        = "lmglm",
-  "Ridge / Lasso / Elastic-Net (glmnet)" = "glmnet",
-  "Arbre de décision (rpart)"           = "rpart",
-  "Forêt aléatoire (randomForest)"      = "rf",
-  "Gradient boosting (xgboost)"         = "xgb",
-  "SVM (e1071)"                         = "svm",
-  "k plus proches voisins (kknn)"       = "knn",
-  "Naïve Bayes (e1071)"                 = "nb",
-  "Réseau de neurones 1 couche (nnet)"  = "nnet")
+.ml_catalog <- function(task = NULL) {
+  cat <- c(
+    "Régression linéaire"                 = "lm",
+    "Régression logistique"               = "logit",
+    "Ridge (glmnet)"                      = "ridge",
+    "Lasso (glmnet)"                      = "lasso",
+    "Elastic-Net (glmnet)"                = "enet",
+    "Arbre de décision (rpart)"           = "rpart",
+    "Forêt aléatoire (randomForest)"      = "rf",
+    "Gradient boosting (xgboost)"         = "xgb",
+    "SVM (e1071)"                         = "svm",
+    "k plus proches voisins (kknn)"       = "knn",
+    "Naïve Bayes (e1071)"                 = "nb",
+    "Réseau de neurones (nnet / neuralnet)" = "nnet")
+  if (is.null(task)) return(cat)
+  hors <- if (identical(task, "regression")) c("logit", "nb") else "lm"
+  cat[!cat %in% hors]
+}
+
+# Modeles coches d'office selon la tache
+HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
+                        classification = c("logit", "rpart", "rf"))
+
+# Au-dela, un reseau a plusieurs couches s'entraine sur un echantillon
+HSTAT_NN_ML_MAX_N <- 5000L
+
+# Selection gardee quand la tache change : le lineaire devient logistique et
+# inversement, ce qui ne s'applique plus a la tache est retire.
+.ml_selection_tache <- function(sel, task) {
+  sel <- as.character(sel %||% character(0))
+  if (identical(task, "classification")) sel[sel == "lm"] <- "logit"
+  else sel[sel == "logit"] <- "lm"
+  sel <- intersect(unique(sel), .ml_catalog(task))
+  if (length(sel)) sel else HSTAT_ML_DEFAUT[[task]]
+}
 
 # xgboost : l'interface xgboost::xgboost() a change d'API (data -> x, label ->
 # y, 'params' supprime, 'verbose' non reconnu).
@@ -50,7 +75,7 @@ mod_ml_ui <- function(id) {
                                   value = 123, min = 1, step = 1),
               shiny::checkboxGroupInput(ns("mlModels"), "Modèles à comparer",
                 choices = .ml_catalog(),
-                selected = c("lmglm", "rpart", "rf")),
+                selected = HSTAT_ML_DEFAUT$regression),
               shiny::tags$details(
                 shiny::tags$summary(style = "cursor:pointer; font-weight:600;",
                              shiny::icon("gears"), " Hyperparamètres"),
@@ -60,7 +85,7 @@ mod_ml_ui <- function(id) {
                 shiny::tags$small(style = "color:#6b7280; display:block; margin-bottom:8px;",
                   "Pour chaque modèle, une grille de réglages est ajustée sur le jeu d'entraînement et évaluée sur le jeu de validation ; le meilleur réglage est retenu. Le jeu de test reste totalement à l'écart de cette recherche. Les valeurs ci-dessous ne servent que si la recherche automatique est décochée."),
                 shiny::fluidRow(
-                  shiny::column(6, shiny::numericInput(ns("hpAlpha"), "glmnet : alpha (0=Ridge, 1=Lasso)",
+                  shiny::column(6, shiny::numericInput(ns("hpAlpha"), "Elastic-Net : alpha (entre 0 et 1)",
                                          value = 0.5, min = 0, max = 1, step = 0.1)),
                   shiny::column(6, shiny::numericInput(ns("hpCp"), "rpart : complexité (cp)",
                                          value = 0.01, min = 0, max = 0.2, step = 0.005))),
@@ -81,11 +106,13 @@ mod_ml_ui <- function(id) {
                                          value = 1, min = 0.01, step = 0.5))),
                 shiny::fluidRow(
                   shiny::column(6, shiny::numericInput(ns("hpK"), "kNN : nombre de voisins k",
-                                         value = 7, min = 1, max = 100, step = 2)),
-                  shiny::column(6, shiny::numericInput(ns("hpSize"), "nnet : neurones cachés",
-                                         value = 8, min = 1, max = 50, step = 1)))),
+                                         value = 7, min = 1, max = 100, step = 2))),
+                shiny::tags$h5(style = "font-weight:600; margin-top:10px;",
+                               "Réseau de neurones"),
+                hstat_nn_ui(ns, "ml")),
               shiny::actionButton(ns("mlRun"), "Entraîner et comparer",
                            icon = shiny::icon("play"), class = "btn-primary"),
+              shiny::uiOutput(ns("mlRunUn")),
               shiny::tags$small(style = "color:#6b7280; display:block; margin-top:8px;",
                 trf("Les lignes incomplètes sont écartées. Au-delà de %s lignes, l'entraînement porte sur un échantillon aléatoire (HSTAT_ML_MAX_N).",
                         format(HSTAT_ML_MAX_N, big.mark = " ")))),
@@ -204,6 +231,11 @@ mod_ml_server <- function(id, values) {
       shiny::updateSelectizeInput(session, "mlPreds",
         choices = setdiff(names(df), input$mlTarget),
         selected = setdiff(names(df), input$mlTarget))
+      # Le catalogue ne propose que les modeles qui s'appliquent a la tache
+      tk <- task_of(df[[input$mlTarget]])
+      shiny::updateCheckboxGroupInput(session, "mlModels",
+        choices = .ml_catalog(tk),
+        selected = .ml_selection_tache(input$mlModels, tk))
     })
 
     task_of <- function(x)
@@ -301,14 +333,18 @@ mod_ml_server <- function(id, values) {
       auto <- isTRUE(input$hpAuto); hp <- if (auto) NULL else "réglages manuels"
       warn <- NULL   # diagnostic d'ajustement affiché sous les hyperparamètres
 
-      if (idm == "lmglm") {
+      if (idm == "lm") {
+        if (cls) stop(tr("La régression linéaire prédit une valeur numérique : pour une cible catégorielle, choisissez la régression logistique."))
         if (auto) hp <- "aucun hyperparamètre à régler"
-        if (!cls) { m <- stats::lm(p$f, data = tr)
-          pf <- function(nd) list(pred = as.numeric(stats::predict(m, nd)), prob = NULL)
-          co <- summary(m)$coefficients
-          imp <- data.frame(Variable = rownames(co)[-1],
-                            Importance = abs(co[-1, "t value"]))
-        } else if (nlevels(tr[[ti]]) == 2) {
+        m <- stats::lm(p$f, data = tr)
+        pf <- function(nd) list(pred = as.numeric(stats::predict(m, nd)), prob = NULL)
+        co <- summary(m)$coefficients
+        imp <- data.frame(Variable = rownames(co)[-1],
+                          Importance = abs(co[-1, "t value"]))
+      } else if (idm == "logit") {
+        if (!cls) stop(tr("La régression logistique prédit une classe : pour une cible numérique, choisissez la régression linéaire."))
+        if (nlevels(tr[[ti]]) == 2) {
+          if (auto) hp <- "aucun hyperparamètre à régler"
           gl <- hstat_glm_fit(p$f, data = tr, family = stats::binomial())
           m <- gl$fit; warn <- gl$note
           pf <- function(nd) { pr <- as.numeric(stats::predict(m, nd, type = "response"))
@@ -319,17 +355,21 @@ mod_ml_server <- function(id, values) {
                             Importance = abs(co[-1, "z value"]))
         } else {
           need_pkg("nnet")
+          hp <- trf("régression logistique multinomiale (%d classes)", nlevels(tr[[ti]]))
           m <- nnet::multinom(p$f, data = tr, trace = FALSE)
           pf <- function(nd) list(pred = stats::predict(m, nd),
                                   prob = stats::predict(m, nd, type = "probs"))
         }
-      } else if (idm == "glmnet") {
+      } else if (idm %in% c("ridge", "lasso", "enet")) {
         need_pkg("glmnet")
         x <- mk_mm(p, tr); y <- tr[[ti]]
         fam <- if (!cls) "gaussian" else if (nlevels(y) == 2) "binomial" else "multinomial"
-        alpha <- hstat_finite(input$hpAlpha, 0.5)
-        if (auto) {
-          grid <- c(0, 0.25, 0.5, 0.75, 1)
+        # Ridge : alpha = 0 ; Lasso : alpha = 1 ; Elastic-Net : entre les deux
+        alpha <- switch(idm, ridge = 0, lasso = 1,
+                        hstat_borne_client(input$hpAlpha, 0.5, 0, 1))
+        choisi_val <- FALSE
+        if (idm == "enet" && auto) {
+          grid <- c(0.1, 0.25, 0.5, 0.75, 0.9)
           xv <- mk_mm(p, p$val)
           sc <- vapply(grid, function(a) {
             mm <- glmnet::cv.glmnet(x, y, alpha = a, family = fam, nfolds = 5)
@@ -338,9 +378,7 @@ mod_ml_server <- function(id, values) {
             tune_score(p$val[[ti]], pv, cls)
           }, numeric(1))
           alpha <- grid[which.min(sc)]
-          hp <- trf("alpha = %.2f (%s, validation), lambda par validation croisée",
-                        alpha, if (alpha == 0) "Ridge" else if (alpha == 1) "Lasso"
-                               else "Elastic-Net")
+          choisi_val <- TRUE
         }
         m <- glmnet::cv.glmnet(x, y, alpha = alpha, family = fam)
         pf <- function(nd) {
@@ -353,10 +391,22 @@ mod_ml_server <- function(id, values) {
                  prob = if (fam == "binomial") as.numeric(pr) else pr[, , 1])
           }
         }
-        co <- as.matrix(stats::coef(m, s = "lambda.min"))
-        if (is.list(co) || fam == "multinomial") co <- NULL
-        if (!is.null(co))
-          imp <- data.frame(Variable = rownames(co)[-1], Importance = abs(co[-1, 1]))
+        co <- stats::coef(m, s = "lambda.min")
+        cof <- if (is.list(co)) lapply(co, as.matrix) else list(as.matrix(co))
+        retenues <- Reduce(`|`, lapply(cof, function(k) k[-1, 1] != 0))
+        lam <- format(signif(m$lambda.min, 3))
+        hp <- switch(idm,
+          ridge = trf("lambda = %s (validation croisée) ; Ridge garde toutes les variables, coefficients rétrécis", lam),
+          lasso = trf("lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d", lam,
+                      sum(retenues), length(retenues)),
+          enet = if (choisi_val)
+            trf("alpha = %s (choisi sur la validation), lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d",
+                format(round(alpha, 2)), lam, sum(retenues), length(retenues))
+          else trf("alpha = %s (saisi), lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d",
+                   format(round(alpha, 2)), lam, sum(retenues), length(retenues)))
+        if (fam != "multinomial")
+          imp <- data.frame(Variable = rownames(cof[[1]])[-1],
+                            Importance = abs(cof[[1]][-1, 1]))
       } else if (idm == "rpart") {
         need_pkg("rpart")
         trop <- hstat_cart_niveaux_bloquants(tr, ti, p$pi)
@@ -535,38 +585,67 @@ mod_ml_server <- function(id, values) {
         ctr <- vapply(tr[num], mean, numeric(1))
         scl <- vapply(tr[num], stats::sd, numeric(1)); scl[!is.finite(scl) | scl == 0] <- 1
         sc <- function(d) { for (v in num) d[[v]] <- (d[[v]] - ctr[v]) / scl[v]; d }
-        size <- as.integer(hstat_borne_client(input$hpSize, 8, 1, 50))
-        decay <- 5e-4
-        if (auto) {
-          tsp <- tune_split(p, cap = 10000)
-          grid <- expand.grid(size = c(4L, 8L, 16L), decay = c(1e-4, 1e-3, 1e-2))
-          scv <- vapply(seq_len(nrow(grid)), function(i) {
-            mm <- nnet::nnet(p$f, data = sc(tsp$fit), size = grid$size[i],
-                             decay = grid$decay[i], maxit = 200, trace = FALSE,
-                             linout = !cls, MaxNWts = 5000)
-            pr <- stats::predict(mm, sc(tsp$val),
-                                 type = if (cls) "class" else "raw")
-            tune_score(tsp$val[[ti]], if (cls) pr else as.numeric(pr), cls)
-          }, numeric(1))
-          b <- which.min(scv)
-          size <- grid$size[b]; decay <- grid$decay[b]
-          hp <- trf("%d neurones cachés, decay = %.4g (validation)", size, decay)
-        }
-        m <- nnet::nnet(p$f, data = sc(tr), size = size,
-                        decay = decay, maxit = 400, trace = FALSE,
-                        linout = !cls, MaxNWts = 5000)
-        pf <- function(nd) {
-          nd <- sc(nd)
-          if (!cls) list(pred = as.numeric(stats::predict(m, nd)), prob = NULL)
-          else {
-            pr <- stats::predict(m, nd)
-            if (nlevels(tr[[ti]]) == 2)
-              list(pred = factor(levels(tr[[ti]])[1 + (as.numeric(pr) > 0.5)],
-                                 levels = levels(tr[[ti]])), prob = as.numeric(pr))
-            else list(pred = factor(colnames(pr)[max.col(pr)], levels = levels(tr[[ti]])),
-                      prob = pr)
+        xm <- function(d) mk_mm(p, sc(d))
+        n_in <- ncol(xm(utils::head(tr, 2)))
+        n_out <- if (cls) nlevels(tr[[ti]]) else 1L
+        archi <- hstat_nn_lire(input, "ml", n_entrees = n_in,
+                               n_sorties = if (cls && n_out == 2L) 1L else n_out,
+                               n_obs = nrow(tr))
+        y_ctr <- if (cls) 0 else mean(tr[[ti]])
+        y_scl <- if (cls) 1 else max(stats::sd(tr[[ti]]), 1e-9)
+        # Une couche : nnet (decay regle sur la validation) ; plusieurs : neuralnet
+        ajuste <- function(h) {
+          if (length(h) == 1L) {
+            decays <- if (auto) c(1e-4, 1e-3, 1e-2) else 5e-4
+            fits <- lapply(decays, function(dc)
+              nnet::nnet(p$f, data = sc(tr), size = h, decay = dc, maxit = 400,
+                         trace = FALSE, linout = !cls, MaxNWts = 20000))
+            pfs <- lapply(fits, function(m) function(nd) {
+              nd <- sc(nd)
+              if (!cls) return(list(pred = as.numeric(stats::predict(m, nd)), prob = NULL))
+              pr <- stats::predict(m, nd)
+              if (nlevels(tr[[ti]]) == 2)
+                list(pred = factor(levels(tr[[ti]])[1 + (as.numeric(pr) > 0.5)],
+                                   levels = levels(tr[[ti]])), prob = as.numeric(pr))
+              else list(pred = factor(colnames(pr)[max.col(pr)], levels = levels(tr[[ti]])),
+                        prob = pr)
+            })
+            ev <- vapply(pfs, function(f) tune_score(p$val[[ti]], f(p$val)$pred, cls), numeric(1))
+            j <- which.min(ev)
+            list(pf = pfs[[j]], err = ev[j], decay = decays[j],
+                 n_params = length(fits[[j]]$wts))
+          } else {
+            need_pkg("neuralnet")
+            tra <- if (nrow(tr) > HSTAT_NN_ML_MAX_N)
+              tr[sample.int(nrow(tr), HSTAT_NN_ML_MAX_N), , drop = FALSE] else tr
+            nn <- hstat_nn_neuralnet(xm(tra), tra[[ti]], h, y_ctr = y_ctr, y_scl = y_scl,
+                                     seuils = c(0.05, 0.1))
+            f <- function(nd) nn$predict_fun(xm(nd))
+            list(pf = f, err = tune_score(p$val[[ti]], f(p$val)$pred, cls),
+                 decay = NA_real_, n_params = nn$n_params, echantillon = nrow(tra))
           }
         }
+        essais <- lapply(archi$candidats, function(h) tryCatch(ajuste(h), error = function(e) e))
+        erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
+                          numeric(1))
+        k <- if (length(essais) == 1L) 1L else hstat_nn_selection(erreurs)
+        if (is.na(k)) k <- 1L
+        if (inherits(essais[[k]], "error")) stop(conditionMessage(essais[[k]]))
+        ch <- essais[[k]]; h <- archi$candidats[[k]]
+        pf <- ch$pf
+        hp <- paste0(
+          if (identical(archi$mode, "auto") && length(essais) == 1L)
+            trf("%d couche(s) cachée(s) (automatique : l'effectif d'entraînement ne justifie pas un réseau plus profond)", length(h))
+          else if (identical(archi$mode, "auto"))
+            trf("%d couche(s) cachée(s) choisie(s) sur la validation parmi %d architecture(s) : %s",
+                length(h), length(essais),
+                paste(vapply(archi$candidats, paste, character(1), collapse = "-"),
+                      collapse = " / "))
+          else trf("%d couche(s) cachée(s)", length(h)),
+          trf(" ; neurones : %s", paste(h, collapse = " → ")),
+          if (is.finite(ch$decay)) trf(" ; decay = %s", format(signif(ch$decay, 3))) else "",
+          if (!is.null(ch$echantillon) && ch$echantillon < nrow(tr))
+            trf(" ; entraîné sur %d lignes tirées de l'entraînement", ch$echantillon) else "")
       } else stop("Modèle inconnu : ", idm)
 
       metr <- function(d) {
@@ -583,21 +662,73 @@ mod_ml_server <- function(id, values) {
            pred = out$pred, prob = out$prob, imp = imp, hp = hp, warn = warn)
     }
 
-    fits <- shiny::eventReactive(input$mlRun, {
-      p <- prepare()
+    # Resultats cumules. Un modele deja ajuste sur les memes donnees et les
+    # memes reglages est garde : cocher un modele n'ajuste que lui. Le bouton
+    # d'un modele le reajuste toujours. Chaque modele part de la graine, si
+    # bien que son resultat ne depend pas des modeles lances avant lui.
+    etat <- shiny::reactiveVal(NULL)
+    reglages <- function() rlang::hash(lapply(
+      c("hpAuto", "hpAlpha", "hpCp", "hpTrees", "hpRounds", "hpDepth", "hpEta",
+        "hpKernel", "hpCost", "hpK", "mlCouches", "mlNeurones"),
+      function(n) input[[n]]))
+    lancer <- function(ids, seul) {
+      p <- tryCatch(prepare(), error = function(e) e)
+      if (inherits(p, "error")) return(etat(list(erreur = conditionMessage(p))))
+      cat <- .ml_catalog()
+      ids <- intersect(as.character(ids), cat)
+      if (!length(ids)) return(etat(list(erreur = tr("Sélectionnez au moins un modèle."))))
+      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target))
+      sig_hp <- reglages()
+      e0 <- shiny::isolate(etat())
+      garde <- if (identical(e0$sig, sig)) e0$res else list()
+      if (seul) res <- garde
+      else {
+        res <- garde[intersect(ids, names(garde))]
+        res <- res[vapply(res, function(r) identical(r$sig_hp, sig_hp), logical(1))]
+      }
+      a_faire <- if (seul) ids else setdiff(ids, names(res))
+      graine <- as.integer(hstat_finite(input$mlSeed, 123))
+      if (length(a_faire))
+        shiny::withProgress(message = "Entraînement des modèles", value = 0, {
+          for (id in a_faire) {
+            lab <- names(cat)[match(id, cat)]
+            shiny::incProgress(1 / length(a_faire), detail = lab)
+            set.seed(graine + match(id, cat))
+            r <- tryCatch(fit_ml(id, p),
+              error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
+            r$sig_hp <- sig_hp
+            res[[id]] <- r
+          }
+        })
+      etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
+                dernier = if (seul) ids else a_faire))
+    }
+    shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
+    for (id_ml in .ml_catalog()) local({
+      id <- id_ml
+      shiny::observeEvent(input[[paste0("mlRun1_", id)]], lancer(id, seul = TRUE),
+                          ignoreInit = TRUE)
+    })
+    fits <- shiny::reactive({
+      e <- etat(); shiny::req(e)
+      shiny::validate(shiny::need(is.null(e$erreur), e$erreur))
+      e
+    })
+
+    # Un bouton par modele coche : il l'entraine seul
+    output$mlRunUn <- shiny::renderUI({
       ids <- input$mlModels %||% character(0)
-      shiny::validate(shiny::need(length(ids) > 0, "Sélectionnez au moins un modèle."))
-      res <- list()
-      shiny::withProgress(message = "Entraînement des modèles", value = 0, {
-        for (i in seq_along(ids)) {
-          shiny::incProgress(1 / length(ids),
-                      detail = names(.ml_catalog())[match(ids[i], .ml_catalog())])
-          res[[ids[i]]] <- tryCatch(fit_ml(ids[i], p),
-            error = function(e) list(ok = FALSE, err = conditionMessage(e),
-              label = names(.ml_catalog())[match(ids[i], .ml_catalog())]))
-        }
-      })
-      list(res = res, p = p)
+      if (!length(ids)) return(NULL)
+      cat <- .ml_catalog()
+      shiny::tags$div(style = "margin-top:10px;",
+        shiny::tags$small(style = "color:#5f6b7a; display:block; margin-bottom:4px;",
+          "Ou entraîner un seul modèle (les résultats des autres sont gardés) :"),
+        lapply(ids, function(id)
+          shiny::actionButton(ns(paste0("mlRun1_", id)), names(cat)[match(id, cat)],
+                              icon = shiny::icon("play"), class = "btn-xs",
+                              style = "margin:2px;",
+                              # L'actualisation automatique relance la comparaison
+                              `data-hstat-relance-cible` = ns("mlRun"))))
     })
 
     comp_df <- shiny::reactive({
@@ -648,12 +779,16 @@ mod_ml_server <- function(id, values) {
           "Le modèle est choisi sur le jeu de validation ; sa performance est mesurée sur le jeu de test, resté à l'écart de l'entraînement et du choix.")
     })
 
-    shiny::observeEvent(fits(), {
-      f <- fits()
+    shiny::observeEvent(etat(), {
+      f <- etat(); shiny::req(is.null(f$erreur))
       ok <- names(f$res)[vapply(f$res, function(r) isTRUE(r$ok), logical(1))]
       labs <- vapply(f$res[ok], function(r) r$label, character(1))
+      # Le modele qu'on vient de lancer seul s'affiche ; sinon celui affiche reste
+      sel <- if (length(f$dernier) == 1L && f$dernier %in% ok) f$dernier
+             else if (isTRUE(input$mlShow %in% ok)) input$mlShow
+             else if (length(ok)) ok[1] else NULL
       shiny::updateSelectInput(session, "mlShow", choices = stats::setNames(ok, labs),
-                        selected = if (length(ok)) ok[1] else NULL)
+                        selected = sel)
     })
 
     output$mlDoc <- shiny::renderUI({
