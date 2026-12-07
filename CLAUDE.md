@@ -13164,3 +13164,20 @@ ni logistique ni Naïve Bayes ; un modèle coché puis lancé seul s'ajoute au
 tableau ; changer la graine actualise le tableau sans clic ; bascule éteinte,
 il ne bouge pas. Un test exige que chaque motif désigne un bouton réel et
 qu'aucun bouton qui modifie les données ne corresponde.
+
+### Plusieurs modèles d'un coup : celui qui ne s'applique pas est écarté (1.76.0)
+
+Demandé à l'écran : exécuter ensemble plusieurs modèles pour désigner le
+meilleur sur les métriques, et, quand les variables choisies ne se prêtent pas
+à un modèle, exécuter les autres sans lui.
+
+`.ml_inapplicable(id, p)` (`R/mod_ml.R`) dit, **avant** tout ajustement,
+pourquoi un modèle ne s'applique pas : mauvaise tâche (linéaire sur une cible
+catégorielle, logistique ou Naïve Bayes sur une cible numérique), paquet absent
+(`.ml_paquets()`), arbre CART devant une cible multi-classe et une variable à
+trop de modalités. Le modèle est retiré du lot, les autres s'exécutent, et il
+est **nommé** avec sa raison : une notification au lancement et un encadré sous
+le tableau de comparaison (`mlExclus`). Il n'occupe plus une ligne « Échec » du
+tableau, qui ne compare que des modèles ajustés. Quand aucun modèle choisi ne
+s'applique, la comparaison le dit au lieu d'afficher un tableau vide. Les
+gardes dans `fit_ml()` restent : la fonction peut être appelée autrement.

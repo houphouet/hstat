@@ -28377,8 +28377,10 @@ test_that("Machine learning : Ridge garde tout, Lasso annule, chaque modele refu
     r <- fits()$res
     expect_true(all(vapply(r[c("lm", "ridge", "lasso", "enet")],
                            function(x) isTRUE(x$ok), logical(1))))
-    expect_false(isTRUE(r$logit$ok))
-    expect_match(r$logit$err, "régression linéaire", fixed = TRUE)
+    # Le modele qui ne s'applique pas est ecarte et nomme, les autres tournent
+    expect_false("logit" %in% names(r))
+    expect_identical(names(etat()$exclus), "logit")
+    expect_match(output$mlExclus$html, "Régression logistique", fixed = TRUE)
     expect_true(all(r$ridge$imp$Importance > 0))
     expect_gt(sum(r$lasso$imp$Importance == 0), 0)
     expect_match(r$lasso$hp, "retenue")
@@ -28393,9 +28395,18 @@ test_that("Machine learning : Ridge garde tout, Lasso annule, chaque modele refu
     session$setInputs(mlRun = 1)
     r <- fits()$res
     expect_true(isTRUE(r$logit$ok))
-    expect_false(isTRUE(r$lm$ok))
-    expect_match(r$lm$err, "régression logistique", fixed = TRUE)
+    expect_false("lm" %in% names(r))
+    expect_identical(names(etat()$exclus), "lm")
+    # Aucun modele applicable : un motif, pas un tableau vide
+    session$setInputs(mlModels = "lm", mlRun = 2)
+    expect_error(fits(), "ne s'applique", fixed = TRUE)
   })
+  # La garde du modele refuse toujours s'il est appele sur la mauvaise tache
+  expect_match(.ml_inapplicable("logit", list(task = "regression")), "classe")
+  expect_null(.ml_inapplicable("lm", list(task = "regression")))
+  expect_identical(.ml_paquets("ridge"), "glmnet")
+  expect_identical(.ml_paquets("logit", 3L), "nnet")
+  expect_length(.ml_paquets("logit", 2L), 0L)
 })
 
 test_that("Machine learning : un modele s'execute seul, les autres sont gardes", {

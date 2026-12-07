@@ -24,6 +24,34 @@
 HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
                         classification = c("logit", "rpart", "rf"))
 
+# Paquets dont chaque modele a besoin
+.ml_paquets <- function(id, n_classes = 0L) switch(id,
+  logit = if (n_classes > 2L) "nnet" else character(0),
+  ridge = , lasso = , enet = "glmnet", rpart = "rpart", rf = "randomForest",
+  xgb = "xgboost", svm = , nb = "e1071", knn = "kknn", nnet = "nnet",
+  character(0))
+
+# Raison pour laquelle un modele ne s'applique pas aux variables choisies, ou
+# NULL. Un modele ecarte n'empeche pas les autres de s'executer.
+.ml_inapplicable <- function(id, p) {
+  cls <- identical(p$task, "classification")
+  if (id == "lm" && cls)
+    return(tr("prédit une valeur numérique, et la cible est catégorielle"))
+  if (id %in% c("logit", "nb") && !cls)
+    return(tr("prédit une classe, et la cible est numérique"))
+  manq <- .ml_paquets(id, if (cls) nlevels(droplevels(p$train[[p$ti]])) else 0L)
+  manq <- manq[!vapply(manq, requireNamespace, logical(1), quietly = TRUE)]
+  if (length(manq)) return(trf("paquet %s non installé", paste(manq, collapse = ", ")))
+  if (id == "rpart") {
+    trop <- hstat_cart_niveaux_bloquants(p$train, p$ti, p$pi)
+    if (length(trop))
+      return(trf("cible à %d classes et variables à plus de %d modalités : %s",
+                 nlevels(droplevels(p$train[[p$ti]])), HSTAT_CART_NIVEAUX_MAX,
+                 paste(names(p$map)[match(names(trop), p$map)], collapse = ", ")))
+  }
+  NULL
+}
+
 # Au-dela, un reseau a plusieurs couches s'entraine sur un echantillon
 HSTAT_NN_ML_MAX_N <- 5000L
 
@@ -120,7 +148,8 @@ mod_ml_ui <- function(id) {
               status = "success", width = 8, solidHeader = TRUE,
               withSpinner(DT::dataTableOutput(ns("mlCompare"))),
               hstat_export_table_ui(ns, "mlComp"),
-              shiny::uiOutput(ns("mlBest")))),
+              shiny::uiOutput(ns("mlBest")),
+              shiny::uiOutput(ns("mlExclus")))),
         shiny::fluidRow(
           shinydashboard::box(title = shiny::tagList(shiny::icon("chart-area"), " Diagnostic du modèle sélectionné"),
               status = "primary", width = 8, solidHeader = TRUE,
@@ -664,8 +693,9 @@ mod_ml_server <- function(id, values) {
 
     # Resultats cumules. Un modele deja ajuste sur les memes donnees et les
     # memes reglages est garde : cocher un modele n'ajuste que lui. Le bouton
-    # d'un modele le reajuste toujours. Chaque modele part de la graine, si
-    # bien que son resultat ne depend pas des modeles lances avant lui.
+    # d'un modele le reajuste toujours. Chaque modele part de sa propre graine.
+    # Un modele que les variables ne permettent pas est ecarte et nomme ; les
+    # autres s'executent.
     etat <- shiny::reactiveVal(NULL)
     reglages <- function() rlang::hash(lapply(
       c("hpAuto", "hpAlpha", "hpCp", "hpTrees", "hpRounds", "hpDepth", "hpEta",
@@ -680,6 +710,19 @@ mod_ml_server <- function(id, values) {
       sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target))
       sig_hp <- reglages()
       e0 <- shiny::isolate(etat())
+      exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
+      if (length(exclus)) {
+        labs <- names(cat)[match(names(exclus), cat)]
+        txt <- paste(sprintf("%s (%s)", labs, exclus), collapse = " ; ")
+        shiny::showNotification(trf("Modèle(s) non exécuté(s), les variables choisies ne s'y prêtent pas : %s", txt),
+                                type = "warning", duration = 8)
+      }
+      if (!length(setdiff(ids, names(exclus)))) {
+        if (seul && identical(e0$sig, sig))
+          return(etat(utils::modifyList(e0, list(exclus = exclus, dernier = character(0)))))
+        return(etat(list(erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s", txt))))
+      }
+      ids <- setdiff(ids, names(exclus))
       garde <- if (identical(e0$sig, sig)) e0$res else list()
       if (seul) res <- garde
       else {
@@ -701,7 +744,7 @@ mod_ml_server <- function(id, values) {
           }
         })
       etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
-                dernier = if (seul) ids else a_faire))
+                dernier = if (seul) ids else a_faire, exclus = exclus))
     }
     shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
     for (id_ml in .ml_catalog()) local({
@@ -777,6 +820,18 @@ mod_ml_server <- function(id, values) {
           else trf("(RMSE : %s en validation, %s en test). ",
                    format(d[[2]][1], big.mark = " "), format(d[[3]][1], big.mark = " ")),
           "Le modèle est choisi sur le jeu de validation ; sa performance est mesurée sur le jeu de test, resté à l'écart de l'entraînement et du choix.")
+    })
+
+    output$mlExclus <- shiny::renderUI({
+      e <- etat(); ex <- e$exclus
+      if (is.null(e) || !is.null(e$erreur) || !length(ex)) return(NULL)
+      cat <- .ml_catalog()
+      shiny::div(class = "callout callout-warning", style = "margin-top:10px;",
+        shiny::icon("triangle-exclamation"),
+        shiny::strong(" Non exécuté(s), les variables choisies ne s'y prêtent pas :"),
+        shiny::tags$ul(style = "margin:4px 0 0 0;",
+          lapply(names(ex), function(id)
+            shiny::tags$li(sprintf("%s : %s", names(cat)[match(id, cat)], ex[[id]])))))
     })
 
     shiny::observeEvent(etat(), {
