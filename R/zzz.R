@@ -34,7 +34,7 @@ utils::globalVariables(c(
   "Fond", "Genotype", "Gras", "Indice", "P1", "P2", "Parent", "Part", "Pente",
   "Rang_moyen", "Relatif", "Selectionne", "Texte", "Valeur", "r", "xend", "yend",
   ":=", "acf", "block", "ci_margin", "couleur", "debut_pct", "density", "epoque",
-  "est", "fin_pct", "fpr", "groupe", "hi", "hi80", "hi95", "lab", "lab2",
+  "est", "fin_pct", "fpr", "groupe", "hi", "hi80", "hi95", "jeu", "lab", "lab2",
   "label", "lo", "lo80", "lo95", "lower", "marge", "max_val", "mid",
   "min_val", "modalite", "obs", "pct", "percentage", "perte", "power",
   "pred", "quoi", "rang", "residu", "self", "theoretical", "total", "tpr",

@@ -13050,3 +13050,9 @@ rangent pas les modèles dans le même ordre** : sur deux modèles les deux
 classements coïncidaient, et un tri sur le test passait l'assertion. Les
 graines retenues les font diverger, et la mutation « trier sur le test » fait
 échouer les tests du Machine Learning et des séries temporelles.
+
+Sous `R CMD check`, la CI n'installe pas tous les paquets suggérés : le test du
+classement en Machine Learning, qui comparait quatre modèles dont kNN et Naïve
+Bayes, n'en gardait que deux et échouait. Il compare désormais l'arbre et le
+modèle linéaire, livrés avec R (rpart, nnet), sur une graine où leurs
+classements de validation et de test divergent (1.74.1).
