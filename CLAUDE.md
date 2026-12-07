@@ -12972,8 +12972,21 @@ niveaux : la branche « facteur sans étiquettes » faisait
 `factor(data[[x_var]])` sur une colonne absente, c'est-à-dire un facteur de
 longueur nulle écrit dans le tableau.
 
-`plotData()` vérifie désormais la variable X avant tout traitement : absente
-du fichier, elle est périmée et le réactif attend sa mise à jour (`req`) ;
-présente dans le fichier mais retirée par l'agrégation (variables de
-regroupement sans X), elle est nommée. Le test reproduit les deux cas ; il
-échoue, sur l'erreur d'origine, quand on retire la garde.
+Tout ce qui lit la variable X de l'onglet passe par
+`hstat_cols_pretes(values$filteredData, input$vizXVar)` (la règle « une
+sélection survit au jeu de données qu'elle désigne ») : `plotData()`,
+`aggregatedData()` — dont le `group_by` levait sur une colonne absente —, les
+deux observateurs qui relevaient le type et les niveaux de X (ils écrivaient
+des étiquettes vides pour l'ancien nom) et le volcan (X et Y). La variable
+périmée attend sa mise à jour (`req`). Présente dans le fichier mais retirée
+du regroupement de l'agrégation, X est nommée **avant** le calcul, et la
+figure précédente s'efface plutôt que de passer pour la nouvelle. Les
+vérifications de X devenues toujours vraies dans `plotData()` sont retirées.
+
+Écarté : geler les sélecteurs au changement de fichier
+(`freezeReactiveValue()`). Ils sont reconstruits par `renderUI`, et la garde
+par colonne couvre aussi l'agrégation sans dépendre du moment où le
+navigateur répond.
+
+Le test reproduit les deux cas, agrégation comprise ; il échoue, sur l'erreur
+d'origine, quand on retire la garde.

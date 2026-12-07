@@ -1414,7 +1414,6 @@
 "Erreur : impossible de créer les dataframes AFD","Error: could not create the LDA dataframes"
 "Erreur : impossible de créer les dataframes HCPC","Error: could not create the HCPC dataframes"
 "Erreur : le fichier n'a pas pu être créé","Error: the file could not be created"
-"Erreur : variable X non disponible","Error: variable X not available"
 "Erreur AFD : certaines variables sont colinéaires. Essayez de réduire le nombre de variables.","LDA error: some variables are collinear. Try reducing the number of variables."
 "Erreur AFD : certaines variables sont constantes à l'intérieur des groupes. Essayez de sélectionner d'autres variables ou vérifiez vos données.","LDA error: some variables are constant within groups. Try selecting other variables, or check your data."
 "Erreur dans l'analyse saisonnière","Error in the seasonal analysis"
