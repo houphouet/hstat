@@ -21,11 +21,9 @@ mod_dl_ui <- function(id) {
                              multiple = TRUE),
               shiny::textInput(ns("dlHidden"), "Couches cachées (neurones, séparés par des virgules)",
                         value = "16,8"),
-              shiny::fluidRow(
-                shiny::column(6, shiny::sliderInput(ns("dlSplit"), "Part d'entraînement (%)",
-                                      min = 50, max = 90, value = 75, step = 5)),
-                shiny::column(6, shiny::numericInput(ns("dlSeed"), "Graine aléatoire",
-                                       value = 123, min = 1, step = 1))),
+              hstat_partition_ui(ns, "dl"),
+              shiny::numericInput(ns("dlSeed"), "Graine aléatoire",
+                                  value = 123, min = 1, step = 1),
               shiny::conditionalPanel(
                 condition = sprintf("input['%s'] == 'torch'", ns("dlEngine")),
                 shiny::fluidRow(
@@ -103,11 +101,9 @@ mod_dl_ui <- function(id) {
                                        value = 32, min = 4, max = 256, step = 4)),
                 shiny::column(6, shiny::numericInput(ns("lstmEpochs"), "Époques",
                                        value = 80, min = 10, max = 1000, step = 10))),
-              shiny::fluidRow(
-                shiny::column(6, shiny::numericInput(ns("lstmLr"), "Taux d'apprentissage",
-                                       value = 0.005, min = 0.0001, max = 0.5, step = 0.001)),
-                shiny::column(6, shiny::numericInput(ns("lstmTestN"), "Taille du jeu de test",
-                                       value = 12, min = 2, step = 1))),
+              shiny::numericInput(ns("lstmLr"), "Taux d'apprentissage",
+                                  value = 0.005, min = 0.0001, max = 0.5, step = 0.001),
+              hstat_partition_ui(ns, "lstm", chrono = TRUE),
               shiny::actionButton(ns("lstmRun"), "Entraîner le LSTM",
                            icon = shiny::icon("play"), class = "btn-primary")),
           shinydashboard::box(title = shiny::tagList(shiny::icon("chart-line"), " Prévision LSTM"),
@@ -231,6 +227,14 @@ mod_dl_server <- function(id, values) {
           else " Tâche de CLASSIFICATION (prédire une classe).")
     })
 
+    # Partition entraînement / validation / test
+    partition <- hstat_partition_serveur(input, output, session, "dl", function() {
+      df <- values$cleanData
+      if (is.null(df) || !nzchar(input$dlTarget %||% "")) return(NULL)
+      cols <- intersect(c(input$dlTarget, input$dlPreds), names(df))
+      min(sum(stats::complete.cases(df[, cols, drop = FALSE])), HSTAT_ML_MAX_N)
+    })
+
     parse_hidden <- function(txt) {
       v <- suppressWarnings(as.integer(strsplit(gsub("\\s", "", txt %||% "16,8"), ",")[[1]]))
       v <- v[is.finite(v) & v >= 1 & v <= 512]
@@ -268,18 +272,18 @@ mod_dl_server <- function(id, values) {
         mm[, colnames(mm) != "(Intercept)", drop = FALSE]
       }
       x_all <- make_x(d)
-      ctr <- colMeans(x_all)
-      scl <- apply(x_all, 2, stats::sd); scl[!is.finite(scl) | scl == 0] <- 1
-      std <- function(m) sweep(sweep(m, 2, ctr, "-"), 2, scl, "/")
+      part <- partition()
+      shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
       set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
-      n <- nrow(d)
-      idx <- sample.int(n, floor(n * hstat_finite(input$dlSplit, 75) / 100))
-      if (task == "classification") {
-        for (lv in levels(d[[target]])) {
-          w <- which(d[[target]] == lv)
-          if (!any(w %in% idx)) idx <- c(idx, w[1])
-        }
-      }
+      ix <- hstat_partition_indices(nrow(d), part$parts,
+        strate = if (task == "classification") d[[target]] else NULL)
+      idx <- ix$entrainement
+      # Standardisation apprise sur l'entraînement seul : la validation et le
+      # test ne doivent rien lui apprendre.
+      ctr <- colMeans(x_all[idx, , drop = FALSE])
+      scl <- apply(x_all[idx, , drop = FALSE], 2, stats::sd)
+      scl[!is.finite(scl) | scl == 0] <- 1
+      std <- function(m) sweep(sweep(m, 2, ctr, "-"), 2, scl, "/")
       # Cible : standardisée en régression (dé-standardisée à la prédiction)
       y_all <- d[[target]]
       y_ctr <- if (task == "regression") mean(y_all[idx]) else 0
@@ -287,10 +291,12 @@ mod_dl_server <- function(id, values) {
       list(d = d, task = task, target = target, preds = preds,
            make_x = function(nd) std(make_x(nd)),
            x_train = std(x_all[idx, , drop = FALSE]),
-           x_test  = std(x_all[-idx, , drop = FALSE]),
-           y_train = y_all[idx], y_test = y_all[-idx],
-           y_ctr = y_ctr, y_scl = y_scl,
-           n_train = length(idx), n_test = n - length(idx))
+           x_val   = std(x_all[ix$validation, , drop = FALSE]),
+           x_test  = std(x_all[ix$test, , drop = FALSE]),
+           y_train = y_all[idx], y_val = y_all[ix$validation],
+           y_test = y_all[ix$test], y_ctr = y_ctr, y_scl = y_scl,
+           parts = part$parts, n_train = length(idx),
+           n_val = length(ix$validation), n_test = length(ix$test))
     }
 
     # Entraînement neuralnet
@@ -362,6 +368,22 @@ mod_dl_server <- function(id, values) {
       bs <- as.integer(max(8, hstat_finite(input$dlBatch, 64)))
       ntr <- nrow(p$x_train)
       losses <- numeric(epochs)
+      # La perte de validation suit chaque époque ; le réseau rendu est celui
+      # de l'époque où elle est la plus basse (arrêt précoce).
+      xv <- torch::torch_tensor(p$x_val, dtype = torch::torch_float())
+      yv <- if (cls)
+        torch::torch_tensor(as.integer(p$y_val), dtype = torch::torch_long())
+      else torch::torch_tensor(matrix((p$y_val - p$y_ctr) / p$y_scl, ncol = 1),
+                               dtype = torch::torch_float())
+      perte_val <- function() {
+        model$eval()
+        out <- torch::with_no_grad(model(xv))
+        l <- if (cls) torch::nnf_cross_entropy(out, yv) else torch::nnf_mse_loss(out, yv)
+        model$train()
+        l$item()
+      }
+      losses_val <- numeric(epochs)
+      meilleure <- list(epoque = 0L, perte = Inf, poids = NULL)
       shiny::withProgress(message = "Entraînement torch", value = 0, {
         for (e in seq_len(epochs)) {
           ord <- sample.int(ntr)
@@ -376,9 +398,14 @@ mod_dl_server <- function(id, values) {
             tot <- tot + l$item(); nb <- nb + 1
           }
           losses[e] <- tot / max(nb, 1)
+          losses_val[e] <- perte_val()
+          if (is.finite(losses_val[e]) && losses_val[e] < meilleure$perte)
+            meilleure <- list(epoque = e, perte = losses_val[e],
+              poids = lapply(model$state_dict(), function(w) w$clone()))
           shiny::incProgress(1 / epochs, detail = trf("époque %d — perte %.4f", e, losses[e]))
         }
       })
+      if (!is.null(meilleure$poids)) model$load_state_dict(meilleure$poids)
       model$eval()
       pf <- function(nd_x) {
         xn <- torch::torch_tensor(as.matrix(nd_x), dtype = torch::torch_float())
@@ -389,7 +416,8 @@ mod_dl_server <- function(id, values) {
           list(pred = factor(lv[max.col(pm)], levels = lv), prob = pm)
         }
       }
-      list(predict_fun = pf, losses = losses, final_err = utils::tail(losses, 1),
+      list(predict_fun = pf, losses = losses, losses_val = losses_val,
+           meilleure_epoque = meilleure$epoque, final_err = utils::tail(losses, 1),
            n_params = sum(vapply(model$parameters, function(w) w$numel(), numeric(1))),
            engine = "torch")
     }
@@ -404,12 +432,15 @@ mod_dl_server <- function(id, values) {
       }, error = function(e) e)
       shiny::validate(shiny::need(!inherits(r, "error"),
                     if (inherits(r, "error")) conditionMessage(r) else ""))
-      out <- r$predict_fun(p$x_test)
-      mets <- if (p$task == "classification")
-        hstat_metrics_cls(p$y_test, out$pred, out$prob)
-      else hstat_metrics_reg(p$y_test, out$pred)
-      list(p = p, fit = r, pred = out$pred, prob = out$prob,
-           metrics = mets, hidden = hidden)
+      metr <- function(x, y) {
+        o <- r$predict_fun(x)
+        list(o = o, m = if (p$task == "classification") hstat_metrics_cls(y, o$pred, o$prob)
+                        else hstat_metrics_reg(y, o$pred))
+      }
+      m_val <- metr(p$x_val, p$y_val)
+      m_test <- metr(p$x_test, p$y_test)
+      list(p = p, fit = r, pred = m_test$o$pred, prob = m_test$o$prob,
+           metrics = m_test$m, metrics_val = m_val$m, hidden = hidden)
     })
 
     # Diagnostic principal
@@ -460,10 +491,11 @@ mod_dl_server <- function(id, values) {
 
     # Métriques + interprétation
     output$dlMetrics <- DT::renderDataTable(
-      DT::datatable(dlfit()$metrics, rownames = FALSE,
-                    options = list(dom = "t", scrollX = TRUE)))
+      DT::datatable(hstat_metriques_val_test(dlfit()$metrics_val, dlfit()$metrics),
+                    rownames = FALSE, options = list(dom = "t", scrollX = TRUE)))
     hstat_export_table_handlers(output, "dlMet",
-      function() dlfit()$metrics, "dl_metriques",
+      function() hstat_metriques_val_test(dlfit()$metrics_val, dlfit()$metrics),
+      "dl_metriques",
       details_fun = function() {
         f <- dlfit(); p <- f$p
         hstat_details_techniques(
@@ -476,7 +508,12 @@ mod_dl_server <- function(id, values) {
           "Predicteurs"                  = p$preds,
           "Couches cachees"              = f$hidden,
           "Observations (apprentissage)" = NROW(p$x_train),
+          "Observations (validation)"    = NROW(p$x_val),
           "Observations (test)"          = NROW(p$x_test),
+          "Partition (%)"                = sprintf("%s / %s / %s",
+                                             p$parts[["entrainement"]],
+                                             p$parts[["validation"]], p$parts[["test"]]),
+          "Meilleure epoque (validation)" = f$fit$meilleure_epoque,
           "Graine aleatoire"             = hstat_finite(input$dlSeed, 123),
           "Parametres du reseau"         = f$fit$n_params)
       })
@@ -489,8 +526,12 @@ mod_dl_server <- function(id, values) {
             f$p$task, f$metrics,
             trf("réseau de neurones %s (couches cachées : %s)",
                     f$fit$engine, paste(f$hidden, collapse = "-")),
-            f$p$n_train, f$p$n_test,
-            notes = "Un écart important entre performance d'entraînement et de test signale du surapprentissage : réduire les couches, augmenter les données ou la régularisation."))
+            f$p$n_train, f$p$n_test, n_val = f$p$n_val,
+            notes = c(
+              if (identical(f$fit$engine, "torch") && isTRUE(f$fit$meilleure_epoque > 0))
+                trf("Le réseau retenu est celui de l'époque %d, où la perte de validation est la plus basse (arrêt précoce).",
+                    f$fit$meilleure_epoque),
+              tr("Un écart important entre performance d'entraînement et de test signale du surapprentissage : réduire les couches, augmenter les données ou la régularisation."))))
     })
 
     # Architecture + courbe d'apprentissage
@@ -510,13 +551,8 @@ mod_dl_server <- function(id, values) {
       f <- dlfit()
       shiny::validate(shiny::need(!is.null(f$fit$losses),
         "Courbe d'apprentissage détaillée disponible avec le moteur torch (neuralnet ne renvoie que l'erreur finale)."))
-      d <- data.frame(epoque = seq_along(f$fit$losses), perte = f$fit$losses)
-      ggplot2::ggplot(d, ggplot2::aes(epoque, perte)) +
-        ggplot2::geom_line(color = hstat_plot_opt(input, "dlO", "Col", "#8e44ad"),
-                           linewidth = 0.8) +
-        ggplot2::labs(title = "Courbe d'apprentissage",
-                      x = "Époque", y = "Perte moyenne") +
-        ggplot2::theme_minimal(base_size = 12)
+      hstat_courbe_pertes(f$fit$losses, f$fit$losses_val, f$fit$meilleure_epoque %||% 0L,
+                          col = hstat_plot_opt(input, "dlO", "Col", "#8e44ad"))
     })
     output$dlLoss <- shiny::renderPlot(dl_loss_gg())
     output$dlLoDl <- hstat_export_plot_handler(input, "dlLo",
@@ -594,6 +630,17 @@ mod_dl_server <- function(id, values) {
                        nrow(d), names(sort(table(pc), decreasing = TRUE))[1]))
     })
 
+    # LSTM : la partition porte sur les fenêtres (fenêtre de L pas -> valeur
+    # suivante), coupées dans l'ordre du temps.
+    lstm_partition <- hstat_partition_serveur(input, output, session, "lstm",
+      function() {
+        df <- values$cleanData
+        if (is.null(df) || !nzchar(input$lstmVar %||% "")) return(NULL)
+        y <- suppressWarnings(as.numeric(df[[input$lstmVar]]))
+        L <- as.integer(max(2, hstat_finite(input$lstmLook, 12)))
+        max(0L, sum(is.finite(y)) - L)
+      }, chrono = TRUE)
+
     # LSTM
     lstm_res <- shiny::eventReactive(input$lstmRun, {
       shiny::validate(shiny::need(has_torch(),
@@ -604,16 +651,21 @@ mod_dl_server <- function(id, values) {
       y <- suppressWarnings(as.numeric(df[[input$lstmVar]]))
       y <- y[is.finite(y)]
       L <- as.integer(max(2, hstat_finite(input$lstmLook, 12)))
-      n_test <- as.integer(max(2, hstat_finite(input$lstmTestN, 12)))
-      shiny::validate(shiny::need(length(y) >= L + n_test + 10,
-        trf("Série trop courte : au moins %d observations requises.", L + n_test + 10)))
-      ctr <- mean(y); scl <- max(stats::sd(y), 1e-9)
+      shiny::validate(shiny::need(length(y) >= L + 10,
+        trf("Série trop courte : au moins %d observations requises.", L + 10)))
+      part <- lstm_partition()
+      shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
+      n_seq <- length(y) - L
+      ix <- hstat_partition_indices(n_seq, part$parts, chrono = TRUE)
+      tr_ix <- ix$entrainement; va_ix <- ix$validation; te_ix <- ix$test
+      n_test <- length(te_ix)
+      # Centrage et échelle appris sur la partie de la série que voit l'entraînement.
+      y_tr <- y[seq_len(L + length(tr_ix))]
+      ctr <- mean(y_tr); scl <- max(stats::sd(y_tr), 1e-9)
       z <- (y - ctr) / scl
       # Séquences glissantes (fenêtre L -> valeur suivante)
-      n_seq <- length(z) - L
       X <- t(vapply(seq_len(n_seq), function(i) z[i:(i + L - 1)], numeric(L)))
       Y <- z[(L + 1):length(z)]
-      tr_ix <- seq_len(n_seq - n_test)
       torch::torch_manual_seed(HSTAT_LSTM_SEED)
       H <- as.integer(hstat_borne_client(input$lstmHidden, 32, 4, 256))
       net <- torch::nn_module(
@@ -631,28 +683,41 @@ mod_dl_server <- function(id, values) {
                                 dtype = torch::torch_float())
       yt <- torch::torch_tensor(matrix(Y[tr_ix], ncol = 1),
                                 dtype = torch::torch_float())
+      xv <- torch::torch_tensor(array(X[va_ix, , drop = FALSE],
+                                      dim = c(length(va_ix), L, 1)),
+                                dtype = torch::torch_float())
+      yv <- torch::torch_tensor(matrix(Y[va_ix], ncol = 1),
+                                dtype = torch::torch_float())
       opt <- torch::optim_adam(model$parameters, lr = hstat_finite(input$lstmLr, 0.005))
       epochs <- as.integer(hstat_borne_client(input$lstmEpochs, 80, 10, 1000))
-      losses <- numeric(epochs)
+      losses <- numeric(epochs); losses_val <- numeric(epochs)
+      meilleure <- list(epoque = 0L, perte = Inf, poids = NULL)
       shiny::withProgress(message = "Entraînement du LSTM", value = 0, {
         for (e in seq_len(epochs)) {
+          model$train()
           opt$zero_grad()
           l <- torch::nnf_mse_loss(model(xt), yt)
           l$backward(); opt$step()
           losses[e] <- l$item()
+          model$eval()
+          losses_val[e] <- torch::with_no_grad(torch::nnf_mse_loss(model(xv), yv))$item()
+          if (is.finite(losses_val[e]) && losses_val[e] < meilleure$perte)
+            meilleure <- list(epoque = e, perte = losses_val[e],
+              poids = lapply(model$state_dict(), function(w) w$clone()))
           shiny::incProgress(1 / epochs, detail = trf("époque %d — perte %.5f", e, losses[e]))
         }
       })
+      if (!is.null(meilleure$poids)) model$load_state_dict(meilleure$poids)
       model$eval()
       pred1 <- function(win) { # une fenêtre -> valeur suivante (échelle z)
         xn <- torch::torch_tensor(array(win, dim = c(1, L, 1)),
                                   dtype = torch::torch_float())
         as.numeric(torch::with_no_grad(model(xn)))
       }
-      # Test : prédiction 1 pas sur les fenêtres réelles
-      te_ix <- (n_seq - n_test + 1):n_seq
-      pred_test_z <- vapply(te_ix, function(i) pred1(X[i, ]), numeric(1))
-      pred_test <- pred_test_z * scl + ctr
+      # Validation et test : prédiction 1 pas sur les fenêtres réelles
+      pred_z <- function(ii) vapply(ii, function(i) pred1(X[i, ]), numeric(1))
+      pred_val <- pred_z(va_ix) * scl + ctr
+      pred_test <- pred_z(te_ix) * scl + ctr
       obs_test  <- Y[te_ix] * scl + ctr
       # Futur : prévision récursive multi-pas
       h <- as.integer(hstat_borne_client(input$lstmH, 12, 1, 500))
@@ -662,8 +727,12 @@ mod_dl_server <- function(id, values) {
         win <- c(win[-1], fut_z[i])
       }
       list(y = y, obs_test = obs_test, pred_test = pred_test,
-           future = fut_z * scl + ctr, losses = losses, L = L, H = H, h = h,
-           metrics = hstat_metrics_reg(obs_test, pred_test), n_test = n_test)
+           future = fut_z * scl + ctr, losses = losses, losses_val = losses_val,
+           meilleure_epoque = meilleure$epoque, L = L, H = H, h = h,
+           metrics = hstat_metrics_reg(obs_test, pred_test),
+           metrics_val = hstat_metrics_reg(Y[va_ix] * scl + ctr, pred_val),
+           parts = part$parts, n_train = length(tr_ix), n_val = length(va_ix),
+           n_test = n_test)
     })
 
     lstm_gg <- shiny::reactive({
@@ -691,17 +760,23 @@ mod_dl_server <- function(id, values) {
                          function() lstm_gg(), "lstm_prevision")
 
     output$lstmMetrics <- DT::renderDataTable(
-      DT::datatable(lstm_res()$metrics, rownames = FALSE,
-                    options = list(dom = "t", scrollX = TRUE)))
+      DT::datatable(hstat_metriques_val_test(lstm_res()$metrics_val, lstm_res()$metrics),
+                    rownames = FALSE, options = list(dom = "t", scrollX = TRUE)))
     hstat_export_table_handlers(output, "lstmMet",
-      function() lstm_res()$metrics, "lstm_metriques",
+      function() hstat_metriques_val_test(lstm_res()$metrics_val, lstm_res()$metrics),
+      "lstm_metriques",
       details_fun = function() {
         r <- lstm_res()
         hstat_details_techniques(
           "Modele"              = "LSTM",
           "Variable"            = input$lstmVar,
           "Longueur de serie"   = length(r$y),
+          "Fenetres (apprentissage)" = r$n_train,
+          "Fenetres (validation)" = r$n_val,
           "Observations (test)" = r$n_test,
+          "Partition (%)"       = sprintf("%s / %s / %s", r$parts[["entrainement"]],
+                                          r$parts[["validation"]], r$parts[["test"]]),
+          "Meilleure epoque (validation)" = r$meilleure_epoque,
           "Horizon"             = as.integer(hstat_borne_client(input$lstmH, 12, 1, 500)),
           "Epoques"             = as.integer(hstat_borne_client(input$lstmEpochs, 80, 10, 1000)),
           "Taux d'apprentissage" = hstat_finite(input$lstmLr, 0.005),
@@ -720,12 +795,8 @@ mod_dl_server <- function(id, values) {
 
     lstm_loss_gg <- shiny::reactive({
       r <- lstm_res()
-      d <- data.frame(epoque = seq_along(r$losses), perte = r$losses)
-      ggplot2::ggplot(d, ggplot2::aes(epoque, perte)) +
-        ggplot2::geom_line(color = "#8e44ad", linewidth = 0.8) +
-        ggplot2::labs(title = "Courbe d'apprentissage (LSTM)",
-                      x = "Époque", y = "Perte (MSE)") +
-        ggplot2::theme_minimal(base_size = 12)
+      hstat_courbe_pertes(r$losses, r$losses_val, r$meilleure_epoque,
+                          titre = "Courbe d'apprentissage (LSTM)", y_lab = "Perte (MSE)")
     })
     output$lstmLoss <- shiny::renderPlot(lstm_loss_gg())
     output$lstmLoDl <- hstat_export_plot_handler(input, "lstmLo",
@@ -743,6 +814,9 @@ mod_dl_server <- function(id, values) {
                   r$L, v("MAPE (%)"), .hstat_interp_mape(v("MAPE (%)"))),
           if (converge) "La courbe d'apprentissage décroît nettement : l'entraînement a convergé. "
           else "La perte décroît peu : augmenter les époques, le taux d'apprentissage ou la fenêtre. ",
+          if (isTRUE(r$meilleure_epoque > 0))
+            trf("Le réseau retenu est celui de l'époque %d, où la perte de validation est la plus basse (arrêt précoce). ",
+                r$meilleure_epoque),
           "Les prévisions futures étant récursives (chaque prédiction nourrit la suivante), leur fiabilité décroît avec l'horizon : accorder plus de crédit aux premières périodes.")
     })
   })

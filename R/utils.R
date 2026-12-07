@@ -9300,6 +9300,256 @@ HSTAT_ML_MAX_N <- {
   if (!is.finite(v) || v < 1000) 200000L else v
 }
 
+# Partition des donnees en trois jeux : entrainement, validation, test
+# L'entrainement ajuste le modele, la validation choisit les reglages et le
+# modele, le test mesure la performance finale sur des donnees restees a
+# l'ecart des deux etapes precedentes.
+HSTAT_PARTITION_JEUX <- c("entrainement", "validation", "test")
+
+# Proposition d'apres le nombre d'observations : un petit jeu garde des parts
+# de validation et de test plus grandes, sans quoi elles ne compteraient que
+# quelques lignes ; un grand jeu n'a besoin que d'une petite fraction.
+HSTAT_PARTITION_PROPOSITIONS <- list(
+  list(n_max = 500,   parts = c(60, 20, 20)),
+  list(n_max = 50000, parts = c(70, 15, 15)),
+  list(n_max = Inf,   parts = c(80, 10, 10)))
+
+# Bornes d'une partition personnalisee (en %).
+HSTAT_PARTITION_ENTRAINEMENT <- c(40, 90)
+HSTAT_PARTITION_MIN_PCT <- 5      # validation et test, chacun
+HSTAT_PARTITION_MIN_OBS <- 2L     # observations par jeu, au minimum
+
+# Parts proposees (en %) pour n observations.
+hstat_partition_proposee <- function(n) {
+  n <- suppressWarnings(as.numeric(n)[1])
+  if (!is.finite(n)) n <- 0
+  for (p in HSTAT_PARTITION_PROPOSITIONS)
+    if (n < p$n_max) return(stats::setNames(p$parts, HSTAT_PARTITION_JEUX))
+  stats::setNames(utils::tail(HSTAT_PARTITION_PROPOSITIONS, 1)[[1]]$parts,
+                  HSTAT_PARTITION_JEUX)
+}
+
+# Parts retenues : la proposition, ou la saisie de l'utilisateur controlee.
+# Rend list(ok, parts, motif, mode).
+hstat_partition_parts <- function(mode, entrainement, validation, n) {
+  if (!identical(mode, "manuel"))
+    return(list(ok = TRUE, parts = hstat_partition_proposee(n), motif = NULL,
+                mode = "auto"))
+  tr <- suppressWarnings(as.numeric(entrainement)[1])
+  va <- suppressWarnings(as.numeric(validation)[1])
+  refus <- function(m) list(ok = FALSE, parts = NULL, motif = m, mode = "manuel")
+  if (!is.finite(tr) || !is.finite(va))
+    return(refus(tr("Renseignez la part d'entraînement et la part de validation.")))
+  if (tr < HSTAT_PARTITION_ENTRAINEMENT[1] || tr > HSTAT_PARTITION_ENTRAINEMENT[2])
+    return(refus(trf("La part d'entraînement doit être comprise entre %s %% et %s %%.",
+                     HSTAT_PARTITION_ENTRAINEMENT[1], HSTAT_PARTITION_ENTRAINEMENT[2])))
+  te <- 100 - tr - va
+  if (va < HSTAT_PARTITION_MIN_PCT || te < HSTAT_PARTITION_MIN_PCT)
+    return(refus(trf("La validation et le test doivent chacun garder au moins %s %% des données (ici : validation %s %%, test %s %%).",
+                     HSTAT_PARTITION_MIN_PCT, format(va), format(te))))
+  list(ok = TRUE, parts = stats::setNames(c(tr, va, te), HSTAT_PARTITION_JEUX),
+       motif = NULL, mode = "manuel")
+}
+
+# Effectifs de chaque jeu pour n observations ; chacun garde au moins
+# HSTAT_PARTITION_MIN_OBS observations. Rend list(ok, effectifs, motif).
+hstat_partition_effectifs <- function(n, parts, min_obs = HSTAT_PARTITION_MIN_OBS) {
+  n <- as.integer(n)
+  nv <- max(min_obs, round(n * parts[["validation"]] / 100))
+  nt <- max(min_obs, round(n * parts[["test"]] / 100))
+  na <- n - nv - nt
+  if (!is.finite(na) || na < min_obs)
+    return(list(ok = FALSE, effectifs = NULL,
+                motif = trf("Trop peu d'observations (%d) pour trois jeux d'au moins %d observations chacun.",
+                            n, min_obs)))
+  list(ok = TRUE, motif = NULL,
+       effectifs = stats::setNames(as.integer(c(na, nv, nt)), HSTAT_PARTITION_JEUX))
+}
+
+# Indices des trois jeux. `chrono = TRUE` coupe en blocs successifs (series
+# temporelles : on ne predit jamais le passe avec le futur). `strate` repartit
+# chaque classe dans les trois jeux en proportion, et garde toujours au moins
+# une observation de chaque classe a l'entrainement. Le tirage suit la graine
+# posee par l'appelant.
+hstat_partition_indices <- function(n, parts, strate = NULL, chrono = FALSE) {
+  eff <- hstat_partition_effectifs(n, parts)
+  if (!isTRUE(eff$ok)) stop(eff$motif)
+  e <- eff$effectifs
+  if (chrono) {
+    return(list(entrainement = seq_len(e[["entrainement"]]),
+                validation = e[["entrainement"]] + seq_len(e[["validation"]]),
+                test = (n - e[["test"]] + 1L):n))
+  }
+  if (is.null(strate)) {
+    o <- sample.int(n)
+    return(list(entrainement = sort(o[seq_len(e[["entrainement"]])]),
+                validation = sort(o[e[["entrainement"]] + seq_len(e[["validation"]])]),
+                test = sort(o[(e[["entrainement"]] + e[["validation"]] + 1L):n])))
+  }
+  # Chaque classe recoit des positions reparties uniformement sur (0, 1) :
+  # les couper aux effectifs voulus donne a chaque jeu la part de chaque classe.
+  strate <- as.factor(strate)
+  u <- numeric(n)
+  for (lv in levels(strate)) {
+    w <- which(strate == lv)
+    m <- length(w)
+    if (m) u[w] <- (sample.int(m) - stats::runif(m)) / m
+  }
+  o <- order(u)
+  te <- o[seq_len(e[["test"]])]
+  va <- o[e[["test"]] + seq_len(e[["validation"]])]
+  ap <- o[(e[["test"]] + e[["validation"]] + 1L):n]
+  # Une classe absente de l'entrainement y recoit une observation, echangee
+  # contre une observation d'une classe qui y en compte au moins deux.
+  for (lv in levels(strate)) {
+    if (any(strate[ap] == lv) || !any(strate == lv)) next
+    hors <- c(te, va)[strate[c(te, va)] == lv]
+    k <- hors[which.max(u[hors])]
+    tab <- table(strate[ap])
+    donneurs <- ap[strate[ap] %in% names(tab)[tab >= 2]]
+    if (!length(donneurs)) next
+    d <- donneurs[which.min(u[donneurs])]
+    if (k %in% te) te[te == k] <- d else va[va == k] <- d
+    ap[ap == d] <- k
+  }
+  list(entrainement = sort(ap), validation = sort(va), test = sort(te))
+}
+
+# Choix de la partition : proposee, ou personnalisee par l'utilisateur.
+hstat_partition_ui <- function(ns, prefix, chrono = FALSE) {
+  mode_id <- ns(paste0(prefix, "PartMode"))
+  prop <- hstat_partition_proposee(1000)
+  shiny::div(class = "hstat-partition",
+    shiny::radioButtons(mode_id,
+      if (chrono) "Partition de la série (entraînement / validation / test, dans l'ordre du temps)"
+      else "Partition des données (entraînement / validation / test)",
+      choices = c("Proposée d'après la taille des données" = "auto",
+                  "Personnalisée" = "manuel"),
+      selected = "auto"),
+    shiny::conditionalPanel(
+      condition = sprintf("input['%s'] == 'manuel'", mode_id),
+      shiny::fluidRow(
+        shiny::column(6, shiny::numericInput(ns(paste0(prefix, "PartTrain")),
+          "Entraînement (%)", value = prop[["entrainement"]],
+          min = HSTAT_PARTITION_ENTRAINEMENT[1], max = HSTAT_PARTITION_ENTRAINEMENT[2],
+          step = 5)),
+        shiny::column(6, shiny::numericInput(ns(paste0(prefix, "PartVal")),
+          "Validation (%)", value = prop[["validation"]],
+          min = HSTAT_PARTITION_MIN_PCT, max = 100 - HSTAT_PARTITION_ENTRAINEMENT[1] -
+            HSTAT_PARTITION_MIN_PCT, step = 5))),
+      shiny::tags$small(class = "hstat-partition-aide",
+        "Le test reçoit le reste : 100 % moins l'entraînement et la validation.")),
+    shiny::uiOutput(ns(paste0(prefix, "PartResume"))))
+}
+
+# Proposition, lecture et resume de la partition, pour un module.
+# `n_fun` rend le nombre d'observations exploitables avec les reglages
+# courants (NULL tant qu'il n'est pas connu). Rend un reactif qui lit la
+# partition retenue : list(ok, parts, effectifs, motif, mode, n).
+hstat_partition_serveur <- function(input, output, session, prefix, n_fun,
+                                    chrono = FALSE) {
+  id <- function(s) paste0(prefix, s)
+  n_courant <- shiny::reactive({
+    n <- tryCatch(n_fun(), error = function(e) NULL)
+    if (is.null(n) || !is.finite(n)) NULL else as.integer(n)
+  })
+  # Passer en mode personnalise part de la proposition courante.
+  shiny::observeEvent(input[[id("PartMode")]], {
+    if (!identical(input[[id("PartMode")]], "manuel")) return()
+    prop <- hstat_partition_proposee(n_courant() %||% 1000)
+    shiny::updateNumericInput(session, id("PartTrain"), value = prop[["entrainement"]])
+    shiny::updateNumericInput(session, id("PartVal"), value = prop[["validation"]])
+  }, ignoreInit = TRUE)
+  lire <- shiny::reactive({
+    n <- n_courant()
+    p <- hstat_partition_parts(input[[id("PartMode")]] %||% "auto",
+                               input[[id("PartTrain")]], input[[id("PartVal")]],
+                               n %||% 1000)
+    p$n <- n
+    p$effectifs <- NULL
+    if (isTRUE(p$ok) && !is.null(n)) {
+      e <- hstat_partition_effectifs(n, p$parts)
+      if (isTRUE(e$ok)) p$effectifs <- e$effectifs
+      else { p$ok <- FALSE; p$motif <- e$motif }
+    }
+    p
+  })
+  output[[id("PartResume")]] <- shiny::renderUI(
+    hstat_partition_resume_ui(lire(), chrono = chrono))
+  lire
+}
+
+# Resume de la partition : les trois parts, leurs effectifs et leur role.
+hstat_partition_resume_ui <- function(p, chrono = FALSE) {
+  if (!isTRUE(p$ok) && !is.null(p$motif))
+    return(shiny::div(class = "callout callout-warning hstat-partition-resume",
+                      shiny::icon("triangle-exclamation"), " ", p$motif))
+  if (is.null(p$parts)) return(NULL)
+  roles <- c(entrainement = tr("ajuste le modèle"),
+             validation = tr("choisit les réglages et le modèle"),
+             test = tr("mesure la performance finale"))
+  noms <- c(entrainement = tr("Jeu d'entraînement"), validation = tr("Jeu de validation"),
+            test = tr("Jeu de test"))
+  cases <- lapply(HSTAT_PARTITION_JEUX, function(j) {
+    shiny::div(class = paste0("hstat-partition-jeu hstat-partition-", j),
+      shiny::div(class = "hstat-partition-pct", sprintf("%s %%", format(p$parts[[j]]))),
+      shiny::div(class = "hstat-partition-titre", noms[[j]]),
+      if (!is.null(p$effectifs))
+        shiny::div(class = "hstat-partition-n",
+                   trf("%s observations", format(p$effectifs[[j]], big.mark = " "))),
+      shiny::div(class = "hstat-partition-role", roles[[j]]))
+  })
+  entete <- if (identical(p$mode, "manuel")) tr("Partition personnalisée.")
+    else if (!is.null(p$n))
+      trf("Partition proposée pour %s observations exploitables.",
+          format(p$n, big.mark = " "))
+    else tr("Partition proposée ; les effectifs s'affichent une fois les variables choisies.")
+  shiny::div(class = "hstat-partition-resume",
+    shiny::div(class = "hstat-partition-entete", entete),
+    shiny::div(class = "hstat-partition-jeux", cases),
+    shiny::tags$small(class = "hstat-partition-aide",
+      if (chrono) tr("Les trois jeux se suivent dans le temps : le test porte sur les dernières observations.")
+      else tr("Le tirage suit la graine aléatoire ; une cible qualitative est répartie classe par classe.")))
+}
+
+# Courbe d'apprentissage : perte d'entrainement et de validation par epoque,
+# et l'epoque retenue (perte de validation minimale) en pointille.
+hstat_courbe_pertes <- function(pertes, pertes_val = NULL, meilleure = 0L,
+                                col = "#8e44ad", titre = "Courbe d'apprentissage",
+                                y_lab = "Perte moyenne") {
+  ep <- seq_along(pertes)
+  n_tr <- tr("Entraînement (perte)"); n_va <- tr("Validation (perte)")
+  d <- data.frame(epoque = ep, perte = pertes, jeu = n_tr)
+  if (length(pertes_val) == length(pertes))
+    d <- rbind(d, data.frame(epoque = ep, perte = pertes_val, jeu = n_va))
+  d$jeu <- factor(d$jeu, levels = c(n_tr, n_va))
+  g <- ggplot2::ggplot(d, ggplot2::aes(epoque, perte, color = jeu)) +
+    ggplot2::geom_line(linewidth = 0.8, na.rm = TRUE) +
+    ggplot2::scale_color_manual(values = stats::setNames(c(col, "#e67e22"), c(n_tr, n_va)),
+                                drop = TRUE) +
+    ggplot2::labs(title = tr(titre), x = tr("Époque"), y = tr(y_lab), color = NULL) +
+    ggplot2::theme_minimal(base_size = 12) +
+    ggplot2::theme(legend.position = "bottom")
+  if (isTRUE(meilleure > 0))
+    g <- g + ggplot2::geom_vline(xintercept = meilleure, linetype = "dashed",
+                                 color = "#5f6b7a")
+  g
+}
+
+# Metriques de validation et de test cote a cote : une ligne par metrique,
+# l'interpretation est celle du test.
+hstat_metriques_val_test <- function(val, test) {
+  if (is.null(val) || !"Valeur" %in% names(val)) return(test)
+  out <- test
+  out$Valeur <- NULL
+  out <- data.frame(Metrique = test$Metrique,
+                    Validation = val$Valeur[match(test$Metrique, val$Metrique)],
+                    Test = test$Valeur,
+                    out[setdiff(names(out), "Metrique")],
+                    check.names = FALSE, stringsAsFactors = FALSE)
+  out
+}
+
 # Interpretation automatique d'une valeur de R2
 .hstat_interp_r2 <- function(r2) {
   if (!is.finite(r2)) return("Non calculable sur ces données.")
@@ -9423,14 +9673,19 @@ hstat_metrics_cls <- function(obs, pred, prob = NULL) {
 
 # Interpretation globale automatique d'un modele
 hstat_model_interpretation <- function(task, metrics_df, model_label,
-                                       n_train, n_test, notes = NULL) {
+                                       n_train, n_test, notes = NULL,
+                                       n_val = NULL) {
   get_v <- function(m) {
     i <- match(m, metrics_df$Metrique)
     if (is.na(i)) NA_real_ else metrics_df$Valeur[i]
   }
-  head_txt <- trf(
+  head_txt <- if (is.null(n_val)) trf(
     "Le modèle %s a été entraîné sur %s observation(s) puis évalué sur %s observation(s) de test jamais vues pendant l'entraînement : les métriques ci-dessus reflètent donc sa capacité de généralisation, pas sa mémoire.",
     model_label, format(n_train, big.mark = " "), format(n_test, big.mark = " "))
+  else trf(
+    "Le modèle %s a été entraîné sur %s observation(s), réglé sur %s observation(s) de validation, puis évalué sur %s observation(s) de test restées à l'écart de l'entraînement et du réglage : les métriques de test reflètent donc sa capacité de généralisation, pas sa mémoire.",
+    model_label, format(n_train, big.mark = " "), format(n_val, big.mark = " "),
+    format(n_test, big.mark = " "))
   core <- if (identical(task, "regression")) {
     r2 <- get_v("R2"); mape <- get_v("MAPE (%)")
     paste0(.hstat_interp_r2(r2), " ", .hstat_interp_mape(mape))

@@ -44,9 +44,7 @@ mod_timeseries_ui <- function(id) {
                      selected = 12)),
             shiny::column(6, shiny::numericInput(ns("tsFreqCustom"),
                      "…ou fréquence libre", value = NULL, min = 1, step = 1))),
-          shiny::fluidRow(
-            shiny::column(6, shiny::numericInput(ns("tsTestN"), "Taille du jeu de test",
-                                   value = 12, min = 2, step = 1))),
+          hstat_partition_ui(ns, "ts", chrono = TRUE),
           shiny::checkboxGroupInput(ns("tsModels"), "Modèles à comparer",
             choices = .ts_catalog(),
             selected = c("naive", "ses", "ets", "arima", "theta")),
@@ -75,8 +73,7 @@ mod_timeseries_ui <- function(id) {
           shiny::actionButton(ns("tsRun"), "Entraîner et comparer",
                        icon = shiny::icon("play"), class = "btn-primary"),
           shiny::tags$small(style = "color:#6b7280; display:block; margin-top:8px;",
-            "Les valeurs manquantes internes sont interpolées ; chaque modèle est ",
-            "évalué sur les dernières observations mises de côté (jeu de test).")),
+            "Les valeurs manquantes internes sont interpolées. Chaque modèle est ajusté sur l'entraînement et classé sur sa prévision de la validation ; il est ensuite réajusté sur l'entraînement et la validation réunis, puis évalué sur sa prévision du test.")),
       shinydashboard::box(title = shiny::tagList(shiny::icon("trophy"), " Comparaison des modèles"),
           status = "success", width = 8, solidHeader = TRUE,
           withSpinner(DT::dataTableOutput(ns("tsCompare"))),
@@ -176,7 +173,7 @@ mod_timeseries_server <- function(id, values) {
       else as.integer(input$tsFreq %||% 1)
     })
 
-    build_series <- function(df) {
+    build_series <- function(df, notifier = TRUE) {
       y <- suppressWarnings(as.numeric(df[[input$tsVar]]))
       row_idx <- seq_along(y)
       dts <- NULL
@@ -186,7 +183,7 @@ mod_timeseries_server <- function(id, values) {
                else hstat_date_auto(raw)$dates
         if (all(is.na(dts))) {
           dts <- NULL
-          shiny::showNotification(
+          if (notifier) shiny::showNotification(
             trf("La colonne « %s » n'a pas pu être lue comme une date : l'axe porte le rang de l'observation.",
                 input$tsDate),
             type = "warning", duration = 8)
@@ -194,7 +191,7 @@ mod_timeseries_server <- function(id, values) {
         # UNE LIGNE SANS DATE N'A PAS DE PLACE DANS LA SERIE.
         if (!is.null(dts) && anyNA(dts)) {
           sans <- is.na(dts)
-          shiny::showNotification(
+          if (notifier) shiny::showNotification(
             trf("%d ligne(s) écartée(s) : date illisible dans la colonne « %s ».",
                 sum(sans), input$tsDate),
             type = "warning", duration = 8)
@@ -349,6 +346,13 @@ mod_timeseries_server <- function(id, values) {
         stop("Modèle inconnu : ", idm))
     }
 
+    # Partition entraînement / validation / test, dans l'ordre du temps
+    partition <- hstat_partition_serveur(input, output, session, "ts", function() {
+      df <- values$cleanData
+      if (is.null(df) || !nzchar(input$tsVar %||% "")) return(NULL)
+      length(build_series(df, notifier = FALSE)$y)
+    }, chrono = TRUE)
+
     # Entraînement + comparaison
     fits <- shiny::eventReactive(input$tsRun, {
       df <- values$cleanData
@@ -359,10 +363,19 @@ mod_timeseries_server <- function(id, values) {
                     if (inherits(ser, "error")) conditionMessage(ser) else ""))
       y <- ser$y
       n <- length(y)
-      n_test <- max(2, min(hstat_finite(input$tsTestN, 12), floor(n / 3)))
-      train <- stats::window(y, end = stats::time(y)[n - n_test])
+      part <- partition()
+      shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
+      eff <- hstat_partition_effectifs(n, part$parts)
+      shiny::validate(shiny::need(isTRUE(eff$ok), eff$motif %||% ""))
+      n_tr <- eff$effectifs[["entrainement"]]; n_va <- eff$effectifs[["validation"]]
+      n_test <- eff$effectifs[["test"]]
+      n_av <- n_tr + n_va                      # entraînement + validation
+      train <- stats::window(y, end = stats::time(y)[n_tr])
+      train_val <- stats::window(y, end = stats::time(y)[n_av])
+      val   <- as.numeric(y)[n_tr + seq_len(n_va)]
       test  <- as.numeric(utils::tail(as.numeric(y), n_test))
-      dtr   <- if (!is.null(ser$dates)) utils::head(ser$dates, n - n_test) else NULL
+      tete  <- function(x, k) if (is.null(x)) NULL else utils::head(x, k)
+      morceau <- function(x, ii) if (is.null(x)) NULL else x[ii]
       cat_all <- .ts_catalog()
       ids <- input$tsModels %||% character(0)
       shiny::validate(shiny::need(length(ids) > 0, "Sélectionnez au moins un modèle."))
@@ -385,25 +398,34 @@ mod_timeseries_server <- function(id, values) {
           idm <- ids[i]
           shiny::incProgress(1 / length(ids), detail = names(cat_all)[match(idm, cat_all)])
           res[[idm]] <- tryCatch({
-            r <- fit_one(idm, train, h = n_test, dates_train = dtr,
-                         expo = if (is.null(expo_ser)) NULL
-                                else utils::head(expo_ser, n - n_test),
+            # MASE : MAE / MAE du naïf (saisonnier si possible) sur la série ajustée
+            mase_de <- function(ajuste, obs, pred) {
+              fq <- stats::frequency(ajuste)
+              lag <- if (fq > 1 && length(ajuste) > fq) fq else 1
+              scale <- mean(abs(diff(as.numeric(ajuste), lag = lag)))
+              if (is.finite(scale) && scale > 0) mean(abs(obs - pred)) / scale else NA_real_
+            }
+            # Validation : ajusté sur l'entraînement, prévoit la validation.
+            rv <- fit_one(idm, train, h = n_va, dates_train = tete(ser$dates, n_tr),
+                          expo = tete(expo_ser, n_tr),
+                          expo_future = morceau(expo_ser, n_tr + seq_len(n_va)))
+            pred_val <- as.numeric(rv$fc$mean)
+            # Test : réajusté sur entraînement + validation, prévoit le test.
+            r <- fit_one(idm, train_val, h = n_test, dates_train = tete(ser$dates, n_av),
+                         expo = tete(expo_ser, n_av),
                          expo_future = if (is.null(expo_ser)) NULL
                                        else utils::tail(expo_ser, n_test))
             pred <- as.numeric(r$fc$mean)
-            mets <- hstat_metrics_reg(test, pred)
-            # MASE : MAE / MAE du naïf (saisonnier si possible) sur le train
-            lag  <- if (stats::frequency(train) > 1 &&
-                        length(train) > stats::frequency(train)) stats::frequency(train) else 1
-            scale <- mean(abs(diff(as.numeric(train), lag = lag)))
-            mase <- if (is.finite(scale) && scale > 0)
-              mean(abs(test - pred)) / scale else NA_real_
-            list(ok = TRUE, fc = r$fc, aic = r$aic, metrics = mets,
-                 mase = mase, pred = pred)
+            list(ok = TRUE, fc = r$fc, aic = r$aic,
+                 metrics = hstat_metrics_reg(test, pred),
+                 metrics_val = hstat_metrics_reg(val, pred_val),
+                 mase = mase_de(train_val, test, pred),
+                 mase_val = mase_de(train, val, pred_val), pred = pred)
           }, error = function(e) list(ok = FALSE, err = conditionMessage(e)))
         }
       })
-      list(res = res, y = y, train = train, test = test, n_test = n_test,
+      list(res = res, y = y, train = train, train_val = train_val, val = val,
+           test = test, n_val = n_va, n_test = n_test, parts = part$parts,
            dates = ser$dates, labels = cat_all, expo = expo_ser)
     })
 
@@ -414,18 +436,23 @@ mod_timeseries_server <- function(id, values) {
         r <- f$res[[idm]]
         lab <- names(f$labels)[match(idm, f$labels)]
         if (!isTRUE(r$ok))
-          return(data.frame(Modele = lab, RMSE = NA, MAE = NA, `MAPE (%)` = NA,
-                            MASE = NA, AIC = NA, Statut = trf("Échec : %s", r$err),
-                            check.names = FALSE))
-        v <- function(m) { i <- match(m, r$metrics$Metrique)
-                           if (is.na(i)) NA else r$metrics$Valeur[i] }
-        data.frame(Modele = lab, RMSE = v("RMSE"), MAE = v("MAE"),
+          return(data.frame(Modele = lab, `RMSE (validation)` = NA, RMSE = NA,
+                            MAE = NA, `MAPE (%)` = NA, MASE = NA, AIC = NA,
+                            Statut = trf("Échec : %s", r$err), check.names = FALSE))
+        v <- function(m, d = r$metrics) { i <- match(m, d$Metrique)
+                                          if (is.na(i)) NA else d$Valeur[i] }
+        data.frame(Modele = lab, `RMSE (validation)` = v("RMSE", r$metrics_val),
+                   RMSE = v("RMSE"), MAE = v("MAE"),
                    `MAPE (%)` = v("MAPE (%)"), MASE = round(r$mase, 4),
                    AIC = if (is.finite(r$aic)) round(r$aic, 1) else NA,
                    Statut = "OK", check.names = FALSE)
       })
       out <- do.call(rbind, rows)
-      out[order(out$RMSE), , drop = FALSE]
+      # Le classement se fait sur la validation ; le test mesure la performance.
+      out <- out[order(out[["RMSE (validation)"]]), , drop = FALSE]
+      names(out)[names(out) %in% c("RMSE", "MAE", "MAPE (%)", "MASE")] <-
+        paste(names(out)[names(out) %in% c("RMSE", "MAE", "MAPE (%)", "MASE")], "(test)")
+      out
     })
 
     output$tsCompare <- DT::renderDataTable({
@@ -436,14 +463,16 @@ mod_timeseries_server <- function(id, values) {
                                 "series_temporelles_comparaison")
 
     output$tsBest <- shiny::renderUI({
-      d <- comp_df(); d <- d[d$Statut == "OK" & is.finite(d$RMSE), , drop = FALSE]
+      d <- comp_df()
+      d <- d[d$Statut == "OK" & is.finite(d[["RMSE (validation)"]]), , drop = FALSE]
       if (nrow(d) == 0) return(NULL)
       shiny::div(class = "callout callout-info", style = "margin-top:10px;",
           shiny::icon("trophy"),
-          shiny::strong(trf(" Meilleur modèle sur le jeu de test : %s ", d$Modele[1])),
-          trf("(RMSE = %s, MAPE = %s %%). Le classement repose sur l'erreur de ",
-                  format(d$RMSE[1], big.mark = " "), d$`MAPE (%)`[1]),
-          "prévision hors échantillon, le critère le plus honnête pour comparer des modèles.")
+          shiny::strong(trf(" Meilleur modèle : %s ", d$Modele[1])),
+          trf("(RMSE : %s en validation, %s en test ; MAPE de test : %s %%). ",
+              format(d[["RMSE (validation)"]][1], big.mark = " "),
+              format(d[["RMSE (test)"]][1], big.mark = " "), d[["MAPE (%) (test)"]][1]),
+          "Le modèle est choisi sur sa prévision de la validation ; sa performance est mesurée sur sa prévision du test, la dernière partie de la série.")
     })
 
     shiny::observeEvent(fits(), {
@@ -522,11 +551,12 @@ mod_timeseries_server <- function(id, values) {
 
     # Métriques + interprétation
     output$tsMetrics <- DT::renderDataTable({
-      DT::datatable(cur()$r$metrics, rownames = FALSE,
-                    options = list(dom = "t", scrollX = TRUE))
+      DT::datatable(hstat_metriques_val_test(cur()$r$metrics_val, cur()$r$metrics),
+                    rownames = FALSE, options = list(dom = "t", scrollX = TRUE))
     })
     hstat_export_table_handlers(output, "tsMet",
-      function() cur()$r$metrics, "series_temporelles_metriques",
+      function() hstat_metriques_val_test(cur()$r$metrics_val, cur()$r$metrics),
+      "series_temporelles_metriques",
       details_fun = function() {
         c0 <- cur(); f <- c0$f; r <- c0$r
         hstat_details_techniques(
@@ -534,7 +564,10 @@ mod_timeseries_server <- function(id, values) {
           "Variable"               = input$tsVar,
           "Longueur de serie"      = length(f$y),
           "Observations (apprentissage)" = length(f$train),
+          "Observations (validation)" = f$n_val,
           "Observations (test)"    = f$n_test,
+          "Partition (%)"          = sprintf("%s / %s / %s", f$parts[["entrainement"]],
+                                             f$parts[["validation"]], f$parts[["test"]]),
           "Frequence saisonniere"  = stats::frequency(f$y),
           "AIC"                    = r$aic,
           "MASE"                   = r$mase)
@@ -544,12 +577,14 @@ mod_timeseries_server <- function(id, values) {
       c0 <- cur()
       txt <- hstat_model_interpretation(
         "regression", c0$r$metrics, c0$label,
-        n_train = length(c0$f$train), n_test = c0$f$n_test,
-        notes = trf("La MASE vaut %s : %s",
-          round(c0$r$mase, 3),
-          if (!is.finite(c0$r$mase)) "non calculable."
-          else if (c0$r$mase < 1) tr("le modèle bat la prévision naïve — il apporte une vraie valeur ajoutée.")
-          else tr("le modèle ne fait pas mieux qu'une prévision naïve — à reconsidérer.")))
+        n_train = length(c0$f$train), n_test = c0$f$n_test, n_val = c0$f$n_val,
+        notes = c(
+          tr("Pour le test, le modèle est réajusté sur l'entraînement et la validation réunis, puis prévoit les dernières observations de la série."),
+          trf("La MASE vaut %s : %s",
+            round(c0$r$mase, 3),
+            if (!is.finite(c0$r$mase)) "non calculable."
+            else if (c0$r$mase < 1) tr("le modèle bat la prévision naïve — il apporte une vraie valeur ajoutée.")
+            else tr("le modèle ne fait pas mieux qu'une prévision naïve — à reconsidérer."))))
       shiny::div(class = "callout callout-info", style = "margin-top:10px;",
           shiny::icon("lightbulb"), shiny::strong(" Interprétation : "), txt)
     })

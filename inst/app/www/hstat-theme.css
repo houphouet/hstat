@@ -608,6 +608,24 @@ a:hover { color: var(--accent); }
 ::-webkit-scrollbar-track { background: transparent; }
 
 /* PAGE D'ACCUEIL : une presentation de l'application */
+/* Partition entrainement / validation / test (Modelisation & prediction) */
+.hstat-partition { margin: 4px 0 10px; }
+.hstat-partition-aide { display: block; color: var(--ink3); margin-top: 4px; }
+.hstat-partition-resume { margin-top: 6px; }
+.hstat-partition-entete { font-size: 12.5px; color: var(--ink2); margin-bottom: 6px; }
+.hstat-partition-jeux { display: flex; gap: 6px; flex-wrap: wrap; }
+.hstat-partition-jeu { flex: 1 1 90px; min-width: 0; border: 1px solid var(--line);
+  border-top-width: 3px; border-radius: var(--radius); padding: 6px 8px;
+  background: var(--paper); }
+.hstat-partition-entrainement { border-top-color: var(--accent); }
+.hstat-partition-validation { border-top-color: var(--quali); }
+.hstat-partition-test { border-top-color: var(--mixte); }
+.hstat-partition-pct { font-size: 20px; font-weight: 600; line-height: 1.15; color: var(--ink);
+  font-variant-numeric: tabular-nums; }
+.hstat-partition-titre { font-weight: 600; font-size: 12px; color: var(--ink); line-height: 1.25; }
+.hstat-partition-n { font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.hstat-partition-role { font-size: 11.5px; color: var(--ink3); line-height: 1.3; margin-top: 2px; }
+
 .hstat-accueil { display: block; width: 100%; max-width: 1200px; }
 .hstat-accueil > * + * { margin-top: 36px; }
 .hstat-accueil-bloc { width: 100%; }
