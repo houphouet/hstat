@@ -27999,3 +27999,117 @@ test_that("Aucune signature de fonction du paquet ne porte de caractere non ASCI
   p <- lk$plotfns[[1]]()
   expect_match(p$labels$title, "Échelle", fixed = TRUE)
 })
+
+test_that("Refonte : chaque entree du menu a son en-tete de page, et reciproquement", {
+  root <- .hstat_repo_root()
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE,
+                        encoding = "UTF-8"), collapse = "\n")
+  menu <- regmatches(ux, gregexpr('menuItem\\("[^"]+", tabName = "[^"]+"', ux))[[1]]
+  onglets <- sub('.*tabName = "([^"]+)"$', "\\1", menu)
+  expect_setequal(setdiff(onglets, "accueil"), names(HSTAT_PAGES))
+  # Le titre de la page est celui du menu : deux libelles finiraient par diverger.
+  libelles <- sub('menuItem\\("([^"]+)".*', "\\1", menu)
+  names(libelles) <- onglets
+  for (o in names(HSTAT_PAGES))
+    expect_identical(HSTAT_PAGES[[o]]$titre, unname(libelles[o]), info = o)
+  # Chaque onglet pose son en-tete, une seule fois.
+  src <- paste(unlist(lapply(.hstat_sources_app(), readLines, warn = FALSE,
+                             encoding = "UTF-8")), collapse = "\n")
+  for (o in names(HSTAT_PAGES))
+    expect_equal(lengths(regmatches(src, gregexpr(sprintf('hstat_page_tete("%s")', o),
+                                                  src, fixed = TRUE))), 1L, info = o)
+  h <- as.character(hstat_page_tete("tests"))
+  expect_match(h, "<h1>Tests statistiques</h1>", fixed = TRUE)
+  expect_error(hstat_page_tete("inexistant"), "inexistant")
+})
+
+test_that("Accueil : le profil et les suggestions viennent de la structure, sans rien inventer", {
+  d <- data.frame(poids = c(4.2, 5.1, NA, 6.3), groupe = c("a", "b", "a", "b"),
+                  date = as.Date("2026-01-01") + 0:3, stringsAsFactors = FALSE)
+  pr <- hstat_accueil_profil(d)
+  expect_identical(pr$types, c("num", "fac", "date"))
+  expect_equal(c(pr$n, pr$p, pr$na), c(4, 3, 1))
+  s <- hstat_accueil_suggestions(pr)
+  ong <- vapply(s, `[[`, "", "onglet")
+  # Un numerique et un facteur : la comparaison de groupes vient en tete.
+  expect_identical(ong[1], "tests")
+  expect_match(s[[1]]$desc, "poids", fixed = TRUE)
+  expect_match(s[[1]]$desc, "groupe", fixed = TRUE)
+  # Une valeur manquante fait proposer le nettoyage ; une date, les series.
+  expect_true(all(c("clean", "timeseries") %in% ong))
+  # Une seule variable numerique : ni correlations ni ACP.
+  expect_false(any(c("corrélation", "multivariate") %in% ong))
+  # Toute suggestion mene a un onglet qui existe.
+  expect_true(all(ong %in% names(HSTAT_PAGES)))
+  # Accord du nombre : une valeur manquante, au singulier.
+  expect_match(s[[which(ong == "clean")]]$desc, "^1 valeur manquante ")
+  # Une chaine a valeurs uniques nombreuses est du texte, pas un facteur.
+  expect_identical(hstat_accueil_type(as.character(seq_len(HSTAT_ACCUEIL_MODALITES_MAX + 1))), "txt")
+  expect_null(hstat_accueil_profil(NULL))
+  expect_length(hstat_accueil_suggestions(NULL), 0L)
+})
+
+test_that("Accueil : la page se construit avec et sans donnees, et le parcours ne s'invente pas", {
+  vide <- as.character(hstat_accueil_page(NULL))
+  expect_match(vide, 'data-hstat-aller="load"', fixed = TRUE)
+  expect_false(grepl("hstat-fait", vide, fixed = TRUE))
+  plein <- as.character(hstat_accueil_page(datasets::PlantGrowth, "PlantGrowth"))
+  # Seul le chargement est constate : une etape faite, pas davantage.
+  expect_equal(lengths(regmatches(plein, gregexpr('class="hstat-fait"', plein, fixed = TRUE))), 1L)
+  expect_match(plein, "hstat-suggestion-une", fixed = TRUE)
+  expect_match(plein, "PlantGrowth", fixed = TRUE)
+  # Le pluriel suit le nombre : « 1 variable numérique », jamais « variable(s) ».
+  expect_match(plein, "1 variable numérique, 1 qualitative et 0 date.", fixed = TRUE)
+  expect_false(grepl("(s)", plein, fixed = TRUE))
+  # Le module rend la page depuis l'etat de session.
+  vals <- shiny::reactiveValues(data = datasets::PlantGrowth,
+                                filteredData = datasets::PlantGrowth, sourceNom = "PlantGrowth")
+  shiny::testServer(mod_accueil_server, args = list(values = vals), {
+    h <- output$page$html
+    expect_match(h, "Comparer des groupes", fixed = TRUE)
+  })
+})
+
+test_that("Accueil : la pastille du bandeau dit le jeu charge, ou son absence", {
+  expect_match(as.character(hstat_jeu_pastille(NULL)), "hstat-jeu-vide", fixed = TRUE)
+  p <- as.character(hstat_jeu_pastille(datasets::iris, "iris"))
+  expect_match(p, "150 × 5", fixed = TRUE)
+  # En mode hors-memoire, les dimensions sont celles du fichier entier.
+  p2 <- as.character(hstat_jeu_pastille(utils::head(datasets::iris, 10), "gros",
+                                        n_total = 2e6, p_total = 5))
+  expect_match(p2, "2 000 000 × 5", fixed = TRUE)
+  expect_match(as.character(hstat_logo()), "hstat-logo-version", fixed = TRUE)
+})
+
+test_that("Refonte : aucun degrade, et le theme sombre redefinit chaque jeton du clair", {
+  root <- .hstat_repo_root()
+  for (f in .hstat_sources_app()) {
+    if (grepl("mod_coding", f)) next   # la legende d'une echelle de couleurs est un degrade de donnees
+    src <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    expect_false(any(grepl("linear-gradient", src, fixed = TRUE)), info = basename(f))
+  }
+  css <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-theme.css"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  jetons <- function(bloc) {
+    i <- regexpr(bloc, css, fixed = TRUE)
+    corps <- sub("\\}.*", "", substring(css, i))
+    unique(regmatches(corps, gregexpr("--[a-z0-9-]+(?=:)", corps, perl = TRUE))[[1]])
+  }
+  clair <- jetons(":root,")
+  sombre <- jetons("body.hstat-dark {")
+  expect_gt(length(clair), 30L)
+  expect_setequal(setdiff(clair, c("--radius", "--radius-lg", "--serif", "--sans", "--mono")), sombre)
+  # Shiny ajoute `btn-default` a tout bouton : une regle sombre sur cette classe
+  # ecraserait la couleur de famille (vert, bleu, ocre) de chaque bouton.
+  expect_false(grepl("hstat-dark .btn-default", css, fixed = TRUE))
+  # Le bandeau et la barre laterale lisent les jetons : plus de bleu d'AdminLTE.
+  for (bleu in c("#28699a", "#222d32", "#225a85", "#1a2226"))
+    expect_false(grepl(bleu, css, fixed = TRUE), info = bleu)
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl('hstat_asset("hstat-ui.js")', ux, fixed = TRUE))
+  js <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-ui.js"), warn = FALSE),
+              collapse = "\n")
+  # Le theme est retenu, Ctrl K ouvre la recherche, un lien mene a un onglet.
+  for (m in c('CLE_THEME = "hstat-theme"', "ev.ctrlKey || ev.metaKey", "data-hstat-aller"))
+    expect_true(grepl(m, js, fixed = TRUE), info = m)
+})

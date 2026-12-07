@@ -5,11 +5,11 @@
 .mv_theme <- function(cat) {
   switch(cat,
     quanti = list(main = "#3c8dbc", bg = "#e8f2fc", border = "#b8daf0",
-                  status = "primary", grad = "linear-gradient(135deg,#3c8dbc,#367fa9)"),
+                  status = "primary", grad = "#2556ab"),
     quali  = list(main = "#e67e22", bg = "#fdf2e6", border = "#f5cba0",
-                  status = "warning", grad = "linear-gradient(135deg,#e67e22,#d35400)"),
+                  status = "warning", grad = "#8a520c"),
     mixte  = list(main = "#00a65a", bg = "#e6f5ee", border = "#aedec9",
-                  status = "success", grad = "linear-gradient(135deg,#00a65a,#008d4c)"))
+                  status = "success", grad = "#17774f"))
 }
 
 .mv_info_panel <- function(key, cat, principes, objectifs, taille, variables) {
@@ -120,14 +120,26 @@ ui <- shinydashboard::dashboardPage(
   # LE TITRE DE L'ONGLET SE DECLARE, IL NE SE DEDUIT PAS DU BANDEAU.
   title = "HStat",
   shinydashboard::dashboardHeader(
-    title = shiny::span(
-      style = "display:inline-flex; align-items:baseline; gap:9px;",
-      shiny::span(shiny::icon("flask"), style = "font-size:17px;"),
-      shiny::span("HStat", style = "font-family:'IBM Plex Sans',sans-serif; font-weight:600;"),
-    ),
+    title = hstat_logo(),
     titleWidth = 300,
-    # Outils du bandeau (comme la maquette) : graine aleatoire, Aide, Reinitialiser,
-    # puis la bascule de theme.
+    # Le jeu de donnees charge, puis la recherche d'un module (Ctrl K).
+    shiny::tags$li(class = "dropdown hstat-jeu-li",
+      shiny::uiOutput("hstatJeuPastille", inline = TRUE)),
+    shiny::tags$li(class = "dropdown hstat-recherche-li",
+      shiny::div(class = "hstat-recherche",
+        shiny::tags$label(class = "hstat-recherche-champ",
+          shiny::icon("magnifying-glass"),
+          shiny::tags$input(id = "hstatRecherche", type = "search", autocomplete = "off",
+            role = "combobox", `aria-expanded` = "false", `aria-controls` = "hstatRechercheListe",
+            `aria-autocomplete` = "list",
+            placeholder = "Chercher un module : ANOVA, ACP, DL50…",
+            `aria-label` = "Chercher un module"),
+          shiny::tags$kbd("Ctrl K")),
+        shiny::tags$ul(id = "hstatRechercheListe", class = "hstat-recherche-liste",
+                       role = "listbox", hidden = NA),
+        shiny::tags$span(id = "hstatRechercheRien", hidden = NA,
+                         "Aucun module ne correspond."))),
+    # Outils du bandeau : graine aleatoire, Aide, Reinitialiser.
     shiny::tags$li(class = "dropdown hstat-header-tools",
       shiny::div(class = "hstat-seed",
         shiny::tags$label(`for` = "globalSeed", "Graine"),
@@ -137,20 +149,19 @@ ui <- shinydashboard::dashboardPage(
     # Bascule de langue.
     shiny::tags$li(class = "dropdown",
       shiny::div(class = "hstat-theme-toggle", `data-hstat-notranslate` = NA,
-        shiny::tags$span(class = "seg active", id = "hstatLangFr",
+        shiny::tags$span(class = "seg active", id = "hstatLangFr", role = "button", tabindex = "0",
           onclick = "window.hstatSetLangue && hstatSetLangue('fr');this.classList.add('active');document.getElementById('hstatLangEn').classList.remove('active');",
           "FR"),
-        shiny::tags$span(class = "seg", id = "hstatLangEn",
+        shiny::tags$span(class = "seg", id = "hstatLangEn", role = "button", tabindex = "0",
           onclick = "window.hstatSetLangue && hstatSetLangue('en');this.classList.add('active');document.getElementById('hstatLangFr').classList.remove('active');",
           "EN"))),
     shiny::tags$li(class = "dropdown",
       shiny::div(class = "hstat-theme-toggle",
+        # Le choix est retenu d'une visite a l'autre (hstat-ui.js).
         shiny::tags$span(class = "seg active", id = "hstatThemeLight",
-          onclick = "document.body.classList.remove('hstat-dark');document.body.classList.add('hstat-light');this.classList.add('active');document.getElementById('hstatThemeDark').classList.remove('active');",
-          "Clair"),
+          role = "button", tabindex = "0", `aria-pressed` = "true", "Clair"),
         shiny::tags$span(class = "seg", id = "hstatThemeDark",
-          onclick = "document.body.classList.remove('hstat-light');document.body.classList.add('hstat-dark');this.classList.add('active');document.getElementById('hstatThemeLight').classList.remove('active');",
-          "Sombre"))),
+          role = "button", tabindex = "0", `aria-pressed` = "false", "Sombre"))),
     shinydashboard::dropdownMenu(
       type = "notifications", 
       badgeStatus = "info",
@@ -165,6 +176,9 @@ ui <- shinydashboard::dashboardPage(
     width = 300,
     shinydashboard::sidebarMenu(
       id = "tabs",
+      shiny::tagAppendAttributes(
+        shinydashboard::menuItem("Accueil", tabName = "accueil", icon = shiny::icon("house")),
+        class = "hstat-menu-accueil"),
       shiny::tags$li(class = "header", `data-hstat-repli` = "1", "1. Préparation des données"),
       shinydashboard::menuItem("Chargement", tabName = "load", icon = shiny::icon("upload")),
       shinydashboard::menuItem("Exploration", tabName = "explore", icon = shiny::icon("binoculars")),
@@ -227,6 +241,8 @@ ui <- shinydashboard::dashboardPage(
       shiny::tags$script(src = hstat_asset("hstat-menu.js")),
       # Accessibilite commune : icones, etiquettes, lien d'evitement, retour en haut.
       shiny::tags$script(src = hstat_asset("hstat-a11y.js")),
+      # Theme memorise, recherche d'un module (Ctrl K), liens vers un onglet.
+      shiny::tags$script(src = hstat_asset("hstat-ui.js")),
       # Compteur anonyme d'ouvertures de l'application ; absent sur refus.
       hstat_stats_script(),
       # Dictionnaire de traduction.
@@ -484,8 +500,13 @@ ui <- shinydashboard::dashboardPage(
       "))
     ),
     shinydashboard::tabItems(
+      # Accueil : etat du jeu, analyses suggerees, tous les modules
+      shinydashboard::tabItem(tabName = "accueil",
+              mod_accueil_ui("accueil")
+      ),
       # Chargement
       shinydashboard::tabItem(tabName = "load",
+              hstat_page_tete("load"),
               shiny::fluidRow(
                 shinydashboard::box(title = "Charger données", status = "primary", width = 12, solidHeader = TRUE,
                     shiny::fileInput("file", "Choisir un fichier",
@@ -671,24 +692,29 @@ ui <- shinydashboard::dashboardPage(
       # Exploration
       
       shinydashboard::tabItem(tabName = "explore",
+              hstat_page_tete("explore"),
               mod_explore_ui("explore")
       ),
       # Nettoyage
       
       shinydashboard::tabItem(tabName = "clean",
+              hstat_page_tete("clean"),
               mod_clean_ui("clean")
       ),
       # Filtrage
       
       shinydashboard::tabItem(tabName = "filter",
+              hstat_page_tete("filter"),
               mod_filter_ui("filter")
       ),
       # Analyse descriptives
       shinydashboard::tabItem(tabName = "descriptive",
+              hstat_page_tete("descriptive"),
               mod_descriptive_ui("descriptive")),
       
       # Visualisation des données
       shinydashboard::tabItem(tabName = "visualization",
+              hstat_page_tete("visualization"),
               mod_viz_ui("visualization")),
       # 3. Analyses statistiques : Corrélations -> Tests -> Post-hoc -> Multivariées
       mod_correlation_ui("corrélation"),
@@ -697,6 +723,7 @@ ui <- shinydashboard::dashboardPage(
       # Analyses multivariees
       
       shinydashboard::tabItem(tabName = "multivariate",
+              hstat_page_tete("multivariate"),
               shiny::tags$style(shiny::HTML("
                 #multivariate .box-body, #multivariate p, #multivariate li { font-size: 14px; }
                 #multivariate .shiny-html-output { font-size: 14px; }
@@ -889,7 +916,7 @@ ui <- shinydashboard::dashboardPage(
                     
                     shiny::div(style = "margin-bottom:10px;",
                         shiny::div(
-                          style = "cursor:pointer; background:linear-gradient(135deg,#1565c0,#1976d2); color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
+                          style = "cursor:pointer; background:#2556ab; color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
                           onclick = "var c=document.getElementById('pca-info-body'); c.style.display=(c.style.display==='none'?'block':'none');",
                           shiny::icon("info-circle"), " Principes, objectifs & conditions de l'ACP ",
                           shiny::icon("chevron-down")
@@ -1144,7 +1171,7 @@ ui <- shinydashboard::dashboardPage(
                                                 shiny::verbatimTextOutput("pcaSummary")),
                                             shiny::hr(),
                                             # Export métriques ACP
-                                            shiny::div(style = "background: linear-gradient(135deg, #343a40 0%, #495057 100%); border-radius: 10px; padding: 18px; margin-top: 10px;",
+                                            shiny::div(style = "background: #161a20; border-radius: 10px; padding: 18px; margin-top: 10px;",
                                                 shiny::h4(style = "color: white; font-weight: bold; margin-top: 0; text-align: center;",
                                                    shiny::icon("file-export"), " Export des métriques ACP"),
                                                 shiny::p(style = "color: #aed6f1; font-size: 12px; text-align: center; margin-bottom: 12px;",
@@ -1177,7 +1204,7 @@ ui <- shinydashboard::dashboardPage(
                     
                                         shiny::div(style = "margin-bottom:10px;",
                                             shiny::div(
-                                              style = "cursor:pointer; background:linear-gradient(135deg,#2e7d32,#388e3c); color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
+                                              style = "cursor:pointer; background:#17774f; color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
                                               onclick = "var c=document.getElementById('hcpc-info-body'); c.style.display=(c.style.display==='none'?'block':'none');",
                                               shiny::icon("info-circle"), " Principes, objectifs & conditions de la HCPC ",
                                               shiny::icon("chevron-down")
@@ -1446,7 +1473,7 @@ ui <- shinydashboard::dashboardPage(
                                                 )
                                             ),
                                             # Export métriques HCPC
-                                            shiny::div(style = "background: linear-gradient(135deg, #0e6655 0%, #117a65 100%); border-radius: 10px; padding: 18px; margin-top: 20px;",
+                                            shiny::div(style = "background: #0b6a8a; border-radius: 10px; padding: 18px; margin-top: 20px;",
                                                 shiny::h4(style = "color: white; font-weight: bold; margin-top: 0; text-align: center;",
                                                    shiny::icon("file-export"), " Export des métriques HCPC / CAH"),
                                                 shiny::p(style = "color: #a9dfbf; font-size: 12px; text-align: center; margin-bottom: 12px;",
@@ -1476,7 +1503,7 @@ ui <- shinydashboard::dashboardPage(
                     
                                         shiny::div(style = "margin-bottom:12px;",
                                             shiny::div(
-                                              style = "cursor:pointer; background:linear-gradient(135deg,#1a237e,#283593); color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
+                                              style = "cursor:pointer; background:#2556ab; color:white; padding:8px 12px; border-radius:6px; font-weight:bold; font-size:13px; user-select:none;",
                                               onclick = "var c=document.getElementById('afd-info-body'); c.style.display=(c.style.display==='none'?'block':'none');",
                                               shiny::icon("info-circle"), " Principes, objectifs & conditions de l'AFD ",
                                               shiny::icon("chevron-down")
@@ -1744,7 +1771,7 @@ ui <- shinydashboard::dashboardPage(
                         shiny::tagList(shiny::icon("cogs"), " Détails techniques"),
                         shiny::br(),
                                             # Export métriques AFD
-                                            shiny::div(style = "background: linear-gradient(135deg, #641e16 0%, #922b21 100%); border-radius: 10px; padding: 18px; margin-top: 10px;",
+                                            shiny::div(style = "background: #b42318; border-radius: 10px; padding: 18px; margin-top: 10px;",
                                                 shiny::h4(style = "color: white; font-weight: bold; margin-top: 0; text-align: center;",
                                                    shiny::icon("file-export"), " Export des métriques AFD"),
                                                 shiny::p(style = "color: #f1948a; font-size: 12px; text-align: center; margin-bottom: 12px;",
@@ -1955,39 +1982,50 @@ ui <- shinydashboard::dashboardPage(
       mod_qualitative_ui("qualitative"),
       # Seuils d'efficacité
       shinydashboard::tabItem(tabName = "timeseries",
+              hstat_page_tete("timeseries"),
               mod_timeseries_ui("timeseries")
       ),
       shinydashboard::tabItem(tabName = "ml",
+              hstat_page_tete("ml"),
               mod_ml_ui("ml")
       ),
       shinydashboard::tabItem(tabName = "dl",
+              hstat_page_tete("dl"),
               mod_dl_ui("dl")
       ),
       shinydashboard::tabItem(tabName = "threshold",
+              hstat_page_tete("threshold"),
               mod_threshold_ui("threshold")
       ),
       shinydashboard::tabItem(tabName = "yield",
+              hstat_page_tete("yield"),
               mod_yield_ui("yield")
       ),
       shinydashboard::tabItem(tabName = "diversity",
+              hstat_page_tete("diversity"),
               mod_diversity_ui("diversity")
       ),
       shinydashboard::tabItem(tabName = "epidemio",
+              hstat_page_tete("epidemio"),
               mod_epidemio_ui("epidemio")
       ),
       shinydashboard::tabItem(tabName = "dosage",
+              hstat_page_tete("dosage"),
               mod_dosage_ui("dosage")
       ),
 
       shinydashboard::tabItem(tabName = "dl50",
+              hstat_page_tete("dl50"),
               mod_dl50_ui("dl50")
       ),
       shinydashboard::tabItem(tabName = "genetique",
+              hstat_page_tete("genetique"),
               mod_genetique_ui("genetique")
       ),
 
       # Citer HStat
       shinydashboard::tabItem(tabName = "cite",
+        hstat_page_tete("cite"),
         shiny::fluidRow(
           shinydashboard::box(
             title = shiny::tagList(shiny::icon("quote-right"), " Citer HStat"),

@@ -168,7 +168,8 @@ consistency check, then the full suite.
 │   │       ├── hstat-i18n.js       # FR/EN toggle applied to the rendered text
 │   │       ├── hstat-menu.js       # sidebar sections that unfold on hover and stay open on click
 │   │       ├── hstat-session.js    # session persistence: reconnect banner, keep-alive
-│   │       ├── hstat-theme.css
+│   │       ├── hstat-theme.css     # light and dark theme of the redesign
+│   │       ├── hstat-ui.js         # remembered theme, module search (Ctrl K), links to a tab
 │   │       ├── lib
 │   │       │   └── nouislider          # noUiSlider 7.0.10, the jQuery plugin DT expects (Debian ships v15)
 │   │       │       ├── jquery.nouislider.min.css
@@ -180,6 +181,7 @@ consistency check, then the full suite.
 ├── NAMESPACE
 ├── R
 │   ├── _disable_autoload.R         # stops Shiny sourcing R/ into the app environment
+│   ├── mod_accueil.R               # home page, page headers, loaded-dataset pill
 │   ├── mod_ai.R                    # shared inference engine (LLM providers)
 │   ├── mod_clean.R
 │   ├── mod_coding.R                # CAQDAS coding workbench
@@ -225,7 +227,7 @@ citation("HStat")
 Or use one of the following:
 
 **Text**
-> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.71.2. https://github.com/houphouet/hstat
+> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.72.0. https://github.com/houphouet/hstat
 
 **BibTeX**
 ```bibtex
@@ -233,7 +235,7 @@ Or use one of the following:
   title  = {HStat: Application Shiny interactive pour l'analyse statistique},
   author = {Houphouet KOUADIO and {Claude Code}},
   year   = {2026},
-  note   = {Version 1.71.2},
+  note   = {Version 1.72.0},
   url    = {https://github.com/houphouet/hstat},
 }
 ```

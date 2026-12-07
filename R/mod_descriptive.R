@@ -98,7 +98,7 @@ mod_descriptive_ui <- function(id) {
                     shiny::fluidRow(
                       shiny::column(4,
                              shiny::tags$div(
-                               style = "background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); padding: 15px; border-radius: 8px; margin-bottom: 15px; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1);",
+                               style = "background: #0b6a8a; padding: 15px; border-radius: 8px; margin-bottom: 15px; color: white; box-shadow: 0 4px 6px rgba(0,0,0,0.1);",
                                shiny::tags$h5(shiny::icon("chart-pie"), " Configuration du graphique", 
                                        style = "margin: 0; font-weight: bold; text-align: center;")
                              ),
@@ -148,7 +148,7 @@ mod_descriptive_ui <- function(id) {
                       ),
                       shiny::column(8,
                              shiny::wellPanel(
-                               style = "background: linear-gradient(to right, #f8f9fa 0%, #e9ecef 100%); border-left: 5px solid #3498db; box-shadow: 0 2px 8px rgba(0,0,0,0.1);",
+                               style = "background: #f8fafc; border-left: 5px solid #3498db; box-shadow: 0 2px 8px rgba(0,0,0,0.1);",
                                shiny::h5(shiny::icon("paint-brush"), " Personnalisation du Graphique", 
                                   style = "font-weight: bold; color: #2c3e50; margin-bottom: 20px; text-align: center; font-size: 18px;"),
                                
@@ -185,7 +185,7 @@ mod_descriptive_ui <- function(id) {
                                  shiny::fluidRow(
                                    shiny::column(6,
                                           shiny::tags$div(
-                                            style = "background: linear-gradient(to bottom, #ebf8ff 0%, #bee3f8 100%); padding: 15px; border-radius: 8px; border-left: 4px solid #3498db;",
+                                            style = "background: #eaf1fc; padding: 15px; border-radius: 8px; border-left: 4px solid #3498db;",
                                             shiny::h6(shiny::icon("arrows-alt-h"), " Axe X", 
                                                style = "color: #2c5aa0; font-weight: bold; margin-bottom: 12px;"),
                                             shiny::textInput(ns("descPlotXLabel"), NULL, 
@@ -207,7 +207,7 @@ mod_descriptive_ui <- function(id) {
                                    ),
                                    shiny::column(6,
                                           shiny::tags$div(
-                                            style = "background: linear-gradient(to bottom, #f0fff4 0%, #c6f6d5 100%); padding: 15px; border-radius: 8px; border-left: 4px solid #27ae60;",
+                                            style = "background: #e6f3ed; padding: 15px; border-radius: 8px; border-left: 4px solid #27ae60;",
                                             shiny::h6(shiny::icon("arrows-alt-v"), " Axe Y", 
                                                style = "color: #22863a; font-weight: bold; margin-bottom: 12px;"),
                                             shiny::textInput(ns("descPlotYLabel"), NULL, 
@@ -291,7 +291,7 @@ mod_descriptive_ui <- function(id) {
                     ),
                     shiny::hr(style = "border-color: #ccc; margin: 30px 0;"),
                     shiny::tags$div(
-                      style = "background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 15px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 4px 8px rgba(0,0,0,0.15);",
+                      style = "background: #2556ab; padding: 15px; border-radius: 10px; margin-bottom: 20px; box-shadow: 0 4px 8px rgba(0,0,0,0.15);",
                       shiny::h4(shiny::icon("chart-area"), " Aperçu du graphique", 
                          style = "color: white; margin: 0; text-align: center; font-weight: bold;")
                     ),

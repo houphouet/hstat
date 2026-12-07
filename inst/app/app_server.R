@@ -248,6 +248,7 @@ server <- function(input, output, session) {
       .hstat_purger_session()
       values$data <- d; values$cleanData <- d; values$filteredData <- d
       values$dataMode <- "memory"
+      values$sourceNom <- tools::file_path_sans_ext(fichier_actif()$name %||% "")
       # Le moteur de fusion parle de « fichiers » — c'est son vocabulaire, il
       # sert d'abord a fusionner des fichiers.
       msg <- paste(gsub("fichiers", "feuilles", gsub("fichier", "feuille", res$msg)),
@@ -307,6 +308,7 @@ server <- function(input, output, session) {
         values$fullNcol    <- res$full_ncol
         values$isSampled   <- res$is_sampled
         values$sourceSize  <- res$size
+        values$sourceNom   <- tools::file_path_sans_ext(fichier_actif()$name %||% "")
         # Total des NA : direct en memoire, calcule en SQL en mode DuckDB
         values$fullNA <- if (res$mode == "duckdb")
           tryCatch(hstat_duckdb_na_total(res$con, res$table),
@@ -371,6 +373,7 @@ server <- function(input, output, session) {
       values$fullNcol    <- res$full_ncol
       values$isSampled   <- res$is_sampled
       values$sourceSize  <- res$size
+      values$sourceNom   <- res$nom
       values$fullNA      <- res$full_na
       barre$set(value = 0.9, detail = "Préparation")
       msg <- trf("Jeu « %s » du paquet %s chargé : %s lignes, %s colonnes.",
@@ -493,6 +496,7 @@ server <- function(input, output, session) {
       .hstat_purger_session()
       values$data <- d; values$cleanData <- d; values$filteredData <- d
       values$dataMode <- "memory"
+      values$sourceNom <- tr("Fusion de fichiers")
       merge_msg(list(ok = TRUE, msg = res$msg))
       shiny::showNotification(shiny::tagList(shiny::icon("check"), " ", res$msg), type = "message", duration = 5)
     }, error = function(e) {
@@ -622,6 +626,14 @@ server <- function(input, output, session) {
   })
   
   # Exploration (module Shiny)
+  # Accueil, et le jeu charge rappele dans le bandeau.
+  mod_accueil_server("accueil", values)
+  output$hstatJeuPastille <- shiny::renderUI({
+    d <- values$filteredData %||% values$data
+    hstat_jeu_pastille(d, values$sourceNom,
+                       n_total = if (isTRUE(values$isSampled)) values$fullNrow else NULL,
+                       p_total = if (isTRUE(values$isSampled)) values$fullNcol else NULL)
+  })
   mod_explore_server("explore", values)
 
   # Nettoyage (module Shiny)
@@ -2061,7 +2073,7 @@ server <- function(input, output, session) {
       }
       
       shiny::tagList(
-        shiny::div(style = "background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); border-radius: 8px; padding: 18px; margin-bottom: 15px; border: 1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius: 8px; padding: 18px; margin-bottom: 15px; border: 1px solid #dee2e6;",
             shiny::h5(style = "color: #2c3e50; font-weight: bold; margin-top: 0; border-bottom: 2px solid #3498db; padding-bottom: 8px;",
                shiny::icon("flask"), " Test de sphéricité de Bartlett"),
             p(style = "font-size: 12px; color: #555; font-style: italic; margin-bottom: 10px;",
@@ -2081,7 +2093,7 @@ server <- function(input, output, session) {
                 p(style = paste0("margin: 0; font-size: 12px; color: ", bartlett_interp$color, ";"),
                   shiny::icon(bartlett_interp$icon), " ", bartlett_interp$txt))
         ),
-        shiny::div(style = "background: linear-gradient(135deg, #f8f9fa 0%, #e9ecef 100%); border-radius: 8px; padding: 18px; margin-bottom: 15px; border: 1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius: 8px; padding: 18px; margin-bottom: 15px; border: 1px solid #dee2e6;",
             shiny::h5(style = "color: #2c3e50; font-weight: bold; margin-top: 0; border-bottom: 2px solid #16a085; padding-bottom: 8px;",
                shiny::icon("sliders"), " Indice KMO (Kaiser-Meyer-Olkin)"),
             p(style = "font-size: 12px; color: #555; font-style: italic; margin-bottom: 10px;",
@@ -3348,7 +3360,7 @@ server <- function(input, output, session) {
       else "Représentation médiocre (< 0,75) -- le dendrogramme déforme les distances"
       
       shiny::tagList(
-        shiny::div(style = "background: linear-gradient(135deg,#f8f9fa,#e9ecef); border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
             shiny::h5(style = "color:#2c3e50; font-weight:bold; margin-top:0; border-bottom:2px solid #3498db; padding-bottom:6px;",
                shiny::icon("chart-bar"), " Indice de Calinski-Harabasz (CH)"),
             p(style = "font-size:12px; color:#555; font-style:italic; margin-bottom:8px;",
@@ -3358,7 +3370,7 @@ server <- function(input, output, session) {
             ),
             ch_interp
         ),
-        shiny::div(style = "background: linear-gradient(135deg,#f8f9fa,#e9ecef); border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
             shiny::h5(style = "color:#2c3e50; font-weight:bold; margin-top:0; border-bottom:2px solid #16a085; padding-bottom:6px;",
                shiny::icon("compress"), " Indice de Davies-Bouldin (DB)"),
             p(style = "font-size:12px; color:#555; font-style:italic; margin-bottom:8px;",
@@ -3369,7 +3381,7 @@ server <- function(input, output, session) {
             shiny::div(style = paste0("margin-top:8px; padding:6px 10px; border-left:4px solid ", db_color, "; background:white; border-radius:0 4px 4px 0;"),
                 p(style = paste0("margin:0; font-size:12px; color:", db_color, ";"), shiny::icon("check-circle"), " ", db_interp))
         ),
-        shiny::div(style = "background: linear-gradient(135deg,#f8f9fa,#e9ecef); border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius:8px; padding:15px; margin-bottom:12px; border:1px solid #dee2e6;",
             shiny::h5(style = "color:#2c3e50; font-weight:bold; margin-top:0; border-bottom:2px solid #27ae60; padding-bottom:6px;",
                shiny::icon("star"), " Silhouette moyenne"),
             p(style = "font-size:12px; color:#555; font-style:italic; margin-bottom:8px;",
@@ -3382,7 +3394,7 @@ server <- function(input, output, session) {
             p(style = "font-size:11px; color:#888; margin-top:6px; margin-bottom:0;",
               "Seuils : >= 0,70 excellent | 0,50-0,70 raisonnable | 0,25-0,50 faible | < 0,25 pas de structure")
         ),
-        shiny::div(style = "background: linear-gradient(135deg,#f8f9fa,#e9ecef); border-radius:8px; padding:15px; border:1px solid #dee2e6;",
+        shiny::div(style = "background: #f8fafc; border-radius:8px; padding:15px; border:1px solid #dee2e6;",
             shiny::h5(style = "color:#2c3e50; font-weight:bold; margin-top:0; border-bottom:2px solid #e67e22; padding-bottom:6px;",
                shiny::icon("project-diagram"), " Corrélation cophénétique"),
             p(style = "font-size:12px; color:#555; font-style:italic; margin-bottom:8px;",
@@ -3449,7 +3461,7 @@ server <- function(input, output, session) {
       else if (mean_rand >= 0.7) "Stabilité modérée (0,70 - 0,80) -- à interpréter avec prudence."
       else "Faible stabilité (< 0,70) -- la partition est sensible à la composition de l'échantillon."
       
-      shiny::div(style = "background: linear-gradient(135deg,#f8f9fa,#e9ecef); border-radius:8px; padding:15px; border:1px solid #dee2e6;",
+      shiny::div(style = "background: #f8fafc; border-radius:8px; padding:15px; border:1px solid #dee2e6;",
           shiny::h5(style = "color:#2c3e50; font-weight:bold; margin-top:0; border-bottom:2px solid #16a085; padding-bottom:6px;",
              shiny::icon("sync"), " Stabilité par sous-échantillonnage (Rand Index)"),
           p(style = "font-size:12px; color:#555; font-style:italic; margin-bottom:8px;",
@@ -4544,7 +4556,7 @@ server <- function(input, output, session) {
       }
       section_header <- function(num, label, color = "#3a6186", icon_name = "chart-bar") {
         shiny::div(style = paste0(
-          "background: linear-gradient(135deg,", color, " 0%, ", color, "cc 100%);",
+          "background:", color, ";",
           "border-radius:6px; padding:11px 16px; margin-bottom:12px;"
         ),
         shiny::h5(style = "color:white; margin:0; font-weight:bold; font-size:15px;",
@@ -5401,8 +5413,8 @@ server <- function(input, output, session) {
         ...)
   }
   mv_section_header <- function(label, color = "#3a6186", icon_name = "chart-bar") {
-    shiny::div(style = paste0("background:linear-gradient(135deg,", color, " 0%,", color,
-                       "cc 100%); border-radius:6px; padding:11px 16px; margin-bottom:12px;"),
+    shiny::div(style = paste0("background:", color,
+                       "; border-radius:6px; padding:11px 16px; margin-bottom:12px;"),
         shiny::h5(style = "color:white; margin:0; font-weight:bold; font-size:15px;",
            shiny::icon(icon_name), paste0("  ", label)))
   }
