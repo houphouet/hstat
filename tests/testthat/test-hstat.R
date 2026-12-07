@@ -16016,6 +16016,45 @@ test_that("le format de date choisi agit sur TOUS les types de graphique", {
   })
 })
 
+test_that("Visualisation : une variable X absente des données n'écrit pas de colonne vide", {
+  # Apres le chargement d'un autre fichier, le selecteur garde l'ancien nom le
+  # temps de l'aller-retour, et les etiquettes de niveaux sont purgees :
+  # plotData() ecrivait alors un facteur de longueur nulle dans le tableau
+  # (« replacement has 0 rows, data has 60 »).
+  set.seed(2)
+  d <- data.frame(TRT = rep(paste0("T", 1:6), each = 10), Y = stats::rnorm(60),
+                  Bloc = rep(paste0("B", 1:10), 6), stringsAsFactors = FALSE)
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d,
+                                storedLevelLabels = list(), customXOrder = NULL)
+  shiny::testServer(mod_viz_server, args = list(values = vals), {
+    session$setInputs(vizXVar = "TRT", vizYVar = "Y", xVarType = "categorical",
+                      vizType = "box")
+    expect_equal(nrow(plotData()), 60L)
+    vals$storedLevelLabels <- list()
+    vals$filteredData <- data.frame(A = 1:60, Y = stats::rnorm(60))
+    session$flushReact()
+    expect_error(plotData(), class = "shiny.silent.error")
+    # Retiree par l'agregation alors qu'elle existe : nommee, pas d'erreur de R.
+    vu <- NULL
+    testthat::local_mocked_bindings(
+      showNotification = function(ui, ...) { vu <<- c(vu, paste(as.character(ui), collapse = "")); invisible() },
+      .package = "shiny")
+    vals$filteredData <- d
+    session$setInputs(useAggregation = TRUE, aggFunction = "mean", groupVars = "Bloc")
+    expect_error(plotData(), class = "shiny.silent.error")
+    expect_true(any(grepl("TRT", vu, fixed = TRUE)))
+    # La figure precedente ne reste pas affichee sous l'avertissement.
+    expect_null(vals$plotData)
+    # Agregation active et X perimee : aggregatedData() ne leve pas non plus.
+    session$setInputs(groupVars = NULL)
+    vals$storedLevelLabels <- list()
+    vals$filteredData <- data.frame(A = 1:60, Y = stats::rnorm(60))
+    session$flushReact()
+    expect_error(plotData(), class = "shiny.silent.error")
+    expect_error(aggregatedData(), class = "shiny.silent.error")
+  })
+})
+
 test_that("Visualisation : une variable se trace sans le détail des niveaux de X", {
   skip_if_not_installed("ggplot2")
   set.seed(3)
@@ -28035,9 +28074,12 @@ test_that("Accueil : la page presente l'application sans lancer d'analyse", {
     expect_false(grepl("Tous les modules", h, fixed = TRUE))
     expect_false(grepl("hstat-tuile", h, fixed = TRUE))
     expect_false(grepl("hstat-suggestion", h, fixed = TRUE))
-    # Les quatre blocs de la presentation.
-    for (cl in c("hstat-hero", "hstat-domaines", "hstat-etapes", "hstat-atouts"))
+    # Les trois blocs de la presentation ; ni etapes, ni session preservee.
+    for (cl in c("hstat-hero", "hstat-domaines", "hstat-atouts"))
       expect_match(h, cl, fixed = TRUE)
+    expect_false(grepl("hstat-etapes", h, fixed = TRUE))
+    expect_false(grepl("cinq étapes", h, fixed = TRUE))
+    expect_false(grepl("Session préservée", h, fixed = TRUE))
     expect_false(grepl("(s)", h, fixed = TRUE))
   }
   expect_match(vide, 'data-hstat-aller="load"', fixed = TRUE)

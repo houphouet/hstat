@@ -1861,6 +1861,8 @@ mod_viz_server <- function(id, values) {
     
     data <- values$filteredData
     x_var <- input$vizXVar
+    # X perimee apres le chargement d'un autre fichier : group_by leverait.
+    shiny::req(x_var %in% names(data))
     y_vars <- input$vizYVar
     
     if(isTRUE(input$useAggregation) && !is.null(input$aggFunction)) {
@@ -1964,6 +1966,7 @@ mod_viz_server <- function(id, values) {
     values$y2VarsActive
     values$dualAxisActive
     
+    shiny::req(input$vizXVar %in% names(values$filteredData))
     data <- if(isTRUE(input$useAggregation)) {
       aggregatedData()
     } else {
@@ -1972,6 +1975,18 @@ mod_viz_server <- function(id, values) {
     
     x_var <- input$vizXVar
     y_vars <- input$vizYVar
+    
+    # UNE VARIABLE X ABSENTE DES DONNEES. Absente du fichier, elle est perimee
+    # (le selecteur garde l'ancien nom le temps de l'aller-retour) : on attend
+    # sa mise a jour. Retiree par l'agregation, elle est nommee, et la figure
+    # precedente s'efface plutot que de passer pour la nouvelle.
+    if (!x_var %in% names(data)) {
+      values$plotData <- NULL
+      shiny::showNotification(
+        trf("La variable X « %s » ne fait pas partie des variables de regroupement de l'agrégation : ajoutez-la pour la tracer.", x_var),
+        type = "warning", duration = 8, id = session$ns("vizXAbsente"))
+      shiny::req(FALSE)
+    }
     
     x_type <- if(input$xVarType == "auto") {
       if (!is.null(values$detectedXType)) values$detectedXType else {
