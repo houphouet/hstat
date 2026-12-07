@@ -12926,3 +12926,37 @@ La première session après un redémarrage compile toute l'application : plus d
 vingt secondes. Une sonde qui dort six secondes conclut que l'accueil est vide.
 On attend ce qu'on veut voir (`waitForSelector`), on ne dort pas — la règle déjà
 écrite pour le chargement d'un jeu intégré.
+
+## L'accueil présente l'application, il ne lance rien (1.73.0)
+
+Demandé à l'écran : retravailler l'accueil pour qu'il présente brièvement HStat
+sans lancer d'analyse, et retirer « Tous les modules ». Partis avec eux : les
+analyses suggérées, la carte du jeu chargé et le parcours à état
+(`hstat_accueil_profil()`, `hstat_accueil_suggestions()`,
+`hstat_accueil_type()`). La pastille du bandeau dit déjà quel jeu est chargé.
+
+La page compte quatre blocs, tous déclarés dans `R/mod_accueil.R` :
+
+| Bloc | Source | Lien |
+|---|---|---|
+| bandeau d'introduction | texte, et quatre chiffres | « Charger des données » (ou « Explorer le jeu chargé »), « Citer HStat » |
+| « Ce que couvre HStat » | `HSTAT_ACCUEIL_DOMAINES`, une carte par section du menu 1 à 5 | aucun |
+| « Une analyse en cinq étapes » | `HSTAT_ACCUEIL_ETAPES` | aucun |
+| « Pourquoi HStat » | `HSTAT_ACCUEIL_ATOUTS` | aucun |
+
+Trois décisions, chacune testée :
+
+1. **Aucun chiffre n'est écrit en dur.** Modules (`HSTAT_PAGES`, hors
+   chargement et citation), domaines, formats d'image (`HSTAT_FORMATS_IMG`) et
+   DPI (`HSTAT_DPI_MAX`) se lisent dans leurs tables ; le nombre de modules de
+   chaque domaine se compte sur sa section.
+2. **Seuls trois liens** : chargement, exploration du jeu chargé, citation.
+   Le test refuse tout autre `data-hstat-aller` sur la page.
+3. **Un point fort décrit ce que l'application fait** : conditions
+   d'application, formats d'export, bilingue sans connexion, erreurs
+   expliquées, séparateur décimal, reprise de session — tous documentés plus
+   haut dans ce fichier.
+
+Piège rencontré : `.hstat-atout span` visait aussi la pastille de l'icône,
+qui passait en `display: block` et perdait son centrage. Les sélecteurs portent
+sur `div > span`.
