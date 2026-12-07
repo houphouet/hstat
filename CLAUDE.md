@@ -13056,3 +13056,10 @@ classement en Machine Learning, qui comparait quatre modèles dont kNN et Naïve
 Bayes, n'en gardait que deux et échouait. Il compare désormais l'arbre et le
 modèle linéaire, livrés avec R (rpart, nnet), sur une graine où leurs
 classements de validation et de test divergent (1.74.1).
+
+En CI, glmnet 5.2 (4.1.8 ici) rangeait les deux modèles dans le même ordre sur
+la validation et sur le test, et le test échouait sur un code juste (1.74.2).
+Il parcourt désormais les graines de partition jusqu'à en trouver une où les
+deux classements diffèrent, exige le tri sur la validation à chacune, et échoue
+s'il n'en trouve aucune : un tri sur le test ne rendrait jamais de classements
+différents. La mutation reste attrapée.

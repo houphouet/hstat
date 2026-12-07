@@ -28265,15 +28265,23 @@ test_that("Machine learning : reglage sur la validation, classement sur la valid
     expect_length(intersect(rownames(f$p$val), rownames(f$p$test)), 0L)
     expect_length(intersect(rownames(f$p$train), rownames(f$p$test)), 0L)
     expect_setequal(unique(as.character(f$p$train$Cible)), c("a", "b", "c"))
-    # Le classement suit la validation, le test reste affiche a cote. Sur cette
-    # graine les deux classements different : un tri sur le test se verrait.
+    # Le classement suit la validation, le test reste affiche a cote. Les
+    # resultats dependent des versions de rpart et glmnet : on cherche, parmi
+    # plusieurs graines, une partition ou les deux classements different, seule
+    # situation ou un tri sur le test se verrait.
     cmp <- comp_df()
     expect_identical(names(cmp)[2:3], c("Exactitude (validation)", "Exactitude (test)"))
-    ok <- cmp[cmp$Statut == "OK", ]
-    expect_equal(nrow(ok), 2L)
-    expect_false(is.unsorted(-ok[[2]]))
-    expect_true(is.unsorted(-ok[[3]]))
-    r <- f$res$rpart
+    discrimine <- FALSE
+    for (g in 1:25) {
+      session$setInputs(mlSeed = g, mlRun = 1 + g)
+      ok <- comp_df()
+      ok <- ok[ok$Statut == "OK", ]
+      expect_equal(nrow(ok), 2L)
+      expect_false(is.unsorted(-ok[[2]]))
+      if (is.unsorted(-ok[[3]])) { discrimine <- TRUE; break }
+    }
+    expect_true(discrimine)
+    r <- fits()$res$rpart
     expect_false(is.null(r$metrics_val))
     expect_match(r$hp, "jeu de validation", fixed = TRUE)
     # Une partition invalide refuse le calcul, avec son motif.
