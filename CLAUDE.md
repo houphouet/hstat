@@ -13218,3 +13218,8 @@ vérifié :
    anglaise : ils passent par `tr()`.
 9. **Une prédiction qui échoue sur la validation** emportait les autres
    architectures du module DL : elle est gardée comme un échec d'entraînement.
+
+Le test de l'arbre CART sur une variable à trop de modalités attendait un refus
+*dans* le tableau de comparaison ; l'arbre est désormais écarté avant tout
+ajustement. Il est lancé avec la logistique et exige l'exclusion nommée, et que
+la logistique tourne (1.76.2).

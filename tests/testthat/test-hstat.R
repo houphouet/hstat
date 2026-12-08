@@ -23462,13 +23462,15 @@ test_that("l'arbre CART refuse un predicteur qualitatif a trop de modalites sur 
   vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
   shiny::testServer(mod_ml_server, args = list(values = vals), {
     session$setInputs(mlTarget = "Cible", mlPreds = c("Texte", "Bloc", "Mesure"),
-                      mlModels = "rpart", hpAuto = TRUE, mlSeed = 1)
+                      mlModels = c("rpart", "logit"), hpAuto = TRUE, mlSeed = 1)
     t0 <- proc.time()[["elapsed"]]
     session$setInputs(mlRun = 1)
-    cmp <- comp_df()
+    r <- fits()$res
     expect_lt(proc.time()[["elapsed"]] - t0, 10)
-    expect_match(cmp$Statut[1], "Texte (", fixed = TRUE)
-    expect_match(cmp$Statut[1], "2^(k-1)", fixed = TRUE)
+    # L'arbre est ecarte avant tout ajustement et nomme ; l'autre modele tourne.
+    expect_false("rpart" %in% names(r))
+    expect_match(etat()$exclus[["rpart"]], "Texte", fixed = TRUE)
+    expect_true("logit" %in% names(r))
   })
 })
 
