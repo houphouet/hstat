@@ -155,7 +155,6 @@ ui <- shinydashboard::dashboardPage(
         shiny::tags$span(class = "seg", id = "hstatLangEn", role = "button", tabindex = "0",
           onclick = "window.hstatSetLangue && hstatSetLangue('en');this.classList.add('active');document.getElementById('hstatLangFr').classList.remove('active');",
           "EN"))),
-    # Actualisation automatique des resultats (hstat-relance.js), retenue.
     shiny::tags$li(class = "dropdown",
       shiny::div(class = "hstat-theme-toggle",
         shiny::tags$span(class = "seg active", id = "hstatRelance",
@@ -250,7 +249,6 @@ ui <- shinydashboard::dashboardPage(
       shiny::tags$script(src = hstat_asset("hstat-a11y.js")),
       # Theme memorise, recherche d'un module (Ctrl K), liens vers un onglet.
       shiny::tags$script(src = hstat_asset("hstat-ui.js")),
-      # Actualisation automatique des resultats quand un reglage change.
       hstat_relance_script(),
       # Compteur anonyme d'ouvertures de l'application ; absent sur refus.
       hstat_stats_script(),

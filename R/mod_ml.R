@@ -20,11 +20,14 @@
   cat[!cat %in% hors]
 }
 
-# Modeles coches d'office selon la tache
+.ml_label <- function(id) {
+  cat <- .ml_catalog()
+  vapply(names(cat)[match(id, cat)], tr, character(1), USE.NAMES = FALSE)
+}
+
 HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
                         classification = c("logit", "rpart", "rf"))
 
-# Paquets dont chaque modele a besoin
 .ml_paquets <- function(id, n_classes = 0L) switch(id,
   logit = if (n_classes > 2L) "nnet" else character(0),
   ridge = , lasso = , enet = "glmnet", rpart = "rpart", rf = "randomForest",
@@ -61,9 +64,13 @@ HSTAT_NN_ML_MAX_N <- 3000L
   sel <- as.character(sel %||% character(0))
   if (identical(task, "classification")) sel[sel == "lm"] <- "logit"
   else sel[sel == "logit"] <- "lm"
-  sel <- intersect(unique(sel), .ml_catalog(task))
-  if (length(sel)) sel else HSTAT_ML_DEFAUT[[task]]
+  hstat_garder_choix(unique(sel), .ml_catalog(task), HSTAT_ML_DEFAUT[[task]])
 }
+
+# Reglages lus par chaque modele : en changer un ne reajuste que lui
+.ML_REGLAGES <- list(enet = "hpAlpha", rpart = "hpCp", rf = "hpTrees",
+                     xgb = c("hpRounds", "hpDepth", "hpEta"), svm = c("hpKernel", "hpCost"),
+                     knn = "hpK", nnet = c("mlCouches", "mlNeurones"))
 
 # xgboost : l'interface xgboost::xgboost() a change d'API (data -> x, label ->
 # y, 'params' supprime, 'verbose' non reconnu).
@@ -260,7 +267,6 @@ mod_ml_server <- function(id, values) {
       shiny::updateSelectizeInput(session, "mlPreds",
         choices = setdiff(names(df), input$mlTarget),
         selected = setdiff(names(df), input$mlTarget))
-      # Le catalogue ne propose que les modeles qui s'appliquent a la tache
       tk <- task_of(df[[input$mlTarget]])
       shiny::updateCheckboxGroupInput(session, "mlModels",
         choices = .ml_catalog(tk),
@@ -348,17 +354,13 @@ mod_ml_server <- function(id, values) {
       borne <- function(d) if (nrow(d) > cap) d[sample.int(nrow(d), cap), , drop = FALSE] else d
       list(fit = borne(p$train), val = borne(p$val))
     }
-    tune_score <- function(obs, pred, cls) {
-      if (cls) mean(as.character(pred) != as.character(obs))
-      else sqrt(mean((as.numeric(obs) - as.numeric(pred))^2))
-    }
 
     # Ajustement d'un modèle
     fit_ml <- function(idm, p) {
       tr <- p$train; te <- p$test; ti <- p$ti; cls <- p$task == "classification"
       need_pkg <- function(pkg) if (!requireNamespace(pkg, quietly = TRUE))
         stop(trf("Le package '%s' est requis (install.packages(\"%s\")).", pkg, pkg))
-      pf <- NULL; imp <- NULL; label <- names(.ml_catalog())[match(idm, .ml_catalog())]
+      pf <- NULL; imp <- NULL; label <- .ml_label(idm)
       auto <- isTRUE(input$hpAuto); hp <- if (auto) NULL else "réglages manuels"
       warn <- NULL   # diagnostic d'ajustement affiché sous les hyperparamètres
 
@@ -393,10 +395,8 @@ mod_ml_server <- function(id, values) {
         need_pkg("glmnet")
         x <- mk_mm(p, tr); y <- tr[[ti]]
         fam <- if (!cls) "gaussian" else if (nlevels(y) == 2) "binomial" else "multinomial"
-        # Ridge : alpha = 0 ; Lasso : alpha = 1 ; Elastic-Net : entre les deux
         alpha <- switch(idm, ridge = 0, lasso = 1,
                         hstat_borne_client(input$hpAlpha, 0.5, 0, 1))
-        choisi_val <- FALSE
         if (idm == "enet" && auto) {
           grid <- c(0.1, 0.25, 0.5, 0.75, 0.9)
           xv <- mk_mm(p, p$val)
@@ -404,10 +404,9 @@ mod_ml_server <- function(id, values) {
             mm <- glmnet::cv.glmnet(x, y, alpha = a, family = fam, nfolds = 5)
             pv <- if (!cls) as.numeric(stats::predict(mm, xv, s = "lambda.min"))
                   else as.character(stats::predict(mm, xv, s = "lambda.min", type = "class"))
-            tune_score(p$val[[ti]], pv, cls)
+            hstat_nn_erreur(p$val[[ti]], pv, cls)
           }, numeric(1))
           alpha <- grid[which.min(sc)]
-          choisi_val <- TRUE
         }
         m <- glmnet::cv.glmnet(x, y, alpha = alpha, family = fam)
         pf <- function(nd) {
@@ -424,15 +423,14 @@ mod_ml_server <- function(id, values) {
         cof <- if (is.list(co)) lapply(co, as.matrix) else list(as.matrix(co))
         retenues <- Reduce(`|`, lapply(cof, function(k) k[-1, 1] != 0))
         lam <- format(signif(m$lambda.min, 3))
-        hp <- switch(idm,
-          ridge = trf("lambda = %s (validation croisée) ; Ridge garde toutes les variables, coefficients rétrécis", lam),
-          lasso = trf("lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d", lam,
-                      sum(retenues), length(retenues)),
-          enet = if (choisi_val)
-            trf("alpha = %s (choisi sur la validation), lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d",
-                format(round(alpha, 2)), lam, sum(retenues), length(retenues))
-          else trf("alpha = %s (saisi), lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d",
-                   format(round(alpha, 2)), lam, sum(retenues), length(retenues)))
+        hp <- if (idm == "ridge")
+          trf("lambda = %s (validation croisée) ; Ridge garde toutes les variables, coefficients rétrécis", lam)
+        else paste0(
+          if (idm == "enet")
+            if (auto) trf("alpha = %s (choisi sur la validation), ", format(round(alpha, 2)))
+            else trf("alpha = %s (saisi), ", format(round(alpha, 2))),
+          trf("lambda = %s (validation croisée) ; %d variable(s) retenue(s) sur %d", lam,
+              sum(retenues), length(retenues)))
         if (fam != "multinomial")
           imp <- data.frame(Variable = rownames(cof[[1]])[-1],
                             Importance = abs(cof[[1]][-1, 1]))
@@ -453,7 +451,7 @@ mod_ml_server <- function(id, values) {
             mm <- rpart::prune(m0, cp = cp)
             pv <- if (cls) stats::predict(mm, p$val, type = "class")
                   else stats::predict(mm, p$val)
-            tune_score(p$val[[ti]], pv, cls)
+            hstat_nn_erreur(p$val[[ti]], pv, cls)
           }, numeric(1))
           cp_best <- cps[which.min(sc)]
           m <- rpart::prune(m0, cp = cp_best)
@@ -482,7 +480,7 @@ mod_ml_server <- function(id, values) {
           sc <- vapply(cands, function(mt) {
             mm <- randomForest::randomForest(p$f, data = tsp$fit,
                                              ntree = 150, mtry = mt)
-            tune_score(tsp$val[[ti]], stats::predict(mm, tsp$val), cls)
+            hstat_nn_erreur(tsp$val[[ti]], stats::predict(mm, tsp$val), cls)
           }, numeric(1))
           mtry_best <- cands[which.min(sc)]
           ntree <- max(ntree, 500)
@@ -524,7 +522,7 @@ mod_ml_server <- function(id, values) {
               else if (obj == "binary:logistic")
                 levels(tr[[ti]])[1 + (pr > 0.5)]
               else levels(tr[[ti]])[max.col(pr)]
-            tune_score(tsp$val[[ti]], pv, cls)
+            hstat_nn_erreur(tsp$val[[ti]], pv, cls)
           }, numeric(1))
           b <- which.min(sc)
           depth <- grid$depth[b]; eta <- grid$eta[b]
@@ -566,7 +564,7 @@ mod_ml_server <- function(id, values) {
           grid <- c(0.25, 1, 4, 16)
           sc <- vapply(grid, function(cc) {
             mm <- e1071::svm(p$f, data = tsp$fit, kernel = kern, cost = cc)
-            tune_score(tsp$val[[ti]], stats::predict(mm, tsp$val), cls)
+            hstat_nn_erreur(tsp$val[[ti]], stats::predict(mm, tsp$val), cls)
           }, numeric(1))
           cost <- grid[which.min(sc)]
           hp <- sprintf("noyau %s, C = %.2g (validation)", kern, cost)
@@ -591,7 +589,7 @@ mod_ml_server <- function(id, values) {
           grid <- grid[grid < nrow(tsp$fit)]
           sc <- vapply(grid, function(kk) {
             mm <- kknn::kknn(p$f, train = tsp$fit, test = tsp$val, k = kk)
-            tune_score(tsp$val[[ti]], mm$fitted.values, cls)
+            hstat_nn_erreur(tsp$val[[ti]], mm$fitted.values, cls)
           }, numeric(1))
           k <- grid[which.min(sc)]
           hp <- sprintf("k = %d voisins (validation)", k)
@@ -641,33 +639,29 @@ mod_ml_server <- function(id, values) {
           nnet::nnet(p$f, data = sc(d), size = h, decay = dc, maxit = maxit,
                      trace = FALSE, linout = !cls,
                      MaxNWts = 2 * hstat_nn_poids(n_in, h, n_sort) + 100)
-        # Profondeurs et decay se comparent sur un echantillon de l'entrainement ;
-        # seule l'architecture retenue est entrainee ensuite sur tout
-        # l'entrainement (une couche) ou sur HSTAT_NN_ML_MAX_N lignes (plusieurs).
         tsp <- tune_split(p, cap = HSTAT_NN_ESSAI_N)
         essai <- function(h) {
           if (length(h) == 1L) {
             decays <- if (auto) c(1e-4, 1e-3, 1e-2) else 5e-4
             ev <- vapply(decays, function(dc) {
               f <- pf_nnet(fit_nnet(tsp$fit, h, dc, 200))
-              tune_score(tsp$val[[ti]], f(tsp$val)$pred, cls)
+              hstat_nn_erreur(tsp$val[[ti]], f(tsp$val)$pred, cls)
             }, numeric(1))
             list(err = min(ev), decay = decays[which.min(ev)])
           } else {
             nn <- hstat_nn_neuralnet(xm(tsp$fit), tsp$fit[[ti]], h, y_ctr = y_ctr,
                                      y_scl = y_scl, seuils = c(0.05, 0.1))
-            f <- function(nd) nn$predict_fun(xm(nd))
-            list(err = tune_score(tsp$val[[ti]], f(tsp$val)$pred, cls), decay = NA_real_)
+            list(err = hstat_nn_erreur(tsp$val[[ti]], nn$predict_fun(xm(tsp$val))$pred, cls),
+                 decay = NA_real_, nn = nn)
           }
         }
-        essais <- lapply(cand, function(h) tryCatch(essai(h), error = function(e) e))
-        echec <- vapply(essais, inherits, logical(1), "error")
-        erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
-                          numeric(1))
-        if (all(echec)) stop(conditionMessage(essais[[1]]))
-        k <- hstat_nn_selection(erreurs)
-        if (is.na(k)) k <- which(!echec)[1]
-        h <- cand[[k]]; decay <- essais[[k]]$decay
+        # Un seul candidat sans decay a regler : rien a comparer
+        ess <- if (length(cand) == 1L && !(auto && length(cand[[1]]) == 1L))
+          list(k = 1L, echec = FALSE, motifs = "",
+               essais = list(list(decay = if (length(cand[[1]]) == 1L) 5e-4 else NA_real_)))
+        else hstat_nn_essayer(cand, essai)
+        k <- ess$k; echec <- ess$echec
+        h <- cand[[k]]; decay <- ess$essais[[k]]$decay
         echantillon <- NULL
         if (length(h) == 1L) {
           m <- fit_nnet(tr, h, decay, 400)
@@ -675,8 +669,10 @@ mod_ml_server <- function(id, values) {
         } else {
           tra <- if (nrow(tr) > HSTAT_NN_ML_MAX_N)
             tr[sample.int(nrow(tr), HSTAT_NN_ML_MAX_N), , drop = FALSE] else tr
-          nn <- hstat_nn_neuralnet(xm(tra), tra[[ti]], h, y_ctr = y_ctr, y_scl = y_scl,
-                                   seuils = c(0.05, 0.1))
+          nn <- ess$essais[[k]]$nn
+          if (is.null(nn) || nrow(tsp$fit) != nrow(tra))
+            nn <- hstat_nn_neuralnet(xm(tra), tra[[ti]], h, y_ctr = y_ctr, y_scl = y_scl,
+                                     seuils = c(0.05, 0.1))
           pf <- function(nd) nn$predict_fun(xm(nd))
           if (nrow(tra) < nrow(tr)) echantillon <- nrow(tra)
         }
@@ -684,7 +680,7 @@ mod_ml_server <- function(id, values) {
                                     collapse = " / ")
         notes <- c(filtre$notes,
           if (any(echec)) trf("architecture(s) %s non entraînée(s) : %s", archis(cand[echec]),
-            paste(unique(vapply(essais[echec], conditionMessage, character(1))), collapse = " ; ")))
+            paste(unique(ess$motifs[echec]), collapse = " ; ")))
         hp <- paste0(
           if (identical(archi$mode, "auto") && sum(!echec) == 1L && length(cand) == 1L)
             trf("%d couche(s) cachée(s) (automatique : l'effectif d'entraînement ne justifie pas un réseau plus profond)", length(h))
@@ -713,16 +709,11 @@ mod_ml_server <- function(id, values) {
            pred = out$pred, prob = out$prob, imp = imp, hp = hp, warn = warn)
     }
 
-    # Resultats cumules. Un modele deja ajuste sur les memes donnees et les
-    # memes reglages est garde : cocher un modele n'ajuste que lui. Le bouton
-    # d'un modele le reajuste toujours. Chaque modele part de sa propre graine.
-    # Un modele que les variables ne permettent pas est ecarte et nomme ; les
-    # autres s'executent.
+    # Un modele deja ajuste sur les memes donnees et ses memes reglages est
+    # garde ; le bouton d'un modele le reajuste toujours.
     etat <- shiny::reactiveVal(NULL)
-    reglages <- function() rlang::hash(lapply(
-      c("hpAuto", "hpAlpha", "hpCp", "hpTrees", "hpRounds", "hpDepth", "hpEta",
-        "hpKernel", "hpCost", "hpK", "mlCouches", "mlNeurones"),
-      function(n) input[[n]]))
+    reglages <- function(id) rlang::hash(lapply(c("hpAuto", .ML_REGLAGES[[id]]),
+                                                function(n) input[[n]]))
     lancer <- function(ids, seul) {
       p <- tryCatch(prepare(), error = function(e) e)
       if (inherits(p, "error")) return(etat(list(erreur = conditionMessage(p))))
@@ -730,39 +721,34 @@ mod_ml_server <- function(id, values) {
       ids <- intersect(as.character(ids), cat)
       if (!length(ids)) return(etat(list(erreur = tr("Sélectionnez au moins un modèle."))))
       sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target))
-      sig_hp <- reglages()
       e0 <- shiny::isolate(etat())
+      # Memes donnees : les modeles gardes et le nouveau partagent un seul exemplaire
+      if (identical(e0$sig, sig)) p <- e0$p
       exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
-      if (length(exclus)) {
-        labs <- vapply(names(cat)[match(names(exclus), cat)], tr, character(1))
-        txt <- paste(sprintf("%s (%s)", labs, exclus), collapse = " ; ")
-        shiny::showNotification(trf("Modèle(s) non exécuté(s), les variables choisies ne s'y prêtent pas : %s", txt),
-                                type = "warning", duration = 8)
-      }
       if (!length(setdiff(ids, names(exclus)))) {
         if (seul && identical(e0$sig, sig))
           return(etat(utils::modifyList(e0, list(exclus = exclus, dernier = character(0)))))
-        return(etat(list(erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s", txt))))
+        return(etat(list(erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
+          paste(sprintf("%s (%s)", .ml_label(names(exclus)), exclus), collapse = " ; ")))))
       }
       ids <- setdiff(ids, names(exclus))
-      # Ne sont gardes que les modeles reussis, ajustes sur les memes donnees
-      # et les memes reglages, et toujours coches : un echec se retente, un
-      # resultat aux reglages anterieurs ne se compare pas aux nouveaux.
+      # Un echec se retente ; un resultat a d'autres reglages ne se compare pas.
       garde <- if (identical(e0$sig, sig)) e0$res else list()
-      garde <- garde[vapply(garde, function(r) isTRUE(r$ok) &&
-                              identical(r$sig_hp, sig_hp), logical(1))]
+      garde <- garde[vapply(names(garde), function(id) isTRUE(garde[[id]]$ok) &&
+                              identical(garde[[id]]$sig_hp, reglages(id)), logical(1))]
       res <- garde[intersect(if (seul) union(input$mlModels, ids) else ids, names(garde))]
       a_faire <- if (seul) ids else setdiff(ids, names(res))
       graine <- as.integer(hstat_finite(input$mlSeed, 123))
       if (length(a_faire))
         shiny::withProgress(message = "Entraînement des modèles", value = 0, {
           for (id in a_faire) {
-            lab <- names(cat)[match(id, cat)]
+            lab <- .ml_label(id)
             shiny::incProgress(1 / length(a_faire), detail = lab)
-            set.seed(graine + match(id, cat))
+            # Graine propre au modele, tiree de son identifiant et non de son rang
+            set.seed(graine + strtoi(substr(rlang::hash(id), 1, 6), 16L))
             r <- tryCatch(fit_ml(id, p),
               error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
-            r$sig_hp <- sig_hp
+            r$sig_hp <- reglages(id)
             res[[id]] <- r
           }
         })
@@ -781,19 +767,16 @@ mod_ml_server <- function(id, values) {
       e
     })
 
-    # Un bouton par modele coche : il l'entraine seul
     output$mlRunUn <- shiny::renderUI({
       ids <- input$mlModels %||% character(0)
       if (!length(ids)) return(NULL)
-      cat <- .ml_catalog()
       shiny::tags$div(style = "margin-top:10px;",
         shiny::tags$small(style = "color:#5f6b7a; display:block; margin-bottom:4px;",
           "Ou entraîner un seul modèle (les résultats des autres sont gardés) :"),
         lapply(ids, function(id)
-          shiny::actionButton(ns(paste0("mlRun1_", id)), names(cat)[match(id, cat)],
+          shiny::actionButton(ns(paste0("mlRun1_", id)), .ml_label(id),
                               icon = shiny::icon("play"), class = "btn-xs",
                               style = "margin:2px;",
-                              # L'actualisation automatique relance la comparaison
                               `data-hstat-relance-cible` = ns("mlRun"))))
     })
 
@@ -848,20 +831,18 @@ mod_ml_server <- function(id, values) {
     output$mlExclus <- shiny::renderUI({
       e <- etat(); ex <- e$exclus
       if (is.null(e) || !is.null(e$erreur) || !length(ex)) return(NULL)
-      cat <- .ml_catalog()
       shiny::div(class = "callout callout-warning", style = "margin-top:10px;",
         shiny::icon("triangle-exclamation"),
         shiny::strong(" Non exécuté(s), les variables choisies ne s'y prêtent pas :"),
         shiny::tags$ul(style = "margin:4px 0 0 0;",
           lapply(names(ex), function(id)
-            shiny::tags$li(sprintf("%s : %s", tr(names(cat)[match(id, cat)]), ex[[id]])))))
+            shiny::tags$li(sprintf("%s : %s", .ml_label(id), ex[[id]])))))
     })
 
     shiny::observeEvent(etat(), {
       f <- etat(); shiny::req(is.null(f$erreur))
       ok <- names(f$res)[vapply(f$res, function(r) isTRUE(r$ok), logical(1))]
       labs <- vapply(f$res[ok], function(r) r$label, character(1))
-      # Le modele qu'on vient de lancer seul s'affiche ; sinon celui affiche reste
       sel <- if (length(f$dernier) == 1L && f$dernier %in% ok) f$dernier
              else if (isTRUE(input$mlShow %in% ok)) input$mlShow
              else if (length(ok)) ok[1] else NULL

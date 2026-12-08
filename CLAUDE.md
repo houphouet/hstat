@@ -13100,7 +13100,7 @@ l'entraînement, de la validation et du test). « Entraîner et comparer » gard
 les modèles déjà ajustés sur les mêmes données **et** les mêmes réglages
 (signature des hyperparamètres rangée par modèle) : cocher un modèle n'ajuste
 que lui, en décocher un le retire. Chaque modèle repart de sa propre graine
-(graine choisie + rang du modèle dans le catalogue, ce que demande la règle
+(graine choisie + un entier tiré de l'identifiant du modèle, ce que demande la règle
 « une graine posée dans une boucle doit varier avec la boucle ») : sans
 cela, la forêt aléatoire rendait un autre résultat selon que le Lasso (dont la
 validation croisée tire au hasard) avait été lancé avant elle. Le test l'exige,
@@ -13119,7 +13119,7 @@ disparaît sans un mot.
 |---|---|
 | `hstat_nn_ui(ns, prefixe)` | « Nombre de couches cachées » (Automatique, 1 à 5) et « Neurones par couche » (facultatif) |
 | `hstat_nn_candidats()` / `hstat_nn_lire()` | une architecture si l'utilisateur la fixe, plusieurs profondeurs sinon |
-| `hstat_nn_profondeurs(n)` | 1 couche ; 2 dès 200 lignes d'entraînement ; 3 dès 1000 (`HSTAT_NN_AUTO_MAX`) |
+| `hstat_nn_profondeurs(n)` | 1 couche ; 2 dès 200 lignes d'entraînement ; 3 dès 1000 (`HSTAT_NN_SEUILS_PROFONDEUR`) |
 | `hstat_nn_largeurs()` | 2/3 des entrées plus les sorties, divisé par deux à chaque couche ; poids sous n/2 |
 | `hstat_nn_selection()` | la plus simple dont l'erreur de validation reste à 2 % de la meilleure |
 | `hstat_nn_neuralnet()` | le perceptron neuralnet commun (classification et régression) |
@@ -13223,3 +13223,37 @@ Le test de l'arbre CART sur une variable à trop de modalités attendait un refu
 *dans* le tableau de comparaison ; l'arbre est désormais écarté avant tout
 ajustement. Il est lancé avec la logistique et exige l'exclusion nommée, et que
 la logistique tourne (1.76.2).
+
+### Simplification 1.76.3 : le lot ML / DL / actualisation allégé
+
+Quatre relectures (réutilisation, simplification, efficacité, profondeur) du lot
+1.75–1.76. Appliqué :
+
+- **Une seule boucle d'architectures** : `hstat_nn_essayer()` (`R/utils.R`)
+  entraîne chaque candidat, nomme les échecs et retient l'indice ; le ML et le
+  DL l'appellent tous deux. `tune_score` (copie de `hstat_nn_erreur`) est
+  retiré.
+- **Un réglage changé ne réajuste que son modèle** : `.ML_REGLAGES` déclare
+  les réglages lus par chaque modèle, et la signature gardée avec un résultat
+  ne porte que sur eux (et `hpAuto`). Avant, changer k des voisins réajustait
+  la forêt, le boosting et le réseau.
+- **La graine d'un modèle vient de son identifiant**, plus de son rang : insérer
+  un modèle dans le catalogue ne change plus les résultats des suivants.
+- **Un réseau profond n'est plus entraîné deux fois** quand l'échantillon de
+  comparaison est déjà tout l'entraînement, ni comparé quand il est seul.
+- **Un réseau neuralnet ne garde que ses poids** : l'objet rendu par le paquet
+  porte quatre à cinq copies des données d'entraînement, que la session gardait.
+- **Les données préparées sont partagées** par les modèles gardés et le nouveau.
+- `.ml_label()`, `hstat_garder_choix()` pour la sélection par tâche,
+  `hstat_pkg_manquant()` pour neuralnet absent, la notification redondante avec
+  l'encadré des modèles écartés retirée, arguments morts et seuils de profondeur
+  inatteignables retirés, commentaires qui paraphrasaient le code retirés.
+
+Écarté, et pourquoi : une table déclarative par modèle (tâches, paquets,
+gardes) qui remplacerait `.ml_catalog`, `.ml_inapplicable` et les gardes de
+`fit_ml` — la fonction peut être appelée hors du lanceur ; un marqueur
+`data-hstat-relance` sur les boutons au lieu de `HSTAT_RELANCE_AUTO`, et des
+événements natifs au lieu de `shiny:inputchanged` — refonte de l'actualisation,
+pour un lot à part ; retirer les entraînements longs de l'actualisation
+automatique — c'est ce qui a été demandé ; même moteur pour toutes les
+profondeurs du réseau — change les résultats.

@@ -394,41 +394,38 @@ mod_dl_server <- function(id, values) {
         paste(c(tr("Aucune architecture de réseau ne peut être entraînée"), filtre$notes),
               collapse = " : ")))
       cand <- filtre$candidats
+      graine <- as.integer(hstat_finite(input$dlSeed, 123))
       ajuste <- function(pp, hidden) {
-        set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
+        set.seed(graine)
         if (identical(input$dlEngine, "torch")) fit_torch(pp, hidden)
         else fit_neuralnet(pp, hidden)
       }
-      # Plusieurs architectures : comparees sur un echantillon de l'entrainement,
-      # la retenue est ensuite entrainee sur tout l'entrainement.
+      # Plusieurs architectures se comparent sur un echantillon ; la retenue
+      # est ensuite entrainee sur tout l'entrainement.
       pe <- p
-      if (length(cand) > 1L && p$n_train > HSTAT_NN_ESSAI_N) {
-        set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
+      echant <- length(cand) > 1L && p$n_train > HSTAT_NN_ESSAI_N
+      if (echant) {
+        set.seed(graine)
         i <- sample.int(p$n_train, HSTAT_NN_ESSAI_N)
         pe$x_train <- p$x_train[i, , drop = FALSE]; pe$y_train <- p$y_train[i]
         pe$n_train <- length(i)
       }
-      essais <- lapply(cand, function(h) tryCatch({
+      ess <- tryCatch(hstat_nn_essayer(cand, function(h) {
         r <- ajuste(pe, h)
         list(r = r, err = hstat_nn_erreur(p$y_val, r$predict_fun(p$x_val)$pred, cls))
-      }, error = function(e) e))
-      echec <- vapply(essais, inherits, logical(1), "error")
-      erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
-                        numeric(1))
-      shiny::validate(shiny::need(!all(echec),
-        if (all(echec)) conditionMessage(essais[[1]]) else ""))
-      k <- hstat_nn_selection(erreurs)
-      if (is.na(k)) k <- which(!echec)[1]
-      r <- if (identical(pe, p)) essais[[k]]$r
+      }), error = function(e) e)
+      shiny::validate(shiny::need(!inherits(ess, "error"),
+                                  if (inherits(ess, "error")) conditionMessage(ess) else ""))
+      k <- ess$k
+      r <- if (!echant) ess$essais[[k]]$r
            else tryCatch(ajuste(p, cand[[k]]), error = function(e) e)
       shiny::validate(shiny::need(!inherits(r, "error"),
                     if (inherits(r, "error")) conditionMessage(r) else ""))
       essais_tab <- if (length(cand) > 1L)
         hstat_nn_table(cand,
-          vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$r$n_params, numeric(1)),
-          erreurs, k, cls,
-          motifs = vapply(essais, function(e) if (inherits(e, "error")) conditionMessage(e) else "",
-                          character(1)))
+          vapply(ess$essais, function(e) if (inherits(e, "error")) NA_real_ else e$r$n_params,
+                 numeric(1)),
+          ess$erreurs, k, motifs = ess$motifs)
       metr <- function(x, y) {
         o <- r$predict_fun(x)
         list(o = o, m = if (cls) hstat_metrics_cls(y, o$pred, o$prob)
@@ -440,7 +437,7 @@ mod_dl_server <- function(id, values) {
            metrics = m_test$m, metrics_val = m_val$m,
            hidden = cand[[k]], mode = archi$mode, essais = essais_tab,
            notes = filtre$notes,
-           echantillon = if (!identical(pe, p)) pe$n_train)
+           echantillon = if (echant) pe$n_train)
     })
 
     # Diagnostic principal

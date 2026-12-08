@@ -8053,10 +8053,10 @@ HSTAT_RELANCE_AUTO <- c(
   "epiLancer", "dilCalculer", "comparer", "puiGo",
   "mv_[a-z0-9]+_run", "pcaRun", "hcpcRun", "afdRun")
 
-hstat_relance_script <- function(motifs = HSTAT_RELANCE_AUTO) {
+hstat_relance_script <- function() {
   shiny::tagList(
     shiny::tags$script(shiny::HTML(sprintf("window.HSTAT_RELANCE = [%s];",
-      paste0("\"", motifs, "\"", collapse = ",")))),
+      paste0("\"", HSTAT_RELANCE_AUTO, "\"", collapse = ",")))),
     shiny::tags$script(src = hstat_asset("hstat-relance.js")))
 }
 
@@ -9570,11 +9570,7 @@ hstat_metriques_val_test <- function(val, test) {
 }
 
 # Reseau de neurones : nombre de couches cachees automatique ou choisi
-# Automatique, les profondeurs plausibles pour la taille des donnees sont
-# ajustees sur l'entrainement et notees sur la validation ; la plus simple dans
-# la tolerance de la meilleure est retenue.
 HSTAT_NN_COUCHES_MAX <- 5L
-HSTAT_NN_AUTO_MAX <- 3L
 HSTAT_NN_TOLERANCE <- 0.02
 HSTAT_NN_NEURONES_MAX <- 512L
 # Au-dela, nnet refuse le reseau et l'entrainement figerait le processus partage
@@ -9582,7 +9578,7 @@ HSTAT_NN_POIDS_MAX <- 20000
 # Les profondeurs se comparent sur un echantillon ; seule la retenue voit tout
 HSTAT_NN_ESSAI_N <- 2000L
 # Effectif d'entrainement minimal pour essayer 1, 2, 3... couches
-HSTAT_NN_SEUILS_PROFONDEUR <- c(0, 200, 1000, 5000, 20000)
+HSTAT_NN_SEUILS_PROFONDEUR <- c(0, 200, 1000)
 
 # Nombre de poids d'un perceptron (biais compris)
 hstat_nn_poids <- function(n_entrees, couches, n_sorties = 1L) {
@@ -9605,9 +9601,8 @@ hstat_nn_largeurs <- function(couches, n_entrees, n_sorties = 1L, n_obs = Inf) {
 }
 
 # Profondeurs essayees en mode automatique, selon l'effectif d'entrainement
-hstat_nn_profondeurs <- function(n_obs, max = HSTAT_NN_AUTO_MAX) {
-  max <- min(as.integer(max), length(HSTAT_NN_SEUILS_PROFONDEUR))
-  p <- which(n_obs >= HSTAT_NN_SEUILS_PROFONDEUR[seq_len(max)])
+hstat_nn_profondeurs <- function(n_obs) {
+  p <- which(n_obs >= HSTAT_NN_SEUILS_PROFONDEUR)
   if (length(p) == 0) 1L else p
 }
 
@@ -9630,16 +9625,16 @@ hstat_nn_neurones <- function(txt) {
   utils::head(v, HSTAT_NN_COUCHES_MAX)
 }
 
-hstat_nn_ui <- function(ns, prefixe, couches = "auto", neurones = "") {
+hstat_nn_ui <- function(ns, prefixe) {
   choix <- c("auto", as.character(seq_len(HSTAT_NN_COUCHES_MAX)))
   names(choix) <- c("Automatique (selon les données)",
                     as.character(seq_len(HSTAT_NN_COUCHES_MAX)))
   shiny::tagList(
     shiny::selectInput(ns(paste0(prefixe, "Couches")), "Nombre de couches cachées",
-                       choices = choix, selected = couches),
+                       choices = choix, selected = "auto"),
     shiny::textInput(ns(paste0(prefixe, "Neurones")),
                      "Neurones par couche (facultatif, séparés par des virgules)",
-                     value = neurones, placeholder = "Automatique"),
+                     value = "", placeholder = "Automatique"),
     shiny::tags$small(style = "color:#5f6b7a; display:block; margin-bottom:8px;",
       "Automatique : plusieurs profondeurs adaptées à la taille des données sont entraînées, et la validation retient la plus simple parmi les meilleures. Vous pouvez aussi fixer le nombre de couches, et leurs neurones."))
 }
@@ -9684,7 +9679,7 @@ hstat_nn_lire <- function(input, prefixe, n_entrees, n_sorties = 1L, n_obs = Inf
                      input[[paste0(prefixe, "Neurones")]],
                      n_entrees, n_sorties, n_obs)
 
-# Erreur de validation d'un reseau : taux d'erreur en classification, RMSE sinon
+# Erreur de validation : taux d'erreur en classification, RMSE sinon
 hstat_nn_erreur <- function(obs, pred, cls) {
   if (cls) mean(as.character(pred) != as.character(obs))
   else sqrt(mean((as.numeric(obs) - as.numeric(pred))^2))
@@ -9697,7 +9692,7 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
                                stepmax = 1e5, y_ctr = 0, y_scl = 1,
                                seuils = 0.01) {
   if (!requireNamespace("neuralnet", quietly = TRUE))
-    stop("Le package 'neuralnet' est requis (install.packages(\"neuralnet\")).")
+    stop(hstat_pkg_manquant("neuralnet"))
   xt <- as.data.frame(x_train)
   names(xt) <- paste0("X", seq_len(ncol(xt)))
   cls <- is.factor(y_train)
@@ -9721,8 +9716,14 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
   }
   if (is.null(m$weights))
     stop("Le réseau n'a pas convergé : augmenter les itérations max, réduire les couches ou simplifier les variables.")
+  err <- tryCatch(as.numeric(m$result.matrix["error", 1]), error = function(e) NA_real_)
+  n_params <- sum(vapply(m$weights[[1]], length, numeric(1)))
+  # La prediction ne lit que les poids : le reste garderait les donnees en memoire
+  m <- structure(m[c("weights", "model.list", "act.fct", "linear.output")], class = "nn")
+  noms <- names(xt)
+  rm(xt, dat, x_train, y_train)
   pf <- function(nd_x) {
-    xn <- as.data.frame(nd_x); names(xn) <- names(xt)
+    xn <- as.data.frame(nd_x); names(xn) <- noms
     pr <- stats::predict(m, xn)
     if (!cls) list(pred = as.numeric(pr) * y_scl + y_ctr, prob = NULL)
     else {
@@ -9730,14 +9731,27 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
       list(pred = factor(lv[max.col(pm)], levels = lv), prob = pm)
     }
   }
-  err <- tryCatch(as.numeric(m$result.matrix["error", 1]), error = function(e) NA_real_)
-  list(predict_fun = pf, losses = NULL, final_err = err,
-       n_params = sum(vapply(m$weights[[1]], length, numeric(1))),
+  list(predict_fun = pf, losses = NULL, final_err = err, n_params = n_params,
        engine = "neuralnet")
 }
 
+# Entraine chaque architecture (essai(h) rend une liste portant err) ; rend
+# l'indice retenu, les erreurs de validation et le motif de chaque echec.
+hstat_nn_essayer <- function(candidats, essai) {
+  essais <- lapply(candidats, function(h) tryCatch(essai(h), error = function(e) e))
+  echec <- vapply(essais, inherits, logical(1), "error")
+  if (all(echec)) stop(conditionMessage(essais[[1]]), call. = FALSE)
+  erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
+                    numeric(1))
+  k <- hstat_nn_selection(erreurs)
+  list(essais = essais, echec = echec, erreurs = erreurs,
+       k = if (is.na(k)) which(!echec)[1] else k,
+       motifs = vapply(essais, function(e) if (inherits(e, "error")) conditionMessage(e) else "",
+                       character(1)))
+}
+
 # Table des architectures essayees (ordre des candidats), la retenue marquee
-hstat_nn_table <- function(candidats, n_params, erreurs, retenu, cls,
+hstat_nn_table <- function(candidats, n_params, erreurs, retenu,
                            motifs = rep("", length(candidats))) {
   data.frame(
     Couches = vapply(candidats, length, integer(1)),

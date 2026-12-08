@@ -28545,7 +28545,7 @@ test_that("reseau de neurones : poids plafonnes, architectures ecartees nommees"
   expect_match(f$notes[2], "neuralnet", fixed = TRUE)
   expect_identical(hstat_nn_filtrer(list(4L, c(4L, 2L)), 5, neuralnet = TRUE)$candidats,
                    list(4L, c(4L, 2L)))
-  t <- hstat_nn_table(list(2L, c(2L, 1L)), c(10, NA), c(0.3, NA), 1L, FALSE,
+  t <- hstat_nn_table(list(2L, c(2L, 1L)), c(10, NA), c(0.3, NA), 1L,
                       motifs = c("", "n'a pas convergé"))
   expect_identical(t$Motif, c("", "n'a pas convergé"))
 })
