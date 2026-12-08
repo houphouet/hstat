@@ -28446,9 +28446,12 @@ test_that("Machine learning : un modele s'execute seul, les autres sont gardes",
       expect_equal(fits()$res$rf$metrics_val, rf1)
       session$setInputs(mlModels = c("lm", "rpart", "lasso"), mlSeed = 1, mlRun = 11)
     }
-    # Un reglage change : tout est reajuste
+    # Un reglage change : seul le modele qui le lit est reajuste
     session$setInputs(hpCp = 0.05, mlRun = 3)
+    expect_identical(etat()$dernier, "rpart")
+    session$setInputs(hpAuto = FALSE, mlRun = 5)
     expect_setequal(etat()$dernier, c("lm", "rpart", "lasso"))
+    session$setInputs(hpAuto = TRUE, mlRun = 6)
     # Decocher retire le modele
     session$setInputs(mlModels = "lm", mlRun = 4)
     expect_identical(names(fits()$res), "lm")

@@ -13257,3 +13257,7 @@ gardes) qui remplacerait `.ml_catalog`, `.ml_inapplicable` et les gardes de
 pour un lot à part ; retirer les entraînements longs de l'actualisation
 automatique — c'est ce qui a été demandé ; même moteur pour toutes les
 profondeurs du réseau — change les résultats.
+
+Le test du lancement par modèle attendait qu'un réglage changé réajuste tout ;
+il exige désormais que `hpCp` ne réajuste que l'arbre, et que `hpAuto`, lu par
+tous, les réajuste tous (1.76.4).
