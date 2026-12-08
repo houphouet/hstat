@@ -28679,3 +28679,67 @@ test_that("Machine learning : le reseau se regle sur un echantillon, la retenue 
     expect_identical(sum(tailles$n == HSTAT_NN_ESSAI_N), 3L)
   })
 })
+
+test_that("seuils : moyennes comparees a une valeur seuil, testees contre lui", {
+  d <- data.frame(Parcelle = rep(c("P2", "P10", "P1"), each = 4),
+                  pH = c(6.0, 6.2, 6.1, 6.3, 5.1, 5.3, 5.2, 5.4, 5.5, 5.5, 5.5, 5.5))
+  r <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "superieur")
+  # Les modalites suivent l ordre de leur facteur (alphabetique)
+  expect_identical(r$Modalite, c("P1", "P10", "P2"))
+  expect_equal(r$Moyenne, c(5.5, 5.25, 6.15))
+  expect_equal(r$Ecart_au_seuil, r$Moyenne - 5.5)
+  expect_identical(r$Conformite, c("Moyenne conforme", "Moyenne non conforme", "Moyenne conforme"))
+  expect_equal(r$p_value[3], stats::t.test(c(6.0, 6.2, 6.1, 6.3), mu = 5.5)$p.value)
+  # Valeurs toutes identiques : test non calculable, jamais un p
+  expect_true(is.na(r$p_value[1]))
+  expect_match(r$Interpretation[1], "non calculable", fixed = TRUE)
+  expect_equal(r$Obs_conformes_pct, c(100, 0, 100))
+  # Le sens inverse retourne la conformite
+  ri <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "inferieur")
+  expect_identical(ri$Conformite, c("Moyenne conforme", "Moyenne conforme", "Moyenne non conforme"))
+  # Sans sens : pas de colonne de conformite, la part au-dessus du seuil
+  ra <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "aucun")
+  expect_false("Conformite" %in% names(ra))
+  expect_equal(ra$Obs_au_dessus_pct, c(0, 0, 100))
+  # Sans regroupement : une moyenne d'ensemble
+  expect_equal(hstat_moyenne_seuil(d, "pH", "", 5.5)$Moyenne, mean(d$pH))
+  # Un seuil absent est refuse, une ligne sans valeur est ecartee et comptee
+  expect_error(hstat_moyenne_seuil(d, "pH", "Parcelle", NA), "seuil")
+  d2 <- rbind(d, data.frame(Parcelle = "P1", pH = NA))
+  expect_match(attr(hstat_moyenne_seuil(d2, "pH", "Parcelle", 5.5), "message"), "^1 ")
+  # La figure porte le trait du seuil et colore selon la conformite
+  g <- hstat_moyenne_seuil_figure(r, dispersion = "et")
+  b <- ggplot2::ggplot_build(g)
+  hl <- Filter(function(l) inherits(l$geom, "GeomHline"), g$layers)
+  expect_length(hl, 1L)
+  expect_equal(hl[[1]]$data$yintercept, 5.5)
+  cols <- b$data[[1]]$fill
+  expect_identical(cols[2], "#b03a2e")
+  expect_identical(cols[c(1, 3)], c("#1b7a43", "#1b7a43"))
+  # Le module calcule sur le fichier charge
+  v <- shiny::reactiveValues(filteredData = d)
+  shiny::testServer(mod_threshold_server, args = list(values = v), {
+    session$setInputs(moyVar = "pH", moyGroupe = "Parcelle", moySeuil = 5.5,
+                      moySens = "superieur", moyType = "points", moyDispersion = "ic",
+                      moyDec = 1e9, moyValeurs = TRUE, moyColFav = "pas une couleur")
+    expect_equal(nrow(moy_res()), 3L)
+    expect_s3_class(moy_figure(), "ggplot")
+    session$setInputs(moySeuil = 6)
+    expect_equal(moy_res()$Ecart_au_seuil, moy_res()$Moyenne - 6)
+  })
+})
+
+test_that("visualisation : variables et type de graphique suivent la selection, teintes ordonnees", {
+  src <- paste(readLines(.hstat_module_path("mod_viz.R"), encoding = "UTF-8"), collapse = "\n")
+  pos <- vapply(c(" Sélection des Variables", " Variable(s) à Visualiser", " Type de Graphique",
+                  " Personnalisation des Étiquettes", " Ordre des Catégories (Axe X)",
+                  " Paramètres de Date", " Variables Supplémentaires", " Agrégation des Données"),
+                function(k) regexpr(k, src, fixed = TRUE)[1], numeric(1))
+  expect_true(all(pos > 0))
+  expect_false(is.unsorted(pos))
+  # Une teinte du catalogue par section, dans l'ordre du cercle chromatique
+  attendu <- vapply(HSTAT_OPT_TEINTES[c("bleu", "indigo", "violet", "magenta", "rouge",
+                                        "orange", "ocre", "vert")], `[`, character(1), 1)
+  vus <- regmatches(src, gregexpr("border-left: 4px solid #[0-9a-fA-F]{6}; padding: 15px", src))[[1]]
+  expect_identical(sub(".*(#[0-9a-fA-F]{6}).*", "\\1", vus), unname(attendu))
+})

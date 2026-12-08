@@ -13325,3 +13325,47 @@ La borne du C du SVM s'écrit en chiffre (`hstat_borne_client(input$hpCost,
 hors du module, où une constante du module n'existe pas. Et la graine propre
 à chaque modèle se calcule dans l'appel à `set.seed()` : le balayage des
 graines lit la variable de boucle sur cette ligne-là (1.76.7).
+
+## Visualisation : le panneau des paramètres suit l'ordre du travail (1.77.0)
+
+Demandé à l'écran : « Variable(s) à Visualiser » et « Type de Graphique »
+viennent juste sous « Sélection des Variables ». On choisit X, puis Y, puis la
+figure ; les réglages de mise en forme (étiquettes, ordre des catégories,
+dates), les variables supplémentaires et l'agrégation suivent.
+
+Les huit encadrés prennent chacun une teinte de `HSTAT_OPT_TEINTES`, **dans
+l'ordre du cercle chromatique** : bleu, indigo, violet, magenta, rouge,
+orange, ocre, vert. Ils portaient huit couleurs de huit familles différentes
+(gris, vert pomme, rose, bleu ciel…), sans lien entre elles. Les sous-encadrés
+prennent la teinte de leur section. Le test lit l'ordre des titres et la suite
+des teintes dans le source.
+
+## Seuils d'efficacité : une moyenne contre une valeur seuil (1.77.0)
+
+Demandé à l'écran : en plus des efficacités, comparer la **moyenne** d'une
+mesure à une valeur seuil — un pH eau dont la référence moyenne est 5,5. La
+boîte « Moyennes comparées à une valeur seuil » lit le fichier chargé, pas le
+tableau des efficacités.
+
+`hstat_moyenne_seuil()` (`R/mod_threshold.R`) rend une ligne par modalité :
+effectif, moyenne, écart-type, erreur-type, IC à 95 %, écart au seuil (absolu
+et relatif), position, conformité, part des observations conformes, et le test
+t de la moyenne contre le seuil. `hstat_moyenne_seuil_figure()` trace les
+moyennes en barres ou en points, avec la barre d'erreur choisie et le trait du
+seuil nommé.
+
+Quatre décisions, chacune testée :
+
+1. **Le sens se déclare** (`HSTAT_SEUIL_SENS`) : « atteindre le seuil » (pH
+   minimal), « rester sous le seuil » (teneur maximale admise), ou sans sens —
+   la colonne de conformité disparaît alors, et l'on lit la part au-dessus.
+2. **La conformité se juge sur la moyenne, et la part d'observations conformes
+   l'accompagne** : une moyenne conforme peut cacher un tiers de parcelles
+   sous le seuil.
+3. **Des valeurs toutes identiques n'ont pas de test** : la ligne le dit, elle
+   ne porte pas de p.
+4. **Une ligne sans valeur ou sans modalité est écartée et comptée.**
+
+Les couleurs viennent du navigateur : un code qui n'est pas hexadécimal
+retombe sur le défaut (`.hstat_couleur_hex()`), et les décimales sont bornées
+côté serveur.

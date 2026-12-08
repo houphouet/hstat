@@ -38,9 +38,9 @@ mod_viz_ui <- function(id) {
                   
                   shiny::div(
                     class = "well",
-                    style = "background-color: #f8f9fa; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    style = "background-color: #eaf3fb; border-left: 4px solid #1f6fb2; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                     shiny::h4(shiny::icon("database"), " Sélection des Variables", 
-                       style = "color: #007bff; margin-top: 0; font-size: 16px;"),
+                       style = "color: #1f6fb2; font-weight: bold; margin-top: 0; font-size: 15px;"),
                     
                     shiny::uiOutput(ns("vizXVarSelect")),
                     
@@ -74,6 +74,107 @@ mod_viz_ui <- function(id) {
                     )
                   ),
                   
+                  shiny::div(
+                    class = "well",
+                    style = "background-color: #ecedf8; border-left: 4px solid #3f51b5; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    shiny::h4(
+                      shiny::icon("chart-bar"), " Variable(s) à Visualiser",
+                      style = "color: #3f51b5; font-weight: bold; margin-top: 0; font-size: 15px;"
+                    ),
+                    shiny::uiOutput(ns("vizYVarSelect")),
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "output.multiYIndicator === true",
+                      shiny::div(
+                        style = "margin-top: 10px; padding: 8px; background-color: #ffffff; border-radius: 4px; border: 1px solid #3f51b5;",
+                        shiny::icon("layer-group", style = "color: #3f51b5;"),
+                        shiny::span(
+                          id = "multiYBadge",
+                          style = "font-weight: bold; color: #3f51b5; margin-left: 5px;",
+                          "Mode multi-variables activé"
+                        )
+                      )
+                    ),
+                  ),
+                  
+                  shiny::div(
+                    class = "well",
+                    style = "background-color: #f4ecfa; border-left: 4px solid #7d3c98; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    shiny::h4(
+                      shiny::icon("chart-pie"), " Type de Graphique",
+                      style = "color: #7d3c98; font-weight: bold; margin-top: 0; font-size: 15px;"
+                    ),
+                    shiny::selectInput(ns("vizType"),
+                      "Sélectionnez le type :",
+                      choices = c(
+                        "Nuage de points (Scatter)" = "scatter",
+                        "Courbe avec lissage (Seasonal Smooth)" = "seasonal_smooth",
+                        "Courbe d'évolution (Seasonal Évolution)" = "seasonal_evolution",
+                        "Boîte à moustaches (Boxplot)" = "box",
+                        "Graphique en violon (Violin)" = "violin",
+                        "Diagramme en barres (Bar)" = "bar",
+                        "Graphique en lignes (Line)" = "line",
+                        "Densité de distribution (Density)" = "density",
+                        "Histogramme" = "histogram",
+                        "Carte de chaleur (Heatmap)" = "heatmap",
+                        "Aires empilées (Area)" = "area",
+                        "Diagramme circulaire (Pie)" = "pie",
+                        "Graphique en anneau (Donut)" = "donut",
+                        "Carte proportionnelle (Treemap)" = "treemap",
+                        "Diagramme volcan (Volcano plot)" = "volcano"
+                      ),
+                      selected = "scatter"
+                    ),
+
+                    # DIAGRAMME VOLCAN : X porte l'ampleur de l'effet, Y la
+                    # p-value.
+                    shiny::conditionalPanel(
+                      ns = ns,
+                      condition = "input.vizType == 'volcano'",
+                      shiny::div(
+                        style = "background:#fff;border:1px solid #7d3c98;border-radius:5px;padding:10px;margin-top:6px;",
+                        shiny::tags$small(style = "color:#555;display:block;margin-bottom:6px;",
+                          shiny::icon("info-circle"),
+                          " Variable X : l'ampleur de l'effet (log2 du rapport, ou rapport brut). Variable Y : la p-value de chaque ligne. Un point n'est signalé que s'il franchit les deux seuils."),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::selectInput(ns("volcanXMode"), "La variable X est :",
+                            choices = c("déjà un log2 (log2 fold change)" = "log2",
+                                        "un rapport brut (log2 calculé)" = "rapport"),
+                            selected = "log2")),
+                          shiny::column(6, shiny::selectInput(ns("volcanPMode"), "La variable Y est :",
+                            choices = c("une p-value brute (−log10 calculé)" = "brute",
+                                        "déjà en −log10(p)" = "log10"),
+                            selected = "brute"))),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::numericInput(ns("volcanSeuilFc"),
+                            "Seuil d'effet |log2 FC| :", value = 1, min = 0, max = 20, step = 0.1)),
+                          shiny::column(6, shiny::numericInput(ns("volcanSeuilP"),
+                            "Seuil de p-value :", value = 0.05, min = 1e-10, max = 0.5, step = 0.01))),
+                        shiny::uiOutput(ns("volcanLabelSelect")),
+                        shiny::sliderInput(ns("volcanNLabels"),
+                          "Nombre de points significatifs étiquetés :", min = 0, max = 50, value = 10, step = 1),
+                        shiny::fluidRow(
+                          shiny::column(4, colourInput(ns("volcanColHausse"), "Hausse :", value = "#d7301f")),
+                          shiny::column(4, colourInput(ns("volcanColBaisse"), "Baisse :", value = "#2b8cbe")),
+                          shiny::column(4, colourInput(ns("volcanColNs"), "Non significatif :", value = "#a6a6a6"))),
+                        shiny::checkboxInput(ns("volcanSeuils"), "Tracer les lignes de seuil", value = TRUE),
+                        shiny::uiOutput(ns("volcanBilan")))
+                    ),
+                    
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "input.vizType == 'scatter' || input.vizType == 'line' || input.vizType == 'area' || input.vizType == 'bar' || input.vizType == 'seasonal_smooth' || input.vizType == 'seasonal_evolution'",
+                      shiny::div(
+                        style = "margin-top: 8px; padding: 6px 10px; background-color: #ffffff; border-radius: 4px; font-size: 12px; display: inline-block; border: 1px solid #7d3c98;",
+                        shiny::icon("layer-group", style = "color: #7d3c98;"),
+                        shiny::span(
+                          style = "color: #7d3c98; margin-left: 5px; font-weight: 600;",
+                          "Compatible multi-variables Y"
+                        )
+                      )
+                    )
+                  ),
+                  
                   # Le volcan n'a pas de niveaux d'axe X a renommer ni a
                   # ordonner.
                   shiny::conditionalPanel(
@@ -81,10 +182,10 @@ mod_viz_ui <- function(id) {
                     condition = "input.vizType != 'volcano'",
                     shiny::div(
                       class = "well",
-                      style = "background-color: #fff3e0; border-left: 4px solid #ff9800; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                      style = "background-color: #fbeaf3; border-left: 4px solid #a8326e; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                       shiny::h4(
                         shiny::icon("edit"), " Personnalisation des Étiquettes",
-                        style = "color: #ff9800; font-weight: bold; margin-top: 0; font-size: 15px;"
+                        style = "color: #a8326e; font-weight: bold; margin-top: 0; font-size: 15px;"
                       ),
                       shiny::p("Modifiez les noms des catégories pour améliorer la lisibilité de votre graphique.",
                         style = "font-size: 13px; color: #666; margin-bottom: 10px;"),
@@ -101,10 +202,10 @@ mod_viz_ui <- function(id) {
                     condition = "input.vizType != 'histogram' && input.vizType != 'density' && input.vizType != 'pie' && input.vizType != 'donut' && input.vizType != 'treemap' && input.vizType != 'volcano'",
                     shiny::div(
                       class = "well",
-                      style = "background-color: #e8f5e9; border-left: 4px solid #28a745; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                      style = "background-color: #fbeceb; border-left: 4px solid #b03a2e; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                       shiny::h4(
                         shiny::icon("sort"), " Ordre des Catégories (Axe X)",
-                        style = "color: #28a745; font-weight: bold; margin-top: 0; font-size: 15px;"
+                        style = "color: #b03a2e; font-weight: bold; margin-top: 0; font-size: 15px;"
                       ),
                       shiny::p("Glissez-déposez pour réorganiser l'ordre d'affichage sur l'axe X.",
                         style = "font-size: 13px; color: #666; margin-bottom: 10px;"),
@@ -118,10 +219,10 @@ mod_viz_ui <- function(id) {
                     condition = "input.xVarType == 'date'",
                     shiny::div(
                       class = "well",
-                      style = "background-color: #e3f2fd; border-left: 4px solid #2196F3; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                      style = "background-color: #fdf0e6; border-left: 4px solid #b4500b; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                       shiny::h4(
                         shiny::icon("calendar-alt"), " Paramètres de Date",
-                        style = "color: #2196F3; font-weight: bold; margin-top: 0; font-size: 15px;"
+                        style = "color: #b4500b; font-weight: bold; margin-top: 0; font-size: 15px;"
                       ),
                       # LA LISTE VIENT DU CATALOGUE, elle n'est pas recopiee
                       # ici.
@@ -182,33 +283,10 @@ mod_viz_ui <- function(id) {
                   
                   shiny::div(
                     class = "well",
-                    style = "background-color: #f1f8e9; border-left: 4px solid #8bc34a; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
-                    shiny::h4(
-                      shiny::icon("chart-bar"), " Variable(s) à Visualiser",
-                      style = "color: #689f38; font-weight: bold; margin-top: 0; font-size: 15px;"
-                    ),
-                    shiny::uiOutput(ns("vizYVarSelect")),
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "output.multiYIndicator === true",
-                      shiny::div(
-                        style = "margin-top: 10px; padding: 8px; background-color: #c8e6c9; border-radius: 4px; border: 1px solid #81c784;",
-                        shiny::icon("layer-group", style = "color: #388e3c;"),
-                        shiny::span(
-                          id = "multiYBadge",
-                          style = "font-weight: bold; color: #1b5e20; margin-left: 5px;",
-                          "Mode multi-variables activé"
-                        )
-                      )
-                    ),
-                  ),
-                  
-                  shiny::div(
-                    class = "well",
-                    style = "background-color: #fce4ec; border-left: 4px solid #e91e63; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    style = "background-color: #fdf6e3; border-left: 4px solid #8a6200; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                     shiny::h4(
                       shiny::icon("palette"), " Variables Supplémentaires",
-                      style = "color: #c2185b; font-weight: bold; margin-top: 0; font-size: 15px;"
+                      style = "color: #8a6200; font-weight: bold; margin-top: 0; font-size: 15px;"
                     ),
                     
                     shiny::uiOutput(ns("vizColorVarSelect")),
@@ -218,9 +296,9 @@ mod_viz_ui <- function(id) {
               ns = ns,
                       condition = "input.vizColorVar == 'Aucun' || input.vizColorVar == null",
                       shiny::div(
-                        style = "margin-top:8px;padding:10px;background:#f3e5f5;border-radius:6px;border-left:3px solid #9c27b0;",
+                        style = "margin-top:8px;padding:10px;background:#ffffff;border-radius:6px;border-left:3px solid #8a6200;",
                         shiny::h6(shiny::tagList(shiny::icon("paint-brush")," Couleur de la courbe / points"),
-                           style="color:#6a1b9a;font-weight:bold;margin-top:0;margin-bottom:6px;font-size:12px;"),
+                           style="color:#8a6200;font-weight:bold;margin-top:0;margin-bottom:6px;font-size:12px;"),
                         colourInput(ns("lineFixedColor"), NULL, value="#2196F3", showColour="background"),
                         shiny::helpText(style="font-size:11px;color:#666;margin-top:4px;",
                                  shiny::icon("info-circle"),
@@ -259,88 +337,10 @@ mod_viz_ui <- function(id) {
                   
                   shiny::div(
                     class = "well",
-                    style = "background-color: #e1f5fe; border-left: 4px solid #03a9f4; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
-                    shiny::h4(
-                      shiny::icon("chart-pie"), " Type de Graphique",
-                      style = "color: #0288d1; font-weight: bold; margin-top: 0; font-size: 15px;"
-                    ),
-                    shiny::selectInput(ns("vizType"),
-                      "Sélectionnez le type :",
-                      choices = c(
-                        "Nuage de points (Scatter)" = "scatter",
-                        "Courbe avec lissage (Seasonal Smooth)" = "seasonal_smooth",
-                        "Courbe d'évolution (Seasonal Évolution)" = "seasonal_evolution",
-                        "Boîte à moustaches (Boxplot)" = "box",
-                        "Graphique en violon (Violin)" = "violin",
-                        "Diagramme en barres (Bar)" = "bar",
-                        "Graphique en lignes (Line)" = "line",
-                        "Densité de distribution (Density)" = "density",
-                        "Histogramme" = "histogram",
-                        "Carte de chaleur (Heatmap)" = "heatmap",
-                        "Aires empilées (Area)" = "area",
-                        "Diagramme circulaire (Pie)" = "pie",
-                        "Graphique en anneau (Donut)" = "donut",
-                        "Carte proportionnelle (Treemap)" = "treemap",
-                        "Diagramme volcan (Volcano plot)" = "volcano"
-                      ),
-                      selected = "scatter"
-                    ),
-
-                    # DIAGRAMME VOLCAN : X porte l'ampleur de l'effet, Y la
-                    # p-value.
-                    shiny::conditionalPanel(
-                      ns = ns,
-                      condition = "input.vizType == 'volcano'",
-                      shiny::div(
-                        style = "background:#fff;border:1px solid #b3e5fc;border-radius:5px;padding:10px;margin-top:6px;",
-                        shiny::tags$small(style = "color:#555;display:block;margin-bottom:6px;",
-                          shiny::icon("info-circle"),
-                          " Variable X : l'ampleur de l'effet (log2 du rapport, ou rapport brut). Variable Y : la p-value de chaque ligne. Un point n'est signalé que s'il franchit les deux seuils."),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::selectInput(ns("volcanXMode"), "La variable X est :",
-                            choices = c("déjà un log2 (log2 fold change)" = "log2",
-                                        "un rapport brut (log2 calculé)" = "rapport"),
-                            selected = "log2")),
-                          shiny::column(6, shiny::selectInput(ns("volcanPMode"), "La variable Y est :",
-                            choices = c("une p-value brute (−log10 calculé)" = "brute",
-                                        "déjà en −log10(p)" = "log10"),
-                            selected = "brute"))),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::numericInput(ns("volcanSeuilFc"),
-                            "Seuil d'effet |log2 FC| :", value = 1, min = 0, max = 20, step = 0.1)),
-                          shiny::column(6, shiny::numericInput(ns("volcanSeuilP"),
-                            "Seuil de p-value :", value = 0.05, min = 1e-10, max = 0.5, step = 0.01))),
-                        shiny::uiOutput(ns("volcanLabelSelect")),
-                        shiny::sliderInput(ns("volcanNLabels"),
-                          "Nombre de points significatifs étiquetés :", min = 0, max = 50, value = 10, step = 1),
-                        shiny::fluidRow(
-                          shiny::column(4, colourInput(ns("volcanColHausse"), "Hausse :", value = "#d7301f")),
-                          shiny::column(4, colourInput(ns("volcanColBaisse"), "Baisse :", value = "#2b8cbe")),
-                          shiny::column(4, colourInput(ns("volcanColNs"), "Non significatif :", value = "#a6a6a6"))),
-                        shiny::checkboxInput(ns("volcanSeuils"), "Tracer les lignes de seuil", value = TRUE),
-                        shiny::uiOutput(ns("volcanBilan")))
-                    ),
-                    
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "input.vizType == 'scatter' || input.vizType == 'line' || input.vizType == 'area' || input.vizType == 'bar' || input.vizType == 'seasonal_smooth' || input.vizType == 'seasonal_evolution'",
-                      shiny::div(
-                        style = "margin-top: 8px; padding: 6px 10px; background-color: #d4edda; border-radius: 4px; font-size: 12px; display: inline-block; border: 1px solid #c3e6cb;",
-                        shiny::icon("layer-group", style = "color: #28a745;"),
-                        shiny::span(
-                          style = "color: #155724; margin-left: 5px; font-weight: 600;",
-                          "Compatible multi-variables Y"
-                        )
-                      )
-                    )
-                  ),
-                  
-                  shiny::div(
-                    class = "well",
-                    style = "background-color: #fff8e1; border-left: 4px solid #ffc107; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    style = "background-color: #e9f7ef; border-left: 4px solid #1b7a43; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
                     shiny::h4(
                       shiny::icon("calculator"), " Agrégation des Données",
-                      style = "color: #f57c00; font-weight: bold; margin-top: 0; font-size: 15px;"
+                      style = "color: #1b7a43; font-weight: bold; margin-top: 0; font-size: 15px;"
                     ),
                     shiny::checkboxInput(ns("useAggregation"),
                       shiny::tagList(shiny::icon("check-square"), " Activer l'agrégation"),
