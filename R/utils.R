@@ -6397,6 +6397,13 @@ hstat_finite <- function(x, default) {
   if (length(x) != 1 || !is.finite(x)) default else x
 }
 
+# Graine saisie : un entier que set.seed() accepte, ramene dans sa plage au-dela.
+hstat_graine <- function(x, defaut = 123) {
+  g <- floor(hstat_finite(x, defaut))
+  if (abs(g) > .Machine$integer.max) g <- g %% .Machine$integer.max
+  as.integer(g)
+}
+
 # Filtre par valeur : la saisie est un TEXTE, jamais un motif.
 HSTAT_FILTRE_VALEURS_MAX <- 500L
 hstat_filtre_valeurs <- function(x, valeurs, exact = TRUE, casse = FALSE) {
@@ -9620,9 +9627,18 @@ hstat_nn_selection <- function(erreurs, tol = HSTAT_NN_TOLERANCE) {
 hstat_nn_neurones <- function(txt) {
   txt <- hstat_texte_client(txt)
   if (!nzchar(txt)) return(integer(0))
-  v <- suppressWarnings(as.integer(strsplit(gsub("\\s", "", txt), "[,;]")[[1]]))
-  v <- v[is.finite(v) & v >= 1 & v <= HSTAT_NN_NEURONES_MAX]
-  utils::head(v, HSTAT_NN_COUCHES_MAX)
+  brut <- strsplit(gsub("\\s", "", txt), "[,;]")[[1]]
+  brut <- brut[nzchar(brut)]
+  v <- suppressWarnings(as.integer(brut))
+  ok <- is.finite(v) & v >= 1 & v <= HSTAT_NN_NEURONES_MAX
+  v <- utils::head(v[ok], HSTAT_NN_COUCHES_MAX)
+  rejet <- c(brut[!ok], if (sum(ok) > HSTAT_NN_COUCHES_MAX)
+    brut[ok][-seq_len(HSTAT_NN_COUCHES_MAX)])
+  if (length(rejet))
+    attr(v, "note") <- trf("neurones ignorés : %s (entiers de 1 à %d, %d couches au plus)",
+      paste(utils::head(rejet, 10), collapse = ", "), HSTAT_NN_NEURONES_MAX,
+      HSTAT_NN_COUCHES_MAX)
+  v
 }
 
 hstat_nn_ui <- function(ns, prefixe) {
@@ -9646,23 +9662,28 @@ hstat_nn_candidats <- function(couches, neurones, n_entrees, n_sorties = 1L,
   couches <- as.character(couches %||% "auto")[1]
   k <- suppressWarnings(as.integer(couches))
   neur <- if (is.numeric(neurones)) as.integer(neurones) else hstat_nn_neurones(neurones)
+  note <- attr(neur, "note")
+  neur <- as.integer(neur)
   if (is.finite(k) && k >= 1 && k <= HSTAT_NN_COUCHES_MAX) {
     h <- if (length(neur)) rep_len(neur, k)
          else hstat_nn_largeurs(k, n_entrees, n_sorties, n_obs)
-    return(list(mode = "fixe", candidats = list(h)))
+    return(list(mode = "fixe", candidats = list(h), notes = note))
   }
-  if (length(neur)) return(list(mode = "fixe", candidats = list(neur)))
+  if (length(neur)) return(list(mode = "fixe", candidats = list(neur), notes = note))
   list(mode = "auto",
        candidats = lapply(hstat_nn_profondeurs(n_obs), hstat_nn_largeurs,
-                          n_entrees = n_entrees, n_sorties = n_sorties, n_obs = n_obs))
+                          n_entrees = n_entrees, n_sorties = n_sorties, n_obs = n_obs),
+       notes = note)
 }
 
 # Ecarte les architectures trop lourdes, et les profondes sans neuralnet ;
 # chaque retrait est nomme. Rend les candidats gardes et les notes.
 hstat_nn_filtrer <- function(candidats, n_entrees, n_sorties = 1L,
-                             neuralnet = requireNamespace("neuralnet", quietly = TRUE)) {
+                             neuralnet = requireNamespace("neuralnet", quietly = TRUE),
+                             n_sorties_profond = n_sorties) {
   notes <- character(0)
-  lourd <- vapply(candidats, function(h) hstat_nn_poids(n_entrees, h, n_sorties),
+  lourd <- vapply(candidats, function(h) hstat_nn_poids(n_entrees, h,
+                    if (length(h) > 1L) n_sorties_profond else n_sorties),
                   numeric(1)) > HSTAT_NN_POIDS_MAX
   if (any(lourd))
     notes <- c(notes, trf("architecture(s) %s écartée(s) : plus de %s poids à entraîner",
@@ -9721,7 +9742,7 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
   # La prediction ne lit que les poids : le reste garderait les donnees en memoire
   m <- structure(m[c("weights", "model.list", "act.fct", "linear.output")], class = "nn")
   noms <- names(xt)
-  rm(xt, dat, x_train, y_train)
+  rm(list = intersect(c("xt", "dat", "x_train", "y_train", "yt", "f"), ls()))
   pf <- function(nd_x) {
     xn <- as.data.frame(nd_x); names(xn) <- noms
     pr <- stats::predict(m, xn)

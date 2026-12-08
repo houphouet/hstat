@@ -268,7 +268,7 @@ mod_dl_server <- function(id, values) {
       x_all <- make_x(d)
       part <- partition()
       shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
-      set.seed(as.integer(hstat_finite(input$dlSeed, 123)))
+      set.seed(hstat_graine(input$dlSeed))
       ix <- hstat_partition_indices(nrow(d), part$parts,
         strate = if (task == "classification") d[[target]] else NULL)
       idx <- ix$entrainement
@@ -308,7 +308,7 @@ mod_dl_server <- function(id, values) {
       lv  <- if (cls) levels(p$y_train) else NULL
       n_in  <- ncol(p$x_train)
       n_out <- if (cls) length(lv) else 1L
-      torch::torch_manual_seed(as.integer(hstat_finite(input$dlSeed, 123)))
+      torch::torch_manual_seed(hstat_graine(input$dlSeed))
       layers <- list()
       sizes <- c(n_in, hidden)
       for (i in seq_along(hidden)) {
@@ -391,10 +391,11 @@ mod_dl_server <- function(id, values) {
         neuralnet = identical(input$dlEngine, "torch") ||
                     requireNamespace("neuralnet", quietly = TRUE))
       shiny::validate(shiny::need(length(filtre$candidats),
-        paste(c(tr("Aucune architecture de réseau ne peut être entraînée"), filtre$notes),
+        paste(c(tr("Aucune architecture de réseau ne peut être entraînée"), archi$notes,
+                filtre$notes),
               collapse = " : ")))
       cand <- filtre$candidats
-      graine <- as.integer(hstat_finite(input$dlSeed, 123))
+      graine <- hstat_graine(input$dlSeed)
       ajuste <- function(pp, hidden) {
         set.seed(graine)
         if (identical(input$dlEngine, "torch")) fit_torch(pp, hidden)
@@ -436,7 +437,7 @@ mod_dl_server <- function(id, values) {
       list(p = p, fit = r, pred = m_test$o$pred, prob = m_test$o$prob,
            metrics = m_test$m, metrics_val = m_val$m,
            hidden = cand[[k]], mode = archi$mode, essais = essais_tab,
-           notes = filtre$notes,
+           notes = c(archi$notes, filtre$notes),
            echantillon = if (echant) pe$n_train)
     })
 

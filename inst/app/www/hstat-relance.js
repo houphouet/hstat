@@ -43,9 +43,10 @@
     derniereRelance = Date.now();
   }, true);
 
+  // Un onglet change ce qu'on regarde, pas ce qu'on calcule
   function exclu(el) {
     return !el || !el.closest || el.type === "file" ||
-      !!el.closest(".action-button, .shiny-download-link");
+      !!el.closest(".action-button, .shiny-download-link, .nav, .shiny-tab-input");
   }
 
   function relancer(p) {

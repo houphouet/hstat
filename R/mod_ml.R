@@ -267,14 +267,26 @@ mod_ml_server <- function(id, values) {
       shiny::updateSelectizeInput(session, "mlPreds",
         choices = setdiff(names(df), input$mlTarget),
         selected = setdiff(names(df), input$mlTarget))
-      tk <- task_of(df[[input$mlTarget]])
-      shiny::updateCheckboxGroupInput(session, "mlModels",
-        choices = .ml_catalog(tk),
-        selected = .ml_selection_tache(input$mlModels, tk))
     })
 
     task_of <- function(x)
       if (is.numeric(x) && length(unique(x[!is.na(x)])) > 10) "regression" else "classification"
+    # La tache se lit sur les lignes completes, celles que l'entrainement verra
+    tache <- shiny::reactive({
+      df <- values$cleanData; cible <- input$mlTarget %||% ""
+      shiny::req(df, nzchar(cible), cible %in% names(df))
+      cols <- intersect(c(cible, input$mlPreds), names(df))
+      task_of(df[[cible]][stats::complete.cases(df[, cols, drop = FALSE])])
+    })
+    tache_vue <- shiny::reactiveVal(NULL)
+    shiny::observe({
+      tk <- tache()
+      if (identical(tk, shiny::isolate(tache_vue()))) return()
+      tache_vue(tk)
+      shiny::updateCheckboxGroupInput(session, "mlModels",
+        choices = .ml_catalog(tk),
+        selected = .ml_selection_tache(shiny::isolate(input$mlModels), tk))
+    })
 
     # Partition entraînement / validation / test
     partition <- hstat_partition_serveur(input, output, session, "ml", function() {
@@ -285,8 +297,7 @@ mod_ml_server <- function(id, values) {
     })
 
     output$mlTaskInfo <- shiny::renderUI({
-      df <- values$cleanData; shiny::req(df, nzchar(input$mlTarget %||% ""))
-      tk <- task_of(df[[input$mlTarget]])
+      tk <- tache()
       shiny::div(class = "callout callout-info", shiny::icon("circle-info"),
           if (tk == "regression")
             " Cible numérique continue : tâche de RÉGRESSION (prédire une valeur)."
@@ -305,8 +316,8 @@ mod_ml_server <- function(id, values) {
       d <- df[, c(target, preds), drop = FALSE]
       d <- d[stats::complete.cases(d), , drop = FALSE]
       shiny::validate(shiny::need(nrow(d) >= 20, "Au moins 20 lignes complètes sont requises."))
-      d <- hstat_cap_df_rows(d, max_n = HSTAT_ML_MAX_N, what = "Machine learning")
       task <- task_of(d[[target]])
+      d <- hstat_cap_df_rows(d, max_n = HSTAT_ML_MAX_N, what = "Machine learning")
       if (task == "classification") {
         d[[target]] <- factor(d[[target]])
         shiny::validate(shiny::need(nlevels(d[[target]]) >= 2, "La cible doit avoir au moins 2 classes."),
@@ -320,7 +331,7 @@ mod_ml_server <- function(id, values) {
       ti <- unname(map[target]); pi_ <- unname(map[preds])
       part <- partition()
       shiny::validate(shiny::need(isTRUE(part$ok), part$motif %||% ""))
-      set.seed(as.integer(hstat_finite(input$mlSeed, 123)))
+      set.seed(hstat_graine(input$mlSeed))
       ix <- hstat_partition_indices(nrow(di), part$parts,
         strate = if (task == "classification") di[[ti]] else NULL)
       list(train = di[ix$entrainement, , drop = FALSE],
@@ -618,10 +629,11 @@ mod_ml_server <- function(id, values) {
         n_sort <- if (cls && n_out == 2L) 1L else n_out
         archi <- hstat_nn_lire(input, "ml", n_entrees = n_in, n_sorties = n_sort,
                                n_obs = nrow(tr))
-        filtre <- hstat_nn_filtrer(archi$candidats, n_in, n_sort)
+        # neuralnet porte une sortie par classe, meme a deux classes
+        filtre <- hstat_nn_filtrer(archi$candidats, n_in, n_sort, n_sorties_profond = n_out)
         if (!length(filtre$candidats))
           stop(paste(c(tr("Aucune architecture de réseau ne peut être entraînée"),
-                       filtre$notes), collapse = " : "))
+                       archi$notes, filtre$notes), collapse = " : "))
         cand <- filtre$candidats
         y_ctr <- if (cls) 0 else mean(tr[[ti]])
         y_scl <- if (cls) 1 else max(stats::sd(tr[[ti]]), 1e-9)
@@ -678,7 +690,7 @@ mod_ml_server <- function(id, values) {
         }
         archis <- function(l) paste(vapply(l, paste, character(1), collapse = "-"),
                                     collapse = " / ")
-        notes <- c(filtre$notes,
+        notes <- c(archi$notes, filtre$notes,
           if (any(echec)) trf("architecture(s) %s non entraînée(s) : %s", archis(cand[echec]),
             paste(unique(ess$motifs[echec]), collapse = " ; ")))
         hp <- paste0(
@@ -706,7 +718,7 @@ mod_ml_server <- function(id, values) {
       if (!is.null(imp)) imp <- imp[order(-imp$Importance), , drop = FALSE]
       list(ok = TRUE, label = label, predict_fun = pf, metrics = mets,
            metrics_val = m_val$m,
-           pred = out$pred, prob = out$prob, imp = imp, hp = hp, warn = warn)
+           pred = out$pred, prob = out$prob, imp = imp, hp = hp, auto = auto, warn = warn)
     }
 
     # Un modele deja ajuste sur les memes donnees et ses memes reglages est
@@ -725,9 +737,14 @@ mod_ml_server <- function(id, values) {
       # Memes donnees : les modeles gardes et le nouveau partagent un seul exemplaire
       if (identical(e0$sig, sig)) p <- e0$p
       exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
+      # Un modele lance seul ne fait pas oublier ceux deja ecartes et encore coches
+      exclus_vus <- if (seul && identical(e0$sig, sig)) {
+        anc <- setdiff(intersect(names(e0$exclus), input$mlModels), ids)
+        c(e0$exclus[anc], exclus)
+      } else exclus
       if (!length(setdiff(ids, names(exclus)))) {
         if (seul && identical(e0$sig, sig))
-          return(etat(utils::modifyList(e0, list(exclus = exclus, dernier = character(0)))))
+          return(etat(utils::modifyList(e0, list(exclus = exclus_vus, dernier = character(0)))))
         return(etat(list(erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
           paste(sprintf("%s (%s)", .ml_label(names(exclus)), exclus), collapse = " ; ")))))
       }
@@ -738,22 +755,23 @@ mod_ml_server <- function(id, values) {
                               identical(garde[[id]]$sig_hp, reglages(id)), logical(1))]
       res <- garde[intersect(if (seul) union(input$mlModels, ids) else ids, names(garde))]
       a_faire <- if (seul) ids else setdiff(ids, names(res))
-      graine <- as.integer(hstat_finite(input$mlSeed, 123))
+      graine <- hstat_graine(input$mlSeed)
       if (length(a_faire))
         shiny::withProgress(message = "Entraînement des modèles", value = 0, {
           for (id in a_faire) {
             lab <- .ml_label(id)
             shiny::incProgress(1 / length(a_faire), detail = lab)
             # Graine propre au modele, tiree de son identifiant et non de son rang
-            set.seed(graine + strtoi(substr(rlang::hash(id), 1, 6), 16L))
+            g <- hstat_graine(as.numeric(graine) + strtoi(substr(rlang::hash(id), 1, 6), 16L))
+            set.seed(g)
             r <- tryCatch(fit_ml(id, p),
               error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
-            r$sig_hp <- reglages(id)
+            r$sig_hp <- reglages(id); r$graine <- g
             res[[id]] <- r
           }
         })
       etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
-                dernier = if (seul) ids else a_faire, exclus = exclus))
+                dernier = if (seul) ids else a_faire, exclus = exclus_vus))
     }
     shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
     for (id_ml in .ml_catalog()) local({
@@ -998,7 +1016,7 @@ mod_ml_server <- function(id, values) {
           "Partition (%)"                = sprintf("%s / %s / %s",
                                              p$parts[["entrainement"]],
                                              p$parts[["validation"]], p$parts[["test"]]),
-          "Graine aleatoire"             = hstat_finite(input$mlSeed, 123),
+          "Graine aleatoire"             = r$graine %||% hstat_graine(input$mlSeed),
           "Hyperparametres"              = r$hp)
       })
 
@@ -1009,9 +1027,10 @@ mod_ml_server <- function(id, values) {
           hstat_model_interpretation(c0$p$task, c0$r$metrics, c0$r$label,
                                      nrow(c0$p$train), nrow(c0$p$test),
             n_val = nrow(c0$p$val),
-            notes = if (!is.null(c0$r$hp) && !identical(c0$r$hp, "réglages manuels"))
-              trf("Hyperparamètres retenus par la recherche automatique : %s.", c0$r$hp)
-            else NULL))
+            notes = if (is.null(c0$r$hp) || identical(c0$r$hp, "réglages manuels")) NULL
+              else if (isTRUE(c0$r$auto))
+                trf("Hyperparamètres retenus par la recherche automatique : %s.", c0$r$hp)
+              else trf("Réglages saisis : %s.", c0$r$hp)))
     })
 
     # Simulateur

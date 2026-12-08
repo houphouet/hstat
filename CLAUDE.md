@@ -13127,7 +13127,7 @@ disparaît sans un mot.
 Automatique, chaque profondeur est entraînée et notée sur la validation ; le
 module DL affiche le tableau des architectures essayées. Une couche passe par
 `nnet` (decay réglé sur la validation), plusieurs par `neuralnet`, entraîné
-dans le module ML sur au plus `HSTAT_NN_ML_MAX_N` (5 000) lignes, ce que les
+dans le module ML sur au plus `HSTAT_NN_ML_MAX_N` (3 000) lignes, ce que les
 hyperparamètres affichés disent. neuralnet ne converge pas toujours au seuil
 de 0,01 en classification : le module ML essaie 0,05 puis 0,1 (`seuils`). Le
 champ « Couches cachées » texte du module DL est retiré.
@@ -13261,3 +13261,36 @@ profondeurs du réseau — change les résultats.
 Le test du lancement par modèle attendait qu'un réglage changé réajuste tout ;
 il exige désormais que `hpCp` ne réajuste que l'arbre, et que `hpAuto`, lu par
 tous, les réajuste tous (1.76.4).
+
+### Revue 1.76.5 : dix points de la première revue programmée
+
+Première passe de la revue toutes les deux heures. Chaque point est gardé par
+un test, et deux mutations (tâche lue sur toute la colonne, exclusions perdues
+au lancement d'un modèle seul) sont attrapées.
+
+1. **Une graine hors de la plage des entiers faisait échouer chaque modèle** :
+   `as.integer(3e9)` vaut `NA`, et `set.seed(NA)` lève. `hstat_graine()`
+   (`R/utils.R`) la ramène dans la plage ; elle sert au ML, au DL et au
+   décalage propre à chaque modèle. La graine effective est exportée.
+2. **L'interprétation annonçait « recherche automatique » sous des réglages
+   saisis** : Ridge, Lasso, Elastic-Net et le réseau écrivent leurs
+   hyperparamètres dans les deux modes. Le résultat porte `auto`, et le mode
+   manuel dit « Réglages saisis : … ».
+3. **La tâche se lit sur les lignes complètes**, celles que l'entraînement
+   verra (`tache()`), et la liste des modèles suit aussi un changement de
+   données ou de prédicteurs, plus seulement de cible. Une cible à 30 valeurs
+   dont 6 sur les lignes complètes proposait la régression linéaire, aussitôt
+   écartée au lancement.
+4. **Un modèle lancé seul effaçait l'encadré des modèles écartés** ; ceux qui
+   restent cochés y restent.
+5. **Changer d'onglet dans une boîte relançait son analyse** : les entrées de
+   navigation (`.nav`, `.shiny-tab-input`) ne comptent plus comme réglage.
+6. **CLAUDE.md** annonçait 5 000 lignes pour `HSTAT_NN_ML_MAX_N`, qui vaut
+   3 000.
+7. **Un réseau profond se pèse avec une sortie par classe** : neuralnet en pose
+   deux à deux classes, là où nnet n'en pose qu'une
+   (`hstat_nn_filtrer(n_sorties_profond =)`).
+8. **`hstat_nn_neuralnet()` gardait la matrice des cibles et la formule** dans
+   la fermeture de prédiction ; elles sont retirées avec les données.
+9. **Des neurones saisis hors bornes étaient ignorés sans un mot** : la note
+   les nomme (`hstat_nn_candidats()$notes`), dans le ML et le DL.

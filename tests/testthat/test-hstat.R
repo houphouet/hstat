@@ -28461,6 +28461,66 @@ test_that("Machine learning : un modele s'execute seul, les autres sont gardes",
   })
 })
 
+test_that("Machine learning : graine bornee, tache sur les lignes completes, reglages saisis nommes", {
+  # Une graine hors de la plage des entiers ne fait pas lever set.seed()
+  expect_identical(hstat_graine(42), 42L)
+  expect_identical(hstat_graine(NA), 123L)
+  expect_identical(hstat_graine("x", 7), 7L)
+  expect_false(is.na(hstat_graine(1e12)))
+  expect_false(is.na(hstat_graine(.Machine$integer.max + 1.6e7)))
+  expect_identical(hstat_graine(-5), -5L)
+  # Neurones saisis hors bornes : ignores et nommes
+  a <- hstat_nn_candidats("auto", "x,0,9999", 4, 1, 100)
+  expect_identical(a$mode, "auto")
+  expect_match(a$notes, "9999", fixed = TRUE)
+  expect_match(a$notes, "x", fixed = TRUE)
+  expect_null(hstat_nn_candidats("2", "8", 4)$notes)
+  # Un reseau profond se pese avec une sortie par classe (neuralnet)
+  expect_lte(hstat_nn_poids(98, c(100L, 99L), 1L), HSTAT_NN_POIDS_MAX)
+  expect_gt(hstat_nn_poids(98, c(100L, 99L), 2L), HSTAT_NN_POIDS_MAX)
+  expect_length(hstat_nn_filtrer(list(c(100L, 99L)), 98, 1L, neuralnet = TRUE)$candidats, 1L)
+  expect_length(hstat_nn_filtrer(list(c(100L, 99L)), 98, 1L, neuralnet = TRUE,
+                                 n_sorties_profond = 2L)$candidats, 0L)
+  # Un onglet ne relance pas l'analyse
+  js <- paste(readLines(file.path(.hstat_repo_root(), "inst/app/www/hstat-relance.js"),
+                        warn = FALSE), collapse = "\n")
+  expect_match(js, ".nav, .shiny-tab-input", fixed = TRUE)
+  set.seed(3); n <- 120
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  # 30 valeurs de cible, mais 6 seulement sur les lignes completes
+  d$y <- c(rep(1:6, length.out = 90), 101:130)
+  d$x2[91:120] <- NA
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 3e9, hpAuto = TRUE, mlModels = c("lm", "rpart"),
+                      mlCouches = "auto", mlNeurones = "")
+    expect_identical(tache(), "classification")
+    session$setInputs(mlRun = 1)
+    # lm ecarte sur une cible devenue categorielle, rpart ajuste malgre la graine
+    expect_true(isTRUE(fits()$res$rpart$ok))
+    expect_identical(names(etat()$exclus), "lm")
+    expect_false(is.na(fits()$res$rpart$graine))
+    # Un modele lance seul garde la liste des modeles ecartes
+    session$setInputs(mlRun1_rpart = 1)
+    expect_identical(names(etat()$exclus), "lm")
+  })
+  v2 <- shiny::reactiveValues(cleanData = iris)
+  shiny::testServer(mod_ml_server, args = list(values = v2), {
+    session$setInputs(mlTarget = "Sepal.Length", mlPreds = names(iris)[-1],
+                      mlPartMode = "auto", mlSeed = 1, hpAuto = FALSE, hpAlpha = 0.5,
+                      mlModels = "enet", mlCouches = "auto", mlNeurones = "")
+    skip_if_not_installed("glmnet")
+    # Reglages saisis : pas de « recherche automatique »
+    session$setInputs(mlRun = 1, mlShow = "enet")
+    html <- output$mlInterp$html
+    expect_match(html, "Réglages saisis", fixed = TRUE)
+    expect_no_match(html, "recherche automatique", fixed = TRUE)
+    session$setInputs(hpAuto = TRUE, mlRun = 2)
+    expect_match(output$mlInterp$html, "recherche automatique", fixed = TRUE)
+  })
+})
+
 test_that("reseau de neurones : architectures proposees et choix de la profondeur", {
   expect_identical(hstat_nn_largeurs(1, 9), 7L)
   expect_identical(hstat_nn_largeurs(3, 9), c(7L, 4L, 2L))
