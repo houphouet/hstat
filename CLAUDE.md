@@ -13294,3 +13294,28 @@ au lancement d'un modèle seul) sont attrapées.
    la fermeture de prédiction ; elles sont retirées avec les données.
 9. **Des neurones saisis hors bornes étaient ignorés sans un mot** : la note
    les nomme (`hstat_nn_candidats()$notes`), dans le ML et le DL.
+
+### Revue de sécurité 1.76.6 : quatre entraînements qui figeaient le processus partagé
+
+Première revue de sécurité programmée. Elle contredit une ligne de l'audit
+1.15.2 (« les modèles ML, DL et le clustering sont déjà plafonnés ») :
+`HSTAT_ML_MAX_N` borne les lignes, pas le travail de neuralnet ni de libsvm.
+Les quatre cas passent par l'interface normale ou par un message forgé, et
+bloquent toutes les sessions.
+
+| Cas | Mesure | Remède |
+|---|---|---|
+| neuralnet du DL sur tout l'entraînement | 20 000 lignes, réseau 21-10 : plus de 17 min, interrompu | entraîné sur au plus `HSTAT_NN_ML_MAX_N` (3 000) lignes, et on le dit |
+| neuralnet profond, plafond de poids seul | 5 × 60 neurones : ~2 h par seuil | `HSTAT_NN_TRAVAIL_MAX` (lignes × poids × itérations, ~1 min) borne les itérations, partagées entre les seuils |
+| SVM, C borné par le bas seulement | C = 1e4 sur 5 000 lignes : plus de 20 min | C ≤ `HSTAT_SVM_C_MAX` (100), entraînement sur au plus `HSTAT_SVM_MAX_N` (5 000) lignes |
+| fenêtre du LSTM sans plafond serveur | `lstmLook` = 1e6 : matrice de fenêtres de l'ordre du Go | `hstat_borne_client(input$lstmLook, 12, 2, 200)` |
+
+Mesuré avant de choisir les plafonds : C = 1 000 sur 3 000 lignes prend 16 s,
+C = 100 sur 2 000 lignes 1,4 s. Un réseau qui n'a pas convergé dans le budget
+le dit (« le plafond imposé par la taille du réseau et des données ») plutôt
+que de demander plus d'itérations. Un vecteur de neurones forgé passe par les
+mêmes bornes que la saisie. En mode manuel, le SVM affiche le C réellement
+employé.
+
+Écarté : retirer les entraînements de l'actualisation automatique. Ils sont
+désormais bornés, et c'est ce qui a été demandé.

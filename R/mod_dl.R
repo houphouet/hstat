@@ -403,6 +403,14 @@ mod_dl_server <- function(id, values) {
       }
       # Plusieurs architectures se comparent sur un echantillon ; la retenue
       # est ensuite entrainee sur tout l'entrainement.
+      # neuralnet ne s'entraine jamais sur plus de HSTAT_NN_ML_MAX_N lignes
+      final_n <- NULL
+      if (!identical(input$dlEngine, "torch") && p$n_train > HSTAT_NN_ML_MAX_N) {
+        set.seed(graine)
+        i <- sample.int(p$n_train, HSTAT_NN_ML_MAX_N)
+        p$x_train <- p$x_train[i, , drop = FALSE]; p$y_train <- p$y_train[i]
+        final_n <- p$n_train; p$n_train <- length(i)
+      }
       pe <- p
       echant <- length(cand) > 1L && p$n_train > HSTAT_NN_ESSAI_N
       if (echant) {
@@ -437,7 +445,9 @@ mod_dl_server <- function(id, values) {
       list(p = p, fit = r, pred = m_test$o$pred, prob = m_test$o$prob,
            metrics = m_test$m, metrics_val = m_val$m,
            hidden = cand[[k]], mode = archi$mode, essais = essais_tab,
-           notes = c(archi$notes, filtre$notes),
+           notes = c(archi$notes, filtre$notes, if (!is.null(final_n))
+             trf("réseau entraîné sur %d lignes tirées des %d de l'entraînement",
+                 p$n_train, final_n)),
            echantillon = if (echant) pe$n_train)
     })
 
@@ -656,7 +666,7 @@ mod_dl_server <- function(id, values) {
         df <- values$cleanData
         if (is.null(df) || !nzchar(input$lstmVar %||% "")) return(NULL)
         y <- suppressWarnings(as.numeric(df[[input$lstmVar]]))
-        L <- as.integer(max(2, hstat_finite(input$lstmLook, 12)))
+        L <- as.integer(hstat_borne_client(input$lstmLook, 12, 2, 200))
         max(0L, sum(is.finite(y)) - L)
       }, chrono = TRUE)
 
@@ -669,7 +679,7 @@ mod_dl_server <- function(id, values) {
                shiny::need(nzchar(input$lstmVar %||% ""), "Choisissez une série numérique."))
       y <- suppressWarnings(as.numeric(df[[input$lstmVar]]))
       y <- y[is.finite(y)]
-      L <- as.integer(max(2, hstat_finite(input$lstmLook, 12)))
+      L <- as.integer(hstat_borne_client(input$lstmLook, 12, 2, 200))
       shiny::validate(shiny::need(length(y) >= L + 10,
         trf("Série trop courte : au moins %d observations requises.", L + 10)))
       part <- lstm_partition()

@@ -9586,6 +9586,8 @@ HSTAT_NN_POIDS_MAX <- 20000
 HSTAT_NN_ESSAI_N <- 2000L
 # Effectif d'entrainement minimal pour essayer 1, 2, 3... couches
 HSTAT_NN_SEUILS_PROFONDEUR <- c(0, 200, 1000)
+# Travail d'un ajustement neuralnet : lignes x poids x iterations (~1 min)
+HSTAT_NN_TRAVAIL_MAX <- 2.5e10
 
 # Nombre de poids d'un perceptron (biais compris)
 hstat_nn_poids <- function(n_entrees, couches, n_sorties = 1L) {
@@ -9661,7 +9663,8 @@ hstat_nn_candidats <- function(couches, neurones, n_entrees, n_sorties = 1L,
                                n_obs = Inf) {
   couches <- as.character(couches %||% "auto")[1]
   k <- suppressWarnings(as.integer(couches))
-  neur <- if (is.numeric(neurones)) as.integer(neurones) else hstat_nn_neurones(neurones)
+  neur <- hstat_nn_neurones(if (is.numeric(neurones)) paste(neurones, collapse = ",")
+                           else neurones)
   note <- attr(neur, "note")
   neur <- as.integer(neur)
   if (is.finite(k) && k >= 1 && k <= HSTAT_NN_COUCHES_MAX) {
@@ -9728,6 +9731,11 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
     dat <- cbind(data.frame(Y1 = (y_train - y_ctr) / y_scl), xt)
     f <- stats::as.formula(paste("Y1 ~", paste(names(xt), collapse = "+")))
   }
+  # Le budget de calcul borne les iterations, partagees entre les seuils
+  poids <- hstat_nn_poids(ncol(xt), as.integer(hidden), if (cls) length(lv) else 1L)
+  pas <- max(100, floor(HSTAT_NN_TRAVAIL_MAX / (nrow(xt) * poids * length(seuils))))
+  borne <- pas < stepmax
+  stepmax <- min(stepmax, pas)
   # Seuils d'arret essayes dans l'ordre : un seuil plus lache converge plus vite
   for (th in seuils) {
     m <- suppressWarnings(neuralnet::neuralnet(f, data = dat, hidden = as.integer(hidden),
@@ -9736,7 +9744,10 @@ hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
     if (!is.null(m$weights)) break
   }
   if (is.null(m$weights))
-    stop("Le réseau n'a pas convergé : augmenter les itérations max, réduire les couches ou simplifier les variables.")
+    stop(if (borne)
+      trf("Le réseau n'a pas convergé en %s itérations, le plafond imposé par la taille du réseau et des données : réduire les couches, les neurones ou les variables.",
+          format(stepmax, big.mark = " "))
+    else "Le réseau n'a pas convergé : augmenter les itérations max, réduire les couches ou simplifier les variables.")
   err <- tryCatch(as.numeric(m$result.matrix["error", 1]), error = function(e) NA_real_)
   n_params <- sum(vapply(m$weights[[1]], length, numeric(1)))
   # La prediction ne lit que les poids : le reste garderait les donnees en memoire

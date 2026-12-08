@@ -28521,6 +28521,48 @@ test_that("Machine learning : graine bornee, tache sur les lignes completes, reg
   })
 })
 
+test_that("ML et DL : le travail de neuralnet, le SVM et la fenetre du LSTM sont bornes", {
+  skip_if_not_installed("neuralnet")
+  # Les iterations de neuralnet suivent le budget lignes x poids x iterations
+  vu <- NULL
+  testthat::local_mocked_bindings(neuralnet = function(...) {
+    vu <<- c(vu, list(...)$stepmax); list(weights = NULL) }, .package = "neuralnet")
+  x <- matrix(rnorm(3000 * 30), 3000)
+  e <- tryCatch(hstat_nn_neuralnet(x, rnorm(3000), c(60L, 60L), seuils = c(0.05, 0.1)),
+                error = function(e) e)
+  attendu <- max(100, floor(HSTAT_NN_TRAVAIL_MAX /
+    (3000 * hstat_nn_poids(30, c(60L, 60L), 1L) * 2)))
+  expect_equal(vu, rep(attendu, 2))
+  expect_lt(attendu, 1e5)
+  expect_match(conditionMessage(e), "plafond imposé", fixed = TRUE)
+  # Un petit reseau garde les iterations demandees
+  vu <- NULL
+  try(hstat_nn_neuralnet(x[1:50, 1:2], rnorm(50), 2L, stepmax = 1e4), silent = TRUE)
+  expect_equal(vu, 1e4)
+  # Un vecteur numerique forge passe par les memes bornes que la saisie
+  expect_identical(hstat_nn_candidats("auto", c(9999L, 0L, 4L), 4)$candidats, list(4L))
+  # Le SVM borne C et s'ajuste sur un echantillon
+  src <- paste(readLines(.hstat_module_path("mod_ml.R"), encoding = "UTF-8"), collapse = "\n")
+  expect_match(src, "hstat_borne_client(input$hpCost, 1, 0.01, HSTAT_SVM_C_MAX)", fixed = TRUE)
+  dl <- paste(readLines(.hstat_module_path("mod_dl.R"), encoding = "UTF-8"), collapse = "\n")
+  expect_equal(lengths(regmatches(dl, gregexpr(
+    "hstat_borne_client(input$lstmLook, 12, 2, 200)", dl, fixed = TRUE))), 2L)
+  skip_if_not_installed("e1071")
+  set.seed(1); n <- 9000
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n)); d$y <- d$x1 + rnorm(n)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = FALSE, hpKernel = "linear", hpCost = 1e6,
+                      mlModels = "svm", mlCouches = "auto", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    r <- fits()$res$svm
+    expect_true(isTRUE(r$ok))
+    expect_match(r$hp, sprintf("%d lignes", HSTAT_SVM_MAX_N), fixed = TRUE)
+    expect_match(r$hp, "C = 100", fixed = TRUE)
+  })
+})
+
 test_that("reseau de neurones : architectures proposees et choix de la profondeur", {
   expect_identical(hstat_nn_largeurs(1, 9), 7L)
   expect_identical(hstat_nn_largeurs(3, 9), c(7L, 4L, 2L))

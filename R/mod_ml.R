@@ -57,6 +57,9 @@ HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
 
 # Au-dela, un reseau a plusieurs couches s'entraine sur un echantillon
 HSTAT_NN_ML_MAX_N <- 3000L
+# SVM : C et lignes d'entrainement bornes (C = 100 sur 5 000 lignes : ~15 s)
+HSTAT_SVM_C_MAX <- 100
+HSTAT_SVM_MAX_N <- 5000L
 
 # Selection gardee quand la tache change : le lineaire devient logistique et
 # inversement, ce qui ne s'applique plus a la tache est retire.
@@ -138,7 +141,7 @@ mod_ml_ui <- function(id) {
                   shiny::column(6, shiny::selectInput(ns("hpKernel"), "SVM : noyau",
                            choices = c("radial", "linear", "polynomial", "sigmoid"))),
                   shiny::column(6, shiny::numericInput(ns("hpCost"), "SVM : coût C",
-                                         value = 1, min = 0.01, step = 0.5))),
+                                         value = 1, min = 0.01, max = 100, step = 0.5))),
                 shiny::fluidRow(
                   shiny::column(6, shiny::numericInput(ns("hpK"), "kNN : nombre de voisins k",
                                          value = 7, min = 1, max = 100, step = 2))),
@@ -568,7 +571,7 @@ mod_ml_server <- function(id, values) {
         if (nrow(iv)) imp <- data.frame(Variable = iv$Feature, Importance = iv$Gain)
       } else if (idm == "svm") {
         need_pkg("e1071")
-        cost <- max(0.01, hstat_finite(input$hpCost, 1))
+        cost <- hstat_borne_client(input$hpCost, 1, 0.01, HSTAT_SVM_C_MAX)
         kern <- input$hpKernel %||% "radial"
         if (auto) {
           tsp <- tune_split(p, cap = 4000)
@@ -579,8 +582,13 @@ mod_ml_server <- function(id, values) {
           }, numeric(1))
           cost <- grid[which.min(sc)]
           hp <- sprintf("noyau %s, C = %.2g (validation)", kern, cost)
-        }
-        m <- e1071::svm(p$f, data = tr, kernel = kern, cost = cost,
+        } else hp <- trf("noyau %s, C = %s (saisi)", kern, format(cost))
+        # libsvm est superlineaire en n : l'ajustement final porte sur un echantillon
+        trs <- if (nrow(tr) > HSTAT_SVM_MAX_N) tr[sample.int(nrow(tr), HSTAT_SVM_MAX_N), , drop = FALSE] else tr
+        if (nrow(trs) < nrow(tr))
+          hp <- paste0(hp,
+                       trf(" ; entraîné sur %d lignes tirées de l'entraînement", nrow(trs)))
+        m <- e1071::svm(p$f, data = trs, kernel = kern, cost = cost,
                         probability = cls)
         pf <- function(nd) {
           pr <- stats::predict(m, nd, probability = cls)
