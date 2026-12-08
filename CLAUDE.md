@@ -13325,3 +13325,68 @@ La borne du C du SVM s'écrit en chiffre (`hstat_borne_client(input$hpCost,
 hors du module, où une constante du module n'existe pas. Et la graine propre
 à chaque modèle se calcule dans l'appel à `set.seed()` : le balayage des
 graines lit la variable de boucle sur cette ligne-là (1.76.7).
+
+## Visualisation : le panneau des paramètres suit l'ordre du travail (1.77.0)
+
+Demandé à l'écran : « Variable(s) à Visualiser » et « Type de Graphique »
+viennent juste sous « Sélection des Variables ». On choisit X, puis Y, puis la
+figure ; les réglages de mise en forme (étiquettes, ordre des catégories,
+dates), les variables supplémentaires et l'agrégation suivent.
+
+Les huit encadrés prennent chacun une teinte de `HSTAT_OPT_TEINTES`, **dans
+l'ordre du cercle chromatique** : bleu, indigo, violet, magenta, rouge,
+orange, ocre, vert. Ils portaient huit couleurs de huit familles différentes
+(gris, vert pomme, rose, bleu ciel…), sans lien entre elles. Les sous-encadrés
+prennent la teinte de leur section. Le test lit l'ordre des titres et la suite
+des teintes dans le source.
+
+## Seuils d'efficacité : une moyenne contre une valeur seuil (1.77.0)
+
+Demandé à l'écran : en plus des efficacités, comparer la **moyenne** d'une
+mesure à une valeur seuil — un pH eau dont la référence moyenne est 5,5. La
+boîte « Moyennes comparées à une valeur seuil » lit le fichier chargé, pas le
+tableau des efficacités.
+
+`hstat_moyenne_seuil()` (`R/mod_threshold.R`) rend une ligne par modalité :
+effectif, moyenne, écart-type, erreur-type, IC à 95 %, écart au seuil (absolu
+et relatif), position, conformité, part des observations conformes, et le test
+t de la moyenne contre le seuil. `hstat_moyenne_seuil_figure()` trace les
+moyennes en barres ou en points, avec la barre d'erreur choisie et le trait du
+seuil nommé.
+
+Quatre décisions, chacune testée :
+
+1. **Le sens se déclare** (`HSTAT_SEUIL_SENS`) : « atteindre le seuil » (pH
+   minimal), « rester sous le seuil » (teneur maximale admise), ou sans sens —
+   la colonne de conformité disparaît alors, et l'on lit la part au-dessus.
+2. **La conformité se juge sur la moyenne, et la part d'observations conformes
+   l'accompagne** : une moyenne conforme peut cacher un tiers de parcelles
+   sous le seuil.
+3. **Des valeurs toutes identiques n'ont pas de test** : la ligne le dit, elle
+   ne porte pas de p.
+4. **Une ligne sans valeur ou sans modalité est écartée et comptée.**
+
+Les couleurs viennent du navigateur : un code qui n'est pas hexadécimal
+retombe sur le défaut (`.hstat_couleur_hex()`), et les décimales sont bornées
+côté serveur.
+
+## ACP : une couleur par individu sur le biplot (1.78.0)
+
+Signalé à l'écran, capture à l'appui : sur le biplot coloré par cos² ou par
+saturation, ce sont les variables qui portent le dégradé, et les individus
+sortaient en gris clair — « Forêt », « Jachère », « Cultures » se lisaient à
+peine. « Couleur des individus (biplot) » (`pcaIndCouleur`,
+`HSTAT_PCA_COULEUR_IND`) donne désormais une couleur à chaque individu par
+défaut, point et nom de la même teinte ; « Gris (neutre) » rend l'image
+d'avant. Le réglage n'apparaît que sur un biplot dont les variables portent le
+dégradé : coloré par contribution, ce sont les individus qui le portent.
+
+`hstat_colorer_individus()` (`R/utils.R`) reconnaît les couches des individus
+à leurs **noms** (colonne `name` des données de la couche), jamais à leur rang
+ni à leur nombre de lignes, et pose la couleur en **valeur fixe**
+(`aes_params`) : aucune échelle n'est ajoutée, si bien que le dégradé des
+variables garde la sienne et sa légende. Les teintes sont celles de ggplot2
+(`hstat_couleurs_series()`), assombries jusqu'à 4,5:1 sur fond blanc
+(`hstat_couleur_lisible()`) pour que le nom se lise. Le test lit les couleurs
+sur la figure construite ; une mutation qui pose la même couleur partout le
+fait échouer.

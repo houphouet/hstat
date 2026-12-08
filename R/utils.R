@@ -1706,6 +1706,34 @@ hstat_noircir_etiquettes <- function(p, colour = "#1a1a1a",
   p
 }
 
+# BIPLOT : UNE COULEUR PAR INDIVIDU.
+# Les couches des individus se reconnaissent a leurs noms, jamais a leur rang ni a
+# leur nombre de lignes ; la couleur est posee en valeur fixe, sans echelle, si
+# bien que le degrade des variables garde la sienne.
+HSTAT_PCA_COULEUR_IND <- c(
+  "Une couleur par individu" = "distinct",
+  "Gris (neutre)"            = "gris"
+)
+
+hstat_colorer_individus <- function(p, noms, couleurs = NULL, autres = character(0)) {
+  if (is.null(p) || is.null(p$layers)) return(p)
+  noms <- as.character(noms)
+  if (!length(noms)) return(p)
+  if (is.null(couleurs)) {
+    couleurs <- vapply(hstat_couleurs_series(length(noms)), hstat_couleur_lisible,
+                       character(1))
+  }
+  for (i in seq_along(p$layers)) {
+    d <- p$layers[[i]]$data
+    if (!is.data.frame(d) || !"name" %in% names(d) || !nrow(d)) next
+    nm <- as.character(d$name)
+    if (!all(nm %in% noms) || (length(autres) && all(nm %in% autres))) next
+    p$layers[[i]]$aes_params$colour <- unname(couleurs[match(nm, noms)])
+    if (!is.null(p$layers[[i]]$mapping)) p$layers[[i]]$mapping$colour <- NULL
+  }
+  p
+}
+
 hstat_apply_label_sizes <- function(p, size_default, size_var = NULL,
                                     n_var = NA_integer_, n_ind = NA_integer_) {
   if (is.null(p) || is.null(p$layers)) return(p)

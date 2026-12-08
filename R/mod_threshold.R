@@ -1,5 +1,151 @@
 #  Module Shiny : Seuils d'efficacite
 
+# Moyennes comparees a une valeur seuil (ex. pH eau, reference 5,5).
+HSTAT_SEUIL_SENS <- c(
+  "La moyenne doit atteindre le seuil (≥)" = "superieur",
+  "La moyenne doit rester sous le seuil (≤)" = "inferieur",
+  "Sans sens imposé (au-dessus / au-dessous)" = "aucun")
+HSTAT_SEUIL_DISPERSIONS <- c(
+  "Erreur-type" = "es", "Écart-type" = "et",
+  "Intervalle de confiance à 95 %" = "ic", "Aucune barre d'erreur" = "aucune")
+
+# Une ligne par modalite : moyenne, dispersion, ecart au seuil, conformite et
+# test t de la moyenne contre le seuil. La conformite se juge sur la moyenne ;
+# la part d'observations conformes dit si la moyenne cache une dispersion.
+hstat_moyenne_seuil <- function(d, var, groupe = NULL, seuil, sens = "superieur",
+                                niveau = 0.95) {
+  sens <- as.character(sens %||% "superieur")[1]
+  if (!sens %in% HSTAT_SEUIL_SENS) sens <- "superieur"
+  seuil <- suppressWarnings(as.numeric(seuil)[1])
+  if (!is.finite(seuil)) stop(tr("Indiquez une valeur seuil numérique."), call. = FALSE)
+  if (!is.data.frame(d) || !length(var) || !var %in% names(d))
+    stop(trf("Variable absente des données : %s", paste(var, collapse = ", ")), call. = FALSE)
+  y <- hstat_reponse_numerique(d[[var]])
+  a_groupe <- length(groupe) == 1L && !is.na(groupe) && nzchar(groupe) &&
+    groupe %in% names(d) && !identical(groupe, var)
+  g <- if (a_groupe) .hstat_synth_niveaux(d[[groupe]])
+       else factor(rep(tr("Toutes les observations"), length(y)))
+  ok <- is.finite(y) & !is.na(g)
+  ecartees <- sum(!ok)
+  y <- y[ok]; g <- droplevels(g[ok])
+  if (!length(y))
+    stop(trf("Aucune valeur numérique exploitable dans « %s ».", var), call. = FALSE)
+  q <- function(n) if (n >= 2) stats::qt(1 - (1 - niveau) / 2, n - 1) else NA_real_
+  lignes <- lapply(levels(g), function(m) {
+    v <- y[g == m]; n <- length(v); moy <- mean(v)
+    et <- if (n >= 2) stats::sd(v) else NA_real_
+    es <- et / sqrt(n)
+    p <- if (n >= 2 && is.finite(et) && et > 0)
+      tryCatch(stats::t.test(v, mu = seuil)$p.value, error = function(e) NA_real_)
+      else NA_real_
+    conf <- switch(sens, superieur = moy >= seuil, inferieur = moy <= seuil, NA)
+    obs <- switch(sens, superieur = mean(v >= seuil), inferieur = mean(v <= seuil),
+                  mean(v > seuil)) * 100
+    pos <- if (moy > seuil) tr("Au-dessus du seuil")
+           else if (moy < seuil) tr("Au-dessous du seuil") else tr("Égale au seuil")
+    interp <- switch(hstat_p_verdict(p),
+      significatif = trf("Moyenne significativement différente du seuil (p %s).", hstat_p_egal(p)),
+      "non significatif" = trf("Moyenne non distincte du seuil (p %s).", hstat_p_egal(p)),
+      tr("Test non calculable : moins de deux valeurs, ou valeurs toutes identiques."))
+    data.frame(Modalite = m, N = n, Moyenne = moy, Ecart_type = et, Erreur_type = es,
+               IC_inf = moy - q(n) * es, IC_sup = moy + q(n) * es,
+               Ecart_au_seuil = moy - seuil,
+               Ecart_relatif_pct = if (seuil != 0) 100 * (moy - seuil) / abs(seuil) else NA_real_,
+               Position = pos,
+               Conformite = if (is.na(conf)) NA_character_
+                            else if (conf) tr("Moyenne conforme") else tr("Moyenne non conforme"),
+               Obs_pct = obs, p_value = p, Interpretation = interp,
+               stringsAsFactors = FALSE, check.names = FALSE)
+  })
+  res <- do.call(rbind, lignes)
+  if (identical(sens, "aucun")) {
+    res$Conformite <- NULL
+    names(res)[names(res) == "Obs_pct"] <- "Obs_au_dessus_pct"
+  } else names(res)[names(res) == "Obs_pct"] <- "Obs_conformes_pct"
+  attr(res, "seuil") <- seuil; attr(res, "sens") <- sens
+  attr(res, "variable") <- var; attr(res, "groupe") <- if (a_groupe) groupe
+  if (ecartees)
+    attr(res, "message") <- trf("%d ligne(s) sans valeur numérique ou sans modalité ont été écartées.",
+                                ecartees)
+  res
+}
+
+# Une couleur venue du navigateur : un code hexadecimal, sinon le defaut.
+.hstat_couleur_hex <- function(x, defaut) {
+  v <- as.character(x %||% "")[1]
+  if (!is.na(v) && grepl("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$", v)) v else defaut
+}
+
+# Figure : moyennes en barres ou en points, barres d'erreur, trait du seuil.
+hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
+                                       couleurs = NULL, nom_seuil = NULL,
+                                       valeurs = TRUE, decimales = 2,
+                                       titre = NULL, xlab = NULL, ylab = NULL,
+                                       theme = "minimal", base = 12) {
+  seuil <- attr(res, "seuil"); sens <- attr(res, "sens") %||% "aucun"
+  coul <- utils::modifyList(list(favorable = "#1b7a43", defavorable = "#b03a2e",
+                                 dessus = "#1f6fb2", dessous = "#8a6200",
+                                 seuil = "#b4500b"), as.list(couleurs %||% list()))
+  d <- res
+  d$Modalite <- factor(d$Modalite, levels = unique(d$Modalite))
+  d$bas <- d$haut <- NA_real_
+  if (dispersion == "es") { d$bas <- d$Moyenne - d$Erreur_type; d$haut <- d$Moyenne + d$Erreur_type }
+  if (dispersion == "et") { d$bas <- d$Moyenne - d$Ecart_type;  d$haut <- d$Moyenne + d$Ecart_type }
+  if (dispersion == "ic") { d$bas <- d$IC_inf; d$haut <- d$IC_sup }
+  if (identical(sens, "aucun")) {
+    d$Classe <- factor(ifelse(d$Moyenne >= seuil, "dessus", "dessous"), levels = c("dessus", "dessous"))
+    vals <- c(dessus = coul$dessus, dessous = coul$dessous)
+    labs <- c(dessus = tr("Au-dessus du seuil"), dessous = tr("Au-dessous du seuil"))
+    titre_leg <- tr("Position par rapport au seuil")
+  } else {
+    ok <- if (sens == "superieur") d$Moyenne >= seuil else d$Moyenne <= seuil
+    d$Classe <- factor(ifelse(ok, "favorable", "defavorable"), levels = c("favorable", "defavorable"))
+    vals <- c(favorable = coul$favorable, defavorable = coul$defavorable)
+    labs <- c(favorable = tr("Moyenne conforme"), defavorable = tr("Moyenne non conforme"))
+    titre_leg <- tr("Conformité au seuil")
+  }
+  sommet <- pmax(d$Moyenne, d$haut, na.rm = TRUE)
+  d$.y <- sommet
+  d$.lab <- formatC(d$Moyenne, format = "f", digits = decimales)
+  etendue <- range(c(sommet, d$bas, seuil, if (!identical(type, "points")) 0), na.rm = TRUE)
+  p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$Modalite, y = .data$Moyenne))
+  if (identical(type, "points"))
+    p <- p + ggplot2::geom_point(ggplot2::aes(fill = .data$Classe), shape = 21,
+                                 size = 3.5, colour = "white", stroke = 0.8)
+  else
+    p <- p + ggplot2::geom_col(ggplot2::aes(fill = .data$Classe), width = 0.65,
+                               colour = "#2b2b2b", linewidth = 0.3) +
+      ggplot2::expand_limits(y = 0)
+  if (!identical(dispersion, "aucune") && any(is.finite(d$bas)))
+    p <- p + ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$bas, ymax = .data$haut),
+                                    width = 0.18, linewidth = 0.45, na.rm = TRUE)
+  if (isTRUE(valeurs))
+    p <- p + ggplot2::geom_text(
+      ggplot2::aes(y = .data$.y, label = .data$.lab), vjust = -0.6, size = 3.6)
+  nom <- if (length(nom_seuil) && nzchar(nom_seuil)) nom_seuil else tr("Valeur seuil")
+  etiquette <- sprintf("%s : %s", nom, format(seuil, digits = 10))
+  n_ok <- sum(d$Classe %in% c("favorable", "dessus"))
+  sous <- if (identical(sens, "aucun"))
+    trf("%d modalité(s) sur %d au-dessus du seuil", n_ok, nrow(d))
+    else trf("%d modalité(s) sur %d conformes au seuil", n_ok, nrow(d))
+  p + ggplot2::geom_hline(yintercept = seuil, colour = coul$seuil, linetype = "dashed",
+                          linewidth = 0.8) +
+    ggplot2::annotate("label", x = Inf, y = seuil, label = etiquette, hjust = 1.05,
+                      vjust = -0.3, colour = coul$seuil, fill = "white", size = 3.6,
+                      label.size = 0) +
+    ggplot2::expand_limits(y = etendue + c(0, 0.06 * diff(etendue))) +
+    ggplot2::scale_fill_manual(values = vals, labels = labs, name = titre_leg, drop = FALSE) +
+    ggplot2::labs(title = titre, subtitle = sous, x = xlab %||% (attr(res, "groupe") %||% ""),
+                  y = ylab %||% trf("Moyenne de %s", attr(res, "variable")),
+                  caption = switch(dispersion,
+                    es = tr("Barres d'erreur : erreur-type"),
+                    et = tr("Barres d'erreur : écart-type"),
+                    ic = tr("Barres d'erreur : intervalle de confiance à 95 %"), NULL)) +
+    viz_get_theme(theme, base_size = base) +
+    ggplot2::theme(legend.position = "bottom",
+                   plot.title = ggplot2::element_text(face = "bold"))
+}
+
 mod_threshold_ui <- function(id) {
   ns <- shiny::NS(id)
   shiny::tagList(
@@ -573,6 +719,56 @@ mod_threshold_ui <- function(id) {
                 )
               ),
               
+              # Moyennes comparees a une valeur seuil (pH eau : 5,5)
+              shiny::fluidRow(
+                shinydashboard::box(title = shiny::tagList(shiny::icon("ruler-horizontal"), " Moyennes comparées à une valeur seuil"),
+                    status = "warning", width = 12, solidHeader = TRUE, collapsible = TRUE,
+                    shiny::fluidRow(
+                      shiny::column(4,
+                        shiny::div(class = "callout callout-info", style = "font-size:13px;",
+                          shiny::icon("circle-info"),
+                          " Moyenne d'une mesure par modalité, comparée à une valeur de référence : par exemple un pH eau dont le seuil moyen est 5,5. Chaque moyenne est testée contre le seuil (test t à un échantillon)."),
+                        shiny::uiOutput(ns("moyVarSelect")),
+                        shiny::uiOutput(ns("moyGroupeSelect")),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::numericInput(ns("moySeuil"), "Valeur seuil",
+                                                               value = 5.5, step = 0.1)),
+                          shiny::column(6, shiny::textInput(ns("moySeuilNom"), "Nom du seuil (facultatif)",
+                                                            placeholder = "ex. pH eau de référence"))),
+                        shiny::selectInput(ns("moySens"), "Sens de la conformité",
+                                           choices = HSTAT_SEUIL_SENS, selected = "superieur"),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::selectInput(ns("moyDispersion"), "Barres d'erreur",
+                                                              choices = HSTAT_SEUIL_DISPERSIONS, selected = "es")),
+                          shiny::column(6, shiny::radioButtons(ns("moyType"), "Représentation",
+                                                               choices = c("Barres verticales" = "barres", "Points et barres d'erreur" = "points"),
+                                                               selected = "barres", inline = TRUE))),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::checkboxInput(ns("moyValeurs"), "Écrire les moyennes sur la figure", value = TRUE)),
+                          shiny::column(6, shiny::numericInput(ns("moyDec"), "Décimales", value = 2, min = 0, max = 6, step = 1))),
+                        shiny::fluidRow(
+                          shiny::column(4, colourInput(ns("moyColFav"), "Couleur : moyenne conforme", value = "#1b7a43")),
+                          shiny::column(4, colourInput(ns("moyColDef"), "Couleur : moyenne non conforme", value = "#b03a2e")),
+                          shiny::column(4, colourInput(ns("moyColSeuil"), "Couleur du trait du seuil", value = "#b4500b"))),
+                        shiny::textInput(ns("moyTitre"), "Titre du graphique", value = ""),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::textInput(ns("moyXlab"), "Titre de l'axe X", value = "")),
+                          shiny::column(6, shiny::textInput(ns("moyYlab"), "Titre de l'axe Y", value = "")))
+                      ),
+                      shiny::column(8,
+                        shiny::plotOutput(ns("moyPlot"), height = "480px"),
+                        shiny::uiOutput(ns("moyNote")),
+                        hstat_export_plot_ui(ns, "moyG", width = 9, height = 6),
+                        shiny::hr(),
+                        DT::DTOutput(ns("moyTable")),
+                        shiny::div(style = "margin-top:8px;",
+                          shiny::downloadButton(ns("moyTXlsx"), "Excel", class = "btn-success"),
+                          shiny::downloadButton(ns("moyTCsv"), "CSV", class = "btn-info"))
+                      )
+                    )
+                )
+              ),
+
               shiny::fluidRow(
                 shinydashboard::box(title = shiny::tagList(shiny::icon("calculator"), " Efficacités calculées depuis le témoin"),
                     status = "success", width = 12, solidHeader = TRUE,
@@ -867,6 +1063,66 @@ mod_threshold_server <- function(id, values) {
                   NROW(x), NCOL(x))),
       type = "message", duration = 8)
   })
+
+  # Moyennes comparees a une valeur seuil
+  output$moyVarSelect <- shiny::renderUI({
+    d <- values$filteredData
+    shiny::validate(shiny::need(!is.null(d) && NROW(d), "Chargez d'abord un jeu de données."))
+    cand <- hstat_colonnes_mesurables(d)
+    shiny::validate(shiny::need(length(cand), "Aucune variable numérique dans les données."))
+    shiny::selectInput(ns("moyVar"), "Variable mesurée", choices = cand,
+                       selected = hstat_garder_choix(shiny::isolate(input$moyVar), cand, cand[1]))
+  })
+  output$moyGroupeSelect <- shiny::renderUI({
+    d <- values$filteredData; shiny::req(d)
+    cand <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) ||
+                              length(unique(x[!is.na(x)])) <= 30, logical(1))]
+    choix <- c(stats::setNames("", tr("(aucune : moyenne d'ensemble)")), cand)
+    shiny::selectInput(ns("moyGroupe"), "Modalités comparées", choices = choix,
+                       selected = hstat_garder_choix(shiny::isolate(input$moyGroupe), choix,
+                                                     if (length(cand)) cand[1] else ""))
+  })
+  moy_res <- shiny::reactive({
+    d <- values$filteredData
+    shiny::req(d, input$moyVar)
+    shiny::validate(shiny::need(input$moyVar %in% names(d), "Choisissez la variable mesurée."))
+    r <- tryCatch(hstat_moyenne_seuil(d, input$moyVar, input$moyGroupe %||% "",
+                                      input$moySeuil, input$moySens %||% "superieur"),
+                  error = function(e) e)
+    shiny::validate(shiny::need(!inherits(r, "error"),
+                                if (inherits(r, "error")) hstat_err_fr(r) else ""))
+    r
+  })
+  moy_figure <- shiny::reactive({
+    r <- moy_res()
+    texte <- function(id) { v <- hstat_texte_client(input[[id]]); if (nzchar(v)) v }
+    hstat_moyenne_seuil_figure(r, type = input$moyType %||% "barres",
+      dispersion = input$moyDispersion %||% "es",
+      couleurs = list(favorable = .hstat_couleur_hex(input$moyColFav, "#1b7a43"),
+                      defavorable = .hstat_couleur_hex(input$moyColDef, "#b03a2e"),
+                      seuil = .hstat_couleur_hex(input$moyColSeuil, "#b4500b")),
+      nom_seuil = texte("moySeuilNom"), valeurs = isTRUE(input$moyValeurs),
+      decimales = hstat_borne_client(input$moyDec, 2, 0, 6),
+      titre = texte("moyTitre"), xlab = texte("moyXlab"), ylab = texte("moyYlab"),
+      theme = input$moyGTheme %||% "minimal")
+  })
+  output$moyPlot <- shiny::renderPlot(moy_figure(), res = 96)
+  output$moyNote <- shiny::renderUI({
+    r <- moy_res()
+    if (is.null(attr(r, "message"))) return(NULL)
+    shiny::div(class = "callout callout-warning", style = "margin-top:6px;",
+               shiny::icon("triangle-exclamation"), " ", attr(r, "message"))
+  })
+  output$moyTable <- DT::renderDT({
+    r <- moy_res()
+    hstat_dt_arrondi(DT::datatable(r, rownames = FALSE,
+                       options = list(dom = "t", scrollX = TRUE, pageLength = 50)),
+                     r, hstat_borne_client(input$moyDec, 2, 0, 6) + 2)
+  })
+  output$moyGDl <- hstat_export_plot_handler(input, "moyG", function() moy_figure(),
+                                             fname = "moyennes_seuil")
+  hstat_export_tables_handlers(output, "moyT", function() list(Moyennes_seuil = moy_res()),
+                               "moyennes_seuil")
 
   # Source du graphique.
   source_data <- shiny::reactive({
