@@ -28743,3 +28743,36 @@ test_that("visualisation : variables et type de graphique suivent la selection, 
   vus <- regmatches(src, gregexpr("border-left: 4px solid #[0-9a-fA-F]{6}; padding: 15px", src))[[1]]
   expect_identical(sub(".*(#[0-9a-fA-F]{6}).*", "\\1", vus), unname(attendu))
 })
+
+test_that("ACP : le biplot donne une couleur a chaque individu, les variables gardent leur degrade", {
+  skip_if_not_installed("FactoMineR")
+  skip_if_not_installed("factoextra")
+  d <- iris[c(1, 51, 101, 2, 52), 1:4]
+  rownames(d) <- c("Foret", "Jachere", "Cultures", "A", "B")
+  r <- FactoMineR::PCA(d, graph = FALSE)
+  p <- factoextra::fviz_pca_biplot(r, col.var = "cos2", col.ind = "grey60", repel = TRUE,
+                                   gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"))
+  q <- hstat_colorer_individus(p, rownames(r$ind$coord), autres = rownames(r$var$coord))
+  b <- ggplot2::ggplot_build(q)
+  ind <- which(vapply(q$layers, function(l)
+    is.data.frame(l$data) && "name" %in% names(l$data) &&
+      all(l$data$name %in% rownames(d)), logical(1)))
+  expect_length(ind, 2L)
+  for (i in ind) {
+    cols <- b$data[[i]]$colour
+    expect_length(unique(cols), nrow(d))
+    expect_false(any(cols == "grey60"))
+  }
+  # Le texte d'un individu et son point portent la meme couleur.
+  expect_equal(b$data[[ind[1]]]$colour, b$data[[ind[2]]]$colour)
+  # Les variables gardent leur degrade et sa legende.
+  vars <- which(vapply(q$layers, function(l)
+    is.data.frame(l$data) && "name" %in% names(l$data) &&
+      all(l$data$name %in% colnames(d)), logical(1)))
+  expect_true(length(vars) >= 1L)
+  expect_true(any(vapply(vars, function(i) !is.null(q$layers[[i]]$mapping$colour), logical(1))))
+  expect_true(length(unique(b$data[[vars[1]]]$colour)) > 1L)
+  # Un nom inconnu ne touche rien.
+  expect_identical(hstat_colorer_individus(p, "zzz")$layers[[1]]$aes_params$colour,
+                   p$layers[[1]]$aes_params$colour)
+})

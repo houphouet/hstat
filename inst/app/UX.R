@@ -1059,7 +1059,13 @@ ui <- shinydashboard::dashboardPage(
                                                   ),
                                                   shiny::fluidRow(
                                                     shiny::column(3, shiny::sliderInput("pcaPointSize", "Taille des points (individus)",
-                                                                          min = 0.5, max = 8, value = HSTAT_GG_POINT_SIZE, step = 0.5))
+                                                                          min = 0.5, max = 8, value = HSTAT_GG_POINT_SIZE, step = 0.5)),
+                                                    shiny::conditionalPanel(
+                                                      condition = "input.pcaPlotType == 'biplot' && input.pcaColorBy != 'contrib'",
+                                                      shiny::column(4, shiny::selectInput("pcaIndCouleur",
+                                                                          "Couleur des individus (biplot)",
+                                                                          choices = HSTAT_PCA_COULEUR_IND,
+                                                                          selected = "distinct")))
                                                   ),
                                                   shiny::fluidRow(
                                                     shiny::column(3, shiny::sliderInput("pcaLineWidth", "Largeur des tracés (flèches/axes)",

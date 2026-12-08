@@ -1844,6 +1844,10 @@ server <- function(input, output, session) {
       if (var_coloree) p <- hstat_noircir_etiquettes(p, n_cible = n_var_p, n_autre = n_ind_p)
       # Le biplot melange les deux familles de labels.
       p <- hstat_apply_label_sizes(p, lbl_ind, lbl_var, n_var_p, n_ind_p)
+      # Individus en gris : une couleur chacun, sur demande.
+      if (var_coloree && !identical(input$pcaIndCouleur, "gris"))
+        p <- hstat_colorer_individus(p, rownames(res.pca$ind$coord),
+                                     autres = rownames(res.pca$var$coord))
     }
     # Epaissir les fleches/segments (largeur des traces)
     p <- p + ggplot2::theme(line = ggplot2::element_line(linewidth = ln_w))

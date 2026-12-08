@@ -13369,3 +13369,24 @@ Quatre décisions, chacune testée :
 Les couleurs viennent du navigateur : un code qui n'est pas hexadécimal
 retombe sur le défaut (`.hstat_couleur_hex()`), et les décimales sont bornées
 côté serveur.
+
+## ACP : une couleur par individu sur le biplot (1.78.0)
+
+Signalé à l'écran, capture à l'appui : sur le biplot coloré par cos² ou par
+saturation, ce sont les variables qui portent le dégradé, et les individus
+sortaient en gris clair — « Forêt », « Jachère », « Cultures » se lisaient à
+peine. « Couleur des individus (biplot) » (`pcaIndCouleur`,
+`HSTAT_PCA_COULEUR_IND`) donne désormais une couleur à chaque individu par
+défaut, point et nom de la même teinte ; « Gris (neutre) » rend l'image
+d'avant. Le réglage n'apparaît que sur un biplot dont les variables portent le
+dégradé : coloré par contribution, ce sont les individus qui le portent.
+
+`hstat_colorer_individus()` (`R/utils.R`) reconnaît les couches des individus
+à leurs **noms** (colonne `name` des données de la couche), jamais à leur rang
+ni à leur nombre de lignes, et pose la couleur en **valeur fixe**
+(`aes_params`) : aucune échelle n'est ajoutée, si bien que le dégradé des
+variables garde la sienne et sa légende. Les teintes sont celles de ggplot2
+(`hstat_couleurs_series()`), assombries jusqu'à 4,5:1 sur fond blanc
+(`hstat_couleur_lisible()`) pour que le nom se lise. Le test lit les couleurs
+sur la figure construite ; une mutation qui pose la même couleur partout le
+fait échouer.
