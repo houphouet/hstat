@@ -13307,7 +13307,7 @@ bloquent toutes les sessions.
 |---|---|---|
 | neuralnet du DL sur tout l'entraînement | 20 000 lignes, réseau 21-10 : plus de 17 min, interrompu | entraîné sur au plus `HSTAT_NN_ML_MAX_N` (3 000) lignes, et on le dit |
 | neuralnet profond, plafond de poids seul | 5 × 60 neurones : ~2 h par seuil | `HSTAT_NN_TRAVAIL_MAX` (lignes × poids × itérations, ~1 min) borne les itérations, partagées entre les seuils |
-| SVM, C borné par le bas seulement | C = 1e4 sur 5 000 lignes : plus de 20 min | C ≤ `HSTAT_SVM_C_MAX` (100), entraînement sur au plus `HSTAT_SVM_MAX_N` (5 000) lignes |
+| SVM, C borné par le bas seulement | C = 1e4 sur 5 000 lignes : plus de 20 min | C ≤ 100 (le maximum du champ), entraînement sur au plus `HSTAT_SVM_MAX_N` (5 000) lignes |
 | fenêtre du LSTM sans plafond serveur | `lstmLook` = 1e6 : matrice de fenêtres de l'ordre du Go | `hstat_borne_client(input$lstmLook, 12, 2, 200)` |
 
 Mesuré avant de choisir les plafonds : C = 1 000 sur 3 000 lignes prend 16 s,
@@ -13319,3 +13319,9 @@ employé.
 
 Écarté : retirer les entraînements de l'actualisation automatique. Ils sont
 désormais bornés, et c'est ce qui a été demandé.
+
+La borne du C du SVM s'écrit en chiffre (`hstat_borne_client(input$hpCost,
+1, 0.01, 100)`) : le test qui confronte chaque borne à son champ l'évalue
+hors du module, où une constante du module n'existe pas. Et la graine propre
+à chaque modèle se calcule dans l'appel à `set.seed()` : le balayage des
+graines lit la variable de boucle sur cette ligne-là (1.76.7).

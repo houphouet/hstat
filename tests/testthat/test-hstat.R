@@ -28543,7 +28543,7 @@ test_that("ML et DL : le travail de neuralnet, le SVM et la fenetre du LSTM sont
   expect_identical(hstat_nn_candidats("auto", c(9999L, 0L, 4L), 4)$candidats, list(4L))
   # Le SVM borne C et s'ajuste sur un echantillon
   src <- paste(readLines(.hstat_module_path("mod_ml.R"), encoding = "UTF-8"), collapse = "\n")
-  expect_match(src, "hstat_borne_client(input$hpCost, 1, 0.01, HSTAT_SVM_C_MAX)", fixed = TRUE)
+  expect_match(src, "hstat_borne_client(input$hpCost, 1, 0.01, 100)", fixed = TRUE)
   dl <- paste(readLines(.hstat_module_path("mod_dl.R"), encoding = "UTF-8"), collapse = "\n")
   expect_equal(lengths(regmatches(dl, gregexpr(
     "hstat_borne_client(input$lstmLook, 12, 2, 200)", dl, fixed = TRUE))), 2L)

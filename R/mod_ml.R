@@ -57,8 +57,7 @@ HSTAT_ML_DEFAUT <- list(regression = c("lm", "rpart", "rf"),
 
 # Au-dela, un reseau a plusieurs couches s'entraine sur un echantillon
 HSTAT_NN_ML_MAX_N <- 3000L
-# SVM : C et lignes d'entrainement bornes (C = 100 sur 5 000 lignes : ~15 s)
-HSTAT_SVM_C_MAX <- 100
+# SVM : lignes d'entrainement bornees ; C <= 100, le max du champ (~15 s sur 5 000 lignes)
 HSTAT_SVM_MAX_N <- 5000L
 
 # Selection gardee quand la tache change : le lineaire devient logistique et
@@ -571,7 +570,7 @@ mod_ml_server <- function(id, values) {
         if (nrow(iv)) imp <- data.frame(Variable = iv$Feature, Importance = iv$Gain)
       } else if (idm == "svm") {
         need_pkg("e1071")
-        cost <- hstat_borne_client(input$hpCost, 1, 0.01, HSTAT_SVM_C_MAX)
+        cost <- hstat_borne_client(input$hpCost, 1, 0.01, 100)
         kern <- input$hpKernel %||% "radial"
         if (auto) {
           tsp <- tune_split(p, cap = 4000)
@@ -770,8 +769,7 @@ mod_ml_server <- function(id, values) {
             lab <- .ml_label(id)
             shiny::incProgress(1 / length(a_faire), detail = lab)
             # Graine propre au modele, tiree de son identifiant et non de son rang
-            g <- hstat_graine(as.numeric(graine) + strtoi(substr(rlang::hash(id), 1, 6), 16L))
-            set.seed(g)
+            set.seed(g <- hstat_graine(graine + strtoi(substr(rlang::hash(id), 1, 6), 16L)))
             r <- tryCatch(fit_ml(id, p),
               error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
             r$sig_hp <- reglages(id); r$graine <- g
