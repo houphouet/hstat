@@ -233,6 +233,9 @@ body.hstat-dark .hstat-logo svg rect { fill: #262e39; }
 }
 .hstat-theme-toggle .seg:hover { color: var(--ink); }
 .hstat-theme-toggle .seg.active { background: var(--paper); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(20,26,31,.12); }
+/* Actualisation automatique : bouton relance, et bascule eteinte barree */
+#hstatRelance:not(.active) { text-decoration: line-through; }
+.hstat-relance-flash { box-shadow: 0 0 0 2px var(--accent) !important; }
 .main-header .navbar .nav > li > .hstat-theme-toggle { margin: 0 4px; }
 @media (max-width: 1500px){
   .hstat-recherche-champ { width: 220px; }

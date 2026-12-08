@@ -6397,6 +6397,13 @@ hstat_finite <- function(x, default) {
   if (length(x) != 1 || !is.finite(x)) default else x
 }
 
+# Graine saisie : un entier que set.seed() accepte, ramene dans sa plage au-dela.
+hstat_graine <- function(x, defaut = 123) {
+  g <- floor(hstat_finite(x, defaut))
+  if (abs(g) > .Machine$integer.max) g <- g %% .Machine$integer.max
+  as.integer(g)
+}
+
 # Filtre par valeur : la saisie est un TEXTE, jamais un motif.
 HSTAT_FILTRE_VALEURS_MAX <- 500L
 hstat_filtre_valeurs <- function(x, valeurs, exact = TRUE, casse = FALSE) {
@@ -8041,6 +8048,25 @@ hstat_version <- function(fallback = "0.0.0") {
 # Fichier statique estampille de la version : « hstat-theme.css?v=0.36.0 ».
 hstat_asset <- function(fichier) paste0(fichier, "?v=", hstat_version())
 
+# Actualisation automatique des resultats : boutons d'analyse relances quand un
+# reglage change dans leur boite, apres un premier clic. Motifs d'identifiants
+# sans le prefixe de module ; les boutons qui modifient les donnees n'y sont pas.
+HSTAT_RELANCE_AUTO <- c(
+  "test[A-Z][A-Za-z]*", "runChiSqTest", "runChiSqPostHoc", "runMultiple",
+  "runManovaSimpleEffects", "runManovaDiagnostic",
+  "calcDesc", "calcDescFull", "powCalc", "svCalc", "dsgGenerate",
+  "run", "tsRun", "simRun", "mlRun", "mlRun1_[a-z]+", "clRun",
+  "dlRun", "lstmRun", "effCompute", "genCalculer", "divCalculer",
+  "epiLancer", "dilCalculer", "comparer", "puiGo",
+  "mv_[a-z0-9]+_run", "pcaRun", "hcpcRun", "afdRun")
+
+hstat_relance_script <- function() {
+  shiny::tagList(
+    shiny::tags$script(shiny::HTML(sprintf("window.HSTAT_RELANCE = [%s];",
+      paste0("\"", HSTAT_RELANCE_AUTO, "\"", collapse = ",")))),
+    shiny::tags$script(src = hstat_asset("hstat-relance.js")))
+}
+
 # Annee a citer : date de construction du paquet, puis champ Date: de
 # DESCRIPTION, puis annee courante.
 hstat_pkg_year <- function() {
@@ -9550,6 +9576,225 @@ hstat_metriques_val_test <- function(val, test) {
   out
 }
 
+# Reseau de neurones : nombre de couches cachees automatique ou choisi
+HSTAT_NN_COUCHES_MAX <- 5L
+HSTAT_NN_TOLERANCE <- 0.02
+HSTAT_NN_NEURONES_MAX <- 512L
+# Au-dela, nnet refuse le reseau et l'entrainement figerait le processus partage
+HSTAT_NN_POIDS_MAX <- 20000
+# Les profondeurs se comparent sur un echantillon ; seule la retenue voit tout
+HSTAT_NN_ESSAI_N <- 2000L
+# Effectif d'entrainement minimal pour essayer 1, 2, 3... couches
+HSTAT_NN_SEUILS_PROFONDEUR <- c(0, 200, 1000)
+# Travail d'un ajustement neuralnet : lignes x poids x iterations (~1 min)
+HSTAT_NN_TRAVAIL_MAX <- 2.5e10
+
+# Nombre de poids d'un perceptron (biais compris)
+hstat_nn_poids <- function(n_entrees, couches, n_sorties = 1L) {
+  s <- c(n_entrees, couches, n_sorties)
+  sum((s[-length(s)] + 1) * s[-1])
+}
+
+# Largeurs : la premiere couche suit le nombre d'entrees, chaque suivante est
+# deux fois plus etroite ; les poids restent sous la moitie des observations.
+hstat_nn_largeurs <- function(couches, n_entrees, n_sorties = 1L, n_obs = Inf) {
+  couches <- max(1L, as.integer(couches))
+  h1 <- max(2L, min(64L, as.integer(ceiling(2 * n_entrees / 3 + n_sorties))))
+  repeat {
+    h <- pmax(2L, as.integer(round(h1 / 2^(seq_len(couches) - 1L))))
+    w <- hstat_nn_poids(n_entrees, h, n_sorties)
+    if (h1 <= 2L || (w <= n_obs / 2 && w <= HSTAT_NN_POIDS_MAX)) break
+    h1 <- h1 - 1L
+  }
+  h
+}
+
+# Profondeurs essayees en mode automatique, selon l'effectif d'entrainement
+hstat_nn_profondeurs <- function(n_obs) {
+  p <- which(n_obs >= HSTAT_NN_SEUILS_PROFONDEUR)
+  if (length(p) == 0) 1L else p
+}
+
+# Indice du candidat retenu : le plus simple dont l'erreur de validation reste
+# dans la tolerance de la meilleure (les candidats vont du plus simple au plus
+# profond).
+hstat_nn_selection <- function(erreurs, tol = HSTAT_NN_TOLERANCE) {
+  ok <- is.finite(erreurs)
+  if (!any(ok)) return(NA_integer_)
+  best <- min(erreurs[ok])
+  which(ok & erreurs <= best + tol * abs(best))[1]
+}
+
+# Neurones saisis : entiers de 1 a HSTAT_NN_NEURONES_MAX, separes par des virgules
+hstat_nn_neurones <- function(txt) {
+  txt <- hstat_texte_client(txt)
+  if (!nzchar(txt)) return(integer(0))
+  brut <- strsplit(gsub("\\s", "", txt), "[,;]")[[1]]
+  brut <- brut[nzchar(brut)]
+  v <- suppressWarnings(as.integer(brut))
+  ok <- is.finite(v) & v >= 1 & v <= HSTAT_NN_NEURONES_MAX
+  v <- utils::head(v[ok], HSTAT_NN_COUCHES_MAX)
+  rejet <- c(brut[!ok], if (sum(ok) > HSTAT_NN_COUCHES_MAX)
+    brut[ok][-seq_len(HSTAT_NN_COUCHES_MAX)])
+  if (length(rejet))
+    attr(v, "note") <- trf("neurones ignorés : %s (entiers de 1 à %d, %d couches au plus)",
+      paste(utils::head(rejet, 10), collapse = ", "), HSTAT_NN_NEURONES_MAX,
+      HSTAT_NN_COUCHES_MAX)
+  v
+}
+
+hstat_nn_ui <- function(ns, prefixe) {
+  choix <- c("auto", as.character(seq_len(HSTAT_NN_COUCHES_MAX)))
+  names(choix) <- c("Automatique (selon les données)",
+                    as.character(seq_len(HSTAT_NN_COUCHES_MAX)))
+  shiny::tagList(
+    shiny::selectInput(ns(paste0(prefixe, "Couches")), "Nombre de couches cachées",
+                       choices = choix, selected = "auto"),
+    shiny::textInput(ns(paste0(prefixe, "Neurones")),
+                     "Neurones par couche (facultatif, séparés par des virgules)",
+                     value = "", placeholder = "Automatique"),
+    shiny::tags$small(style = "color:#5f6b7a; display:block; margin-bottom:8px;",
+      "Automatique : plusieurs profondeurs adaptées à la taille des données sont entraînées, et la validation retient la plus simple parmi les meilleures. Vous pouvez aussi fixer le nombre de couches, et leurs neurones."))
+}
+
+# Architectures a entrainer : une seule si l'utilisateur la fixe (nombre de
+# couches ou neurones saisis), plusieurs profondeurs en mode automatique.
+hstat_nn_candidats <- function(couches, neurones, n_entrees, n_sorties = 1L,
+                               n_obs = Inf) {
+  couches <- as.character(couches %||% "auto")[1]
+  k <- suppressWarnings(as.integer(couches))
+  neur <- hstat_nn_neurones(if (is.numeric(neurones)) paste(neurones, collapse = ",")
+                           else neurones)
+  note <- attr(neur, "note")
+  neur <- as.integer(neur)
+  if (is.finite(k) && k >= 1 && k <= HSTAT_NN_COUCHES_MAX) {
+    h <- if (length(neur)) rep_len(neur, k)
+         else hstat_nn_largeurs(k, n_entrees, n_sorties, n_obs)
+    return(list(mode = "fixe", candidats = list(h), notes = note))
+  }
+  if (length(neur)) return(list(mode = "fixe", candidats = list(neur), notes = note))
+  list(mode = "auto",
+       candidats = lapply(hstat_nn_profondeurs(n_obs), hstat_nn_largeurs,
+                          n_entrees = n_entrees, n_sorties = n_sorties, n_obs = n_obs),
+       notes = note)
+}
+
+# Ecarte les architectures trop lourdes, et les profondes sans neuralnet ;
+# chaque retrait est nomme. Rend les candidats gardes et les notes.
+hstat_nn_filtrer <- function(candidats, n_entrees, n_sorties = 1L,
+                             neuralnet = requireNamespace("neuralnet", quietly = TRUE),
+                             n_sorties_profond = n_sorties) {
+  notes <- character(0)
+  lourd <- vapply(candidats, function(h) hstat_nn_poids(n_entrees, h,
+                    if (length(h) > 1L) n_sorties_profond else n_sorties),
+                  numeric(1)) > HSTAT_NN_POIDS_MAX
+  if (any(lourd))
+    notes <- c(notes, trf("architecture(s) %s écartée(s) : plus de %s poids à entraîner",
+      paste(vapply(candidats[lourd], paste, character(1), collapse = "-"), collapse = ", "),
+      format(HSTAT_NN_POIDS_MAX, big.mark = " ")))
+  profond <- lengths(candidats) > 1L & !neuralnet
+  if (any(profond & !lourd))
+    notes <- c(notes, tr("réseaux à plusieurs couches écartés : paquet neuralnet non installé"))
+  list(candidats = candidats[!lourd & !profond], notes = notes)
+}
+
+hstat_nn_lire <- function(input, prefixe, n_entrees, n_sorties = 1L, n_obs = Inf)
+  hstat_nn_candidats(input[[paste0(prefixe, "Couches")]],
+                     input[[paste0(prefixe, "Neurones")]],
+                     n_entrees, n_sorties, n_obs)
+
+# Erreur de validation : taux d'erreur en classification, RMSE sinon
+hstat_nn_erreur <- function(obs, pred, cls) {
+  if (cls) mean(as.character(pred) != as.character(obs))
+  else sqrt(mean((as.numeric(obs) - as.numeric(pred))^2))
+}
+
+# Perceptron multicouche par neuralnet, sur une matrice deja standardisee.
+# La prediction rend la classe et les probabilites, ou la valeur
+# de-standardisee.
+hstat_nn_neuralnet <- function(x_train, y_train, hidden, act = "logistic",
+                               stepmax = 1e5, y_ctr = 0, y_scl = 1,
+                               seuils = 0.01) {
+  if (!requireNamespace("neuralnet", quietly = TRUE))
+    stop(hstat_pkg_manquant("neuralnet"))
+  xt <- as.data.frame(x_train)
+  names(xt) <- paste0("X", seq_len(ncol(xt)))
+  cls <- is.factor(y_train)
+  if (cls) {
+    lv <- levels(y_train)
+    yt <- stats::model.matrix(~ y - 1, data.frame(y = y_train))
+    colnames(yt) <- paste0("Y", seq_along(lv))
+    dat <- cbind(as.data.frame(yt), xt)
+    f <- stats::as.formula(paste(paste(colnames(yt), collapse = "+"), "~",
+                                 paste(names(xt), collapse = "+")))
+  } else {
+    dat <- cbind(data.frame(Y1 = (y_train - y_ctr) / y_scl), xt)
+    f <- stats::as.formula(paste("Y1 ~", paste(names(xt), collapse = "+")))
+  }
+  # Le budget de calcul borne les iterations, partagees entre les seuils
+  poids <- hstat_nn_poids(ncol(xt), as.integer(hidden), if (cls) length(lv) else 1L)
+  pas <- max(100, floor(HSTAT_NN_TRAVAIL_MAX / (nrow(xt) * poids * length(seuils))))
+  borne <- pas < stepmax
+  stepmax <- min(stepmax, pas)
+  # Seuils d'arret essayes dans l'ordre : un seuil plus lache converge plus vite
+  for (th in seuils) {
+    m <- suppressWarnings(neuralnet::neuralnet(f, data = dat, hidden = as.integer(hidden),
+                            act.fct = act, linear.output = !cls,
+                            threshold = th, stepmax = stepmax, rep = 1))
+    if (!is.null(m$weights)) break
+  }
+  if (is.null(m$weights))
+    stop(if (borne)
+      trf("Le réseau n'a pas convergé en %s itérations, le plafond imposé par la taille du réseau et des données : réduire les couches, les neurones ou les variables.",
+          format(stepmax, big.mark = " "))
+    else "Le réseau n'a pas convergé : augmenter les itérations max, réduire les couches ou simplifier les variables.")
+  err <- tryCatch(as.numeric(m$result.matrix["error", 1]), error = function(e) NA_real_)
+  n_params <- sum(vapply(m$weights[[1]], length, numeric(1)))
+  # La prediction ne lit que les poids : le reste garderait les donnees en memoire
+  m <- structure(m[c("weights", "model.list", "act.fct", "linear.output")], class = "nn")
+  noms <- names(xt)
+  rm(list = intersect(c("xt", "dat", "x_train", "y_train", "yt", "f"), ls()))
+  pf <- function(nd_x) {
+    xn <- as.data.frame(nd_x); names(xn) <- noms
+    pr <- stats::predict(m, xn)
+    if (!cls) list(pred = as.numeric(pr) * y_scl + y_ctr, prob = NULL)
+    else {
+      pm <- pr / pmax(rowSums(pr), 1e-9); colnames(pm) <- lv
+      list(pred = factor(lv[max.col(pm)], levels = lv), prob = pm)
+    }
+  }
+  list(predict_fun = pf, losses = NULL, final_err = err, n_params = n_params,
+       engine = "neuralnet")
+}
+
+# Entraine chaque architecture (essai(h) rend une liste portant err) ; rend
+# l'indice retenu, les erreurs de validation et le motif de chaque echec.
+hstat_nn_essayer <- function(candidats, essai) {
+  essais <- lapply(candidats, function(h) tryCatch(essai(h), error = function(e) e))
+  echec <- vapply(essais, inherits, logical(1), "error")
+  if (all(echec)) stop(conditionMessage(essais[[1]]), call. = FALSE)
+  erreurs <- vapply(essais, function(e) if (inherits(e, "error")) NA_real_ else e$err,
+                    numeric(1))
+  k <- hstat_nn_selection(erreurs)
+  list(essais = essais, echec = echec, erreurs = erreurs,
+       k = if (is.na(k)) which(!echec)[1] else k,
+       motifs = vapply(essais, function(e) if (inherits(e, "error")) conditionMessage(e) else "",
+                       character(1)))
+}
+
+# Table des architectures essayees (ordre des candidats), la retenue marquee
+hstat_nn_table <- function(candidats, n_params, erreurs, retenu,
+                           motifs = rep("", length(candidats))) {
+  data.frame(
+    Couches = vapply(candidats, length, integer(1)),
+    Neurones = vapply(candidats, paste, character(1), collapse = " → "),
+    Parametres = as.integer(round(n_params)),
+    Erreur_validation = erreurs,
+    Retenue = ifelse(seq_along(candidats) == retenu, "✔", ""),
+    Motif = motifs,
+    stringsAsFactors = FALSE)
+}
+
 # Interpretation automatique d'une valeur de R2
 .hstat_interp_r2 <- function(r2) {
   if (!is.finite(r2)) return("Non calculable sur ces données.")
@@ -10234,14 +10479,26 @@ hstat_model_doc <- function(id) {
       "Séries d'activité (journalières/hebdomadaires) avec changements de tendance et effets calendaires.",
       "Nécessite une colonne de dates ; au moins plusieurs mois d'historique ; moins adapté aux séries très courtes ou hautement autocorrelees."),
     # Machine learning supervise
-    lmglm = c("Modèle linéaire / logistique",
-      "Combinaison linéaire des variables ; en classification, la probabilité passe par une fonction logistique.",
-      "Référence interprétable : effets marginaux lisibles (coefficients).",
-      "Relations approximativement linéaires ; peu de colinéarité ; résidus homoscédastiques (régression)."),
-    glmnet = c("Ridge / Lasso / Elastic-Net",
-      "Modèle linéaire pénalise : la pénalité rétrécit les coefficients (Ridge) ou en annule (Lasso), dosée par validation croisée.",
-      "Stabiliser le modèle avec beaucoup de variables corrélées et sélectionner les plus utiles.",
-      "Variables standardisées en interne ; efficace quand p est grand ou les prédicteurs corrélés."),
+    lm = c("Régression linéaire",
+      "Combinaison linéaire des variables, ajustée par moindres carrés.",
+      "Référence interprétable pour une cible numérique : chaque coefficient dit de combien la cible varie quand la variable augmente d'une unité.",
+      "Cible numérique ; relations approximativement linéaires ; peu de colinéarité ; résidus homoscédastiques."),
+    logit = c("Régression logistique",
+      "Modèle linéaire sur le logarithme de la cote : la probabilité de chaque classe passe par une fonction logistique (multinomiale au-delà de deux classes).",
+      "Référence interprétable pour une cible catégorielle : probabilités de classe et rapports de cotes.",
+      "Cible catégorielle ; relation linéaire sur l'échelle logit ; classes pas parfaitement séparées (sinon les coefficients divergent)."),
+    ridge = c("Ridge",
+      "Modèle linéaire pénalisé par la somme des carrés des coefficients (alpha = 0), dosée par validation croisée.",
+      "Stabiliser les coefficients quand les variables sont nombreuses ou corrélées.",
+      "Garde toutes les variables, coefficients rétrécis vers zéro ; variables standardisées en interne."),
+    lasso = c("Lasso",
+      "Modèle linéaire pénalisé par la somme des valeurs absolues des coefficients (alpha = 1), dosée par validation croisée.",
+      "Sélectionner les variables utiles : les coefficients des autres valent exactement zéro.",
+      "Parmi des variables très corrélées, n'en garde souvent qu'une ; variables standardisées en interne."),
+    enet = c("Elastic-Net",
+      "Mélange des pénalités Ridge et Lasso : alpha entre 0 et 1, choisi sur la validation, et lambda par validation croisée.",
+      "Sélectionner des variables tout en gardant les groupes de variables corrélées.",
+      "Variables standardisées en interne ; alpha se règle (recherche automatique ou valeur saisie)."),
     rpart = c("Arbre de décision",
       "Partitionne récursivement les données par des règles de seuil maximisant la pureté des feuilles.",
       "Règles de décision lisibles et non linéaires.",
@@ -10266,10 +10523,10 @@ hstat_model_doc <- function(id) {
       "Applique la règle de Bayes en supposant les variables indépendantes conditionnellement à la classe.",
       "Classifieur rapide et étonnamment efficace, notamment sur variables catégorielles.",
       "Classification uniquement ; l'hypothèse d'indépendance doit rester raisonnable."),
-    nnet = c("Réseau de neurones (1 couche)",
-      "Perceptron à une couche cachée : combinaisons non linéaires apprises des variables.",
-      "Capturer des interactions non linéaires simples.",
-      "Variables standardisées (fait en interne) ; régler taille et decay ; risque de minima locaux."),
+    nnet = c("Réseau de neurones",
+      "Perceptron à une ou plusieurs couches cachées : combinaisons non linéaires apprises des variables (nnet pour une couche, neuralnet au-delà).",
+      "Capturer des interactions non linéaires.",
+      "Variables standardisées (fait en interne) ; nombre de couches choisi sur la validation ou fixé par l'utilisateur ; risque de minima locaux."),
     # Clustering
     kmeans = c("k-means",
       "Alterne affectation de chaque point au centre le plus proche et recalcul des centres.",

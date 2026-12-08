@@ -1929,7 +1929,7 @@ test_that("HSTAT_ML_MAX_N est defini et raisonnable", {
 test_that("hstat_model_doc couvre tous les modeles et fournit les 4 champs", {
   ids <- c("naive","snaive","meanf","drift","ses","holt","holtd","hwadd","hwmul",
            "ets","arima","sarima","tbats","theta","stlf","nnetar","dlmts","dlnm",
-           "prophet","lmglm","glmnet","rpart","rf","xgb","svm","knn","nb","nnet",
+           "prophet","lm","logit","ridge","lasso","enet","rpart","rf","xgb","svm","knn","nb","nnet",
            "kmeans","hclust","pam","dbscan","mclust","dl_neuralnet","dl_torch","lstm")
   for (id in ids) {
     f <- hstat_model_doc(id)
@@ -23462,13 +23462,15 @@ test_that("l'arbre CART refuse un predicteur qualitatif a trop de modalites sur 
   vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
   shiny::testServer(mod_ml_server, args = list(values = vals), {
     session$setInputs(mlTarget = "Cible", mlPreds = c("Texte", "Bloc", "Mesure"),
-                      mlModels = "rpart", hpAuto = TRUE, mlSeed = 1)
+                      mlModels = c("rpart", "logit"), hpAuto = TRUE, mlSeed = 1)
     t0 <- proc.time()[["elapsed"]]
     session$setInputs(mlRun = 1)
-    cmp <- comp_df()
+    r <- fits()$res
     expect_lt(proc.time()[["elapsed"]] - t0, 10)
-    expect_match(cmp$Statut[1], "Texte (", fixed = TRUE)
-    expect_match(cmp$Statut[1], "2^(k-1)", fixed = TRUE)
+    # L'arbre est ecarte avant tout ajustement et nomme ; l'autre modele tourne.
+    expect_false("rpart" %in% names(r))
+    expect_match(etat()$exclus[["rpart"]], "Texte", fixed = TRUE)
+    expect_true("logit" %in% names(r))
   })
 })
 
@@ -28250,7 +28252,7 @@ test_that("Machine learning : reglage sur la validation, classement sur la valid
     racine$sendInputMessage <- function(inputId, message)
       envoyes[[sub("^.*-", "", inputId)]] <<- message
     session$setInputs(mlTarget = "Cible", mlPreds = c("x1", "x2"),
-                      mlModels = c("rpart", "lmglm"), hpAuto = TRUE,
+                      mlModels = c("rpart", "logit"), hpAuto = TRUE,
                       mlSeed = 1, mlPartMode = "auto")
     expect_equal(unname(partition()$effectifs), c(144L, 48L, 48L))
     # Passer en personnalise part de la proposition courante.
@@ -28299,7 +28301,7 @@ test_that("Deep learning : la standardisation est apprise sur l'entrainement seu
   vals <- shiny::reactiveValues(cleanData = d)
   shiny::testServer(mod_dl_server, args = list(values = vals), {
     session$setInputs(dlEngine = "neuralnet", dlTarget = "y", dlPreds = c("x1", "x2"),
-                      dlHidden = "3", dlSeed = 1, dlAct = "logistic",
+                      dlCouches = "1", dlNeurones = "3", dlSeed = 1, dlAct = "logistic",
                       dlStepmax = 1e5, dlPartMode = "auto")
     session$setInputs(dlRun = 1)
     f <- dlfit()
@@ -28344,5 +28346,336 @@ test_that("Series temporelles : trois blocs dans l'ordre du temps, classement su
     expect_match(ok$Modele[1], "rive")
     # Les deux classements different : un tri sur le test se verrait.
     expect_true(is.unsorted(ok[["RMSE (test)"]]))
+  })
+})
+
+test_that("Machine learning : le catalogue separe les modeles et suit la tache", {
+  reg <- .ml_catalog("regression"); cls <- .ml_catalog("classification")
+  expect_true(all(c("lm", "ridge", "lasso", "enet") %in% reg))
+  expect_false(any(c("logit", "nb") %in% reg))
+  expect_true(all(c("logit", "ridge", "lasso", "enet", "nb") %in% cls))
+  expect_false("lm" %in% cls)
+  expect_false(any(c("lmglm", "glmnet") %in% .ml_catalog()))
+  expect_identical(.ml_selection_tache(c("lm", "rf"), "classification"), c("logit", "rf"))
+  expect_identical(.ml_selection_tache(c("logit", "nb"), "regression"), "lm")
+  expect_identical(.ml_selection_tache(character(0), "classification"),
+                   HSTAT_ML_DEFAUT$classification)
+  for (id in .ml_catalog()) expect_false(is.null(hstat_model_doc(id)), info = id)
+})
+
+test_that("Machine learning : Ridge garde tout, Lasso annule, chaque modele refuse la mauvaise tache", {
+  skip_if_not_installed("glmnet")
+  set.seed(11); n <- 300
+  d <- data.frame(x1 = rnorm(n), b1 = rnorm(n), b2 = rnorm(n), b3 = rnorm(n),
+                  b4 = rnorm(n), b5 = rnorm(n))
+  d$y <- 3 * d$x1 + rnorm(n)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = setdiff(names(d), "y"),
+                      mlPartMode = "auto", mlSeed = 1, hpAuto = TRUE,
+                      mlModels = c("lm", "logit", "ridge", "lasso", "enet"),
+                      mlCouches = "auto", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    r <- fits()$res
+    expect_true(all(vapply(r[c("lm", "ridge", "lasso", "enet")],
+                           function(x) isTRUE(x$ok), logical(1))))
+    # Le modele qui ne s'applique pas est ecarte et nomme, les autres tournent
+    expect_false("logit" %in% names(r))
+    expect_identical(names(etat()$exclus), "logit")
+    expect_match(output$mlExclus$html, "Régression logistique", fixed = TRUE)
+    expect_true(all(r$ridge$imp$Importance > 0))
+    expect_gt(sum(r$lasso$imp$Importance == 0), 0)
+    expect_match(r$lasso$hp, "retenue")
+    expect_match(r$enet$hp, "alpha = ")
+  })
+  dc <- d; dc$y <- factor(ifelse(d$y > 0, "haut", "bas"))
+  v2 <- shiny::reactiveValues(cleanData = dc)
+  shiny::testServer(mod_ml_server, args = list(values = v2), {
+    session$setInputs(mlTarget = "y", mlPreds = setdiff(names(d), "y"),
+                      mlPartMode = "auto", mlSeed = 1, hpAuto = TRUE,
+                      mlModels = c("lm", "logit"), mlCouches = "auto", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    r <- fits()$res
+    expect_true(isTRUE(r$logit$ok))
+    expect_false("lm" %in% names(r))
+    expect_identical(names(etat()$exclus), "lm")
+    # Aucun modele applicable : un motif, pas un tableau vide
+    session$setInputs(mlModels = "lm", mlRun = 2)
+    expect_error(fits(), "ne s'applique", fixed = TRUE)
+  })
+  # La garde du modele refuse toujours s'il est appele sur la mauvaise tache
+  expect_match(.ml_inapplicable("logit", list(task = "regression")), "classe")
+  expect_null(.ml_inapplicable("lm", list(task = "regression")))
+  expect_identical(.ml_paquets("ridge"), "glmnet")
+  expect_identical(.ml_paquets("logit", 3L), "nnet")
+  expect_length(.ml_paquets("logit", 2L), 0L)
+})
+
+test_that("Machine learning : un modele s'execute seul, les autres sont gardes", {
+  skip_if_not_installed("glmnet")
+  v <- shiny::reactiveValues(cleanData = iris)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "Sepal.Length", mlPreds = names(iris)[-1],
+                      mlPartMode = "auto", mlSeed = 1, hpAuto = TRUE,
+                      mlModels = c("lm", "rpart"), mlCouches = "auto", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    a <- fits()$res
+    expect_setequal(etat()$dernier, c("lm", "rpart"))
+    # Cocher un modele de plus n'ajuste que lui
+    session$setInputs(mlModels = c("lm", "rpart", "lasso"), mlRun = 2)
+    expect_identical(etat()$dernier, "lasso")
+    expect_setequal(names(fits()$res), c("lm", "rpart", "lasso"))
+    # Un bouton par modele coche ; l'actualisation automatique qui suit relance
+    # la comparaison, pas ce seul modele
+    html <- output$mlRunUn$html
+    for (id in c("lm", "rpart", "lasso"))
+      expect_match(html, paste0('mlRun1_', id, '"'), fixed = TRUE)
+    expect_equal(lengths(regmatches(html, gregexpr('data-hstat-relance-cible="[^"]*-mlRun"', html))), 3L)
+    # Le bouton d'un modele le reajuste seul
+    session$setInputs(mlRun1_rpart = 1)
+    expect_identical(etat()$dernier, "rpart")
+    expect_equal(fits()$res$rpart$metrics_val, a$rpart$metrics_val)
+    expect_setequal(names(fits()$res), c("lm", "rpart", "lasso"))
+    # Son resultat ne depend pas des modeles lances avant lui : la foret
+    # aleatoire, lancee apres le Lasso (validation croisee tiree au hasard),
+    # rend la meme chose lancee seule
+    if (requireNamespace("randomForest", quietly = TRUE)) {
+      session$setInputs(mlModels = c("lasso", "rf"), mlSeed = 5, mlRun = 10)
+      rf1 <- fits()$res$rf$metrics_val
+      session$setInputs(mlRun1_rf = 1)
+      expect_equal(fits()$res$rf$metrics_val, rf1)
+      session$setInputs(mlModels = c("lm", "rpart", "lasso"), mlSeed = 1, mlRun = 11)
+    }
+    # Un reglage change : seul le modele qui le lit est reajuste
+    session$setInputs(hpCp = 0.05, mlRun = 3)
+    expect_identical(etat()$dernier, "rpart")
+    session$setInputs(hpAuto = FALSE, mlRun = 5)
+    expect_setequal(etat()$dernier, c("lm", "rpart", "lasso"))
+    session$setInputs(hpAuto = TRUE, mlRun = 6)
+    # Decocher retire le modele
+    session$setInputs(mlModels = "lm", mlRun = 4)
+    expect_identical(names(fits()$res), "lm")
+    # Les donnees changent : le bouton d'un modele repart de zero
+    session$setInputs(mlSeed = 2, mlRun1_lasso = 1)
+    expect_identical(names(fits()$res), "lasso")
+  })
+})
+
+test_that("Machine learning : graine bornee, tache sur les lignes completes, reglages saisis nommes", {
+  # Une graine hors de la plage des entiers ne fait pas lever set.seed()
+  expect_identical(hstat_graine(42), 42L)
+  expect_identical(hstat_graine(NA), 123L)
+  expect_identical(hstat_graine("x", 7), 7L)
+  expect_false(is.na(hstat_graine(1e12)))
+  expect_false(is.na(hstat_graine(.Machine$integer.max + 1.6e7)))
+  expect_identical(hstat_graine(-5), -5L)
+  # Neurones saisis hors bornes : ignores et nommes
+  a <- hstat_nn_candidats("auto", "x,0,9999", 4, 1, 100)
+  expect_identical(a$mode, "auto")
+  expect_match(a$notes, "9999", fixed = TRUE)
+  expect_match(a$notes, "x", fixed = TRUE)
+  expect_null(hstat_nn_candidats("2", "8", 4)$notes)
+  # Un reseau profond se pese avec une sortie par classe (neuralnet)
+  expect_lte(hstat_nn_poids(98, c(100L, 99L), 1L), HSTAT_NN_POIDS_MAX)
+  expect_gt(hstat_nn_poids(98, c(100L, 99L), 2L), HSTAT_NN_POIDS_MAX)
+  expect_length(hstat_nn_filtrer(list(c(100L, 99L)), 98, 1L, neuralnet = TRUE)$candidats, 1L)
+  expect_length(hstat_nn_filtrer(list(c(100L, 99L)), 98, 1L, neuralnet = TRUE,
+                                 n_sorties_profond = 2L)$candidats, 0L)
+  # Un onglet ne relance pas l'analyse
+  js <- paste(readLines(file.path(.hstat_repo_root(), "inst/app/www/hstat-relance.js"),
+                        warn = FALSE), collapse = "\n")
+  expect_match(js, ".nav, .shiny-tab-input", fixed = TRUE)
+  set.seed(3); n <- 120
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  # 30 valeurs de cible, mais 6 seulement sur les lignes completes
+  d$y <- c(rep(1:6, length.out = 90), 101:130)
+  d$x2[91:120] <- NA
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 3e9, hpAuto = TRUE, mlModels = c("lm", "rpart"),
+                      mlCouches = "auto", mlNeurones = "")
+    expect_identical(tache(), "classification")
+    session$setInputs(mlRun = 1)
+    # lm ecarte sur une cible devenue categorielle, rpart ajuste malgre la graine
+    expect_true(isTRUE(fits()$res$rpart$ok))
+    expect_identical(names(etat()$exclus), "lm")
+    expect_false(is.na(fits()$res$rpart$graine))
+    # Un modele lance seul garde la liste des modeles ecartes
+    session$setInputs(mlRun1_rpart = 1)
+    expect_identical(names(etat()$exclus), "lm")
+  })
+  v2 <- shiny::reactiveValues(cleanData = iris)
+  shiny::testServer(mod_ml_server, args = list(values = v2), {
+    session$setInputs(mlTarget = "Sepal.Length", mlPreds = names(iris)[-1],
+                      mlPartMode = "auto", mlSeed = 1, hpAuto = FALSE, hpAlpha = 0.5,
+                      mlModels = "enet", mlCouches = "auto", mlNeurones = "")
+    skip_if_not_installed("glmnet")
+    # Reglages saisis : pas de « recherche automatique »
+    session$setInputs(mlRun = 1, mlShow = "enet")
+    html <- output$mlInterp$html
+    expect_match(html, "Réglages saisis", fixed = TRUE)
+    expect_no_match(html, "recherche automatique", fixed = TRUE)
+    session$setInputs(hpAuto = TRUE, mlRun = 2)
+    expect_match(output$mlInterp$html, "recherche automatique", fixed = TRUE)
+  })
+})
+
+test_that("ML et DL : le travail de neuralnet, le SVM et la fenetre du LSTM sont bornes", {
+  skip_if_not_installed("neuralnet")
+  # Les iterations de neuralnet suivent le budget lignes x poids x iterations
+  vu <- NULL
+  testthat::local_mocked_bindings(neuralnet = function(...) {
+    vu <<- c(vu, list(...)$stepmax); list(weights = NULL) }, .package = "neuralnet")
+  x <- matrix(rnorm(3000 * 30), 3000)
+  e <- tryCatch(hstat_nn_neuralnet(x, rnorm(3000), c(60L, 60L), seuils = c(0.05, 0.1)),
+                error = function(e) e)
+  attendu <- max(100, floor(HSTAT_NN_TRAVAIL_MAX /
+    (3000 * hstat_nn_poids(30, c(60L, 60L), 1L) * 2)))
+  expect_equal(vu, rep(attendu, 2))
+  expect_lt(attendu, 1e5)
+  expect_match(conditionMessage(e), "plafond imposé", fixed = TRUE)
+  # Un petit reseau garde les iterations demandees
+  vu <- NULL
+  try(hstat_nn_neuralnet(x[1:50, 1:2], rnorm(50), 2L, stepmax = 1e4), silent = TRUE)
+  expect_equal(vu, 1e4)
+  # Un vecteur numerique forge passe par les memes bornes que la saisie
+  expect_identical(hstat_nn_candidats("auto", c(9999L, 0L, 4L), 4)$candidats, list(4L))
+  # Le SVM borne C et s'ajuste sur un echantillon
+  src <- paste(readLines(.hstat_module_path("mod_ml.R"), encoding = "UTF-8"), collapse = "\n")
+  expect_match(src, "hstat_borne_client(input$hpCost, 1, 0.01, 100)", fixed = TRUE)
+  dl <- paste(readLines(.hstat_module_path("mod_dl.R"), encoding = "UTF-8"), collapse = "\n")
+  expect_equal(lengths(regmatches(dl, gregexpr(
+    "hstat_borne_client(input$lstmLook, 12, 2, 200)", dl, fixed = TRUE))), 2L)
+  skip_if_not_installed("e1071")
+  set.seed(1); n <- 9000
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n)); d$y <- d$x1 + rnorm(n)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = FALSE, hpKernel = "linear", hpCost = 1e6,
+                      mlModels = "svm", mlCouches = "auto", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    r <- fits()$res$svm
+    expect_true(isTRUE(r$ok))
+    expect_match(r$hp, sprintf("%d lignes", HSTAT_SVM_MAX_N), fixed = TRUE)
+    expect_match(r$hp, "C = 100", fixed = TRUE)
+  })
+})
+
+test_that("reseau de neurones : architectures proposees et choix de la profondeur", {
+  expect_identical(hstat_nn_largeurs(1, 9), 7L)
+  expect_identical(hstat_nn_largeurs(3, 9), c(7L, 4L, 2L))
+  # Les poids restent sous la moitie des observations
+  h <- hstat_nn_largeurs(2, 30, n_obs = 400)
+  expect_lte(hstat_nn_poids(30, h, 1), 200)
+  expect_identical(hstat_nn_poids(2, 3L, 1L), 13)
+  expect_identical(hstat_nn_profondeurs(150), 1L)
+  expect_identical(hstat_nn_profondeurs(500), 1:2)
+  expect_identical(hstat_nn_profondeurs(50000), 1:3)
+  # La plus simple dans la tolerance de la meilleure
+  expect_identical(hstat_nn_selection(c(0.201, 0.2, 0.25)), 1L)
+  expect_identical(hstat_nn_selection(c(0.30, 0.295, 0.2)), 3L)
+  expect_identical(hstat_nn_selection(c(NA, 0.5, 0.4)), 3L)
+  expect_true(is.na(hstat_nn_selection(c(NA, NaN))))
+  a <- hstat_nn_candidats("auto", "", 4, 1, n_obs = 500)
+  expect_identical(a$mode, "auto")
+  expect_identical(lengths(a$candidats), 1:2)
+  expect_identical(hstat_nn_candidats("2", "", 4, 1, 500)$candidats, list(c(4L, 2L)))
+  expect_identical(hstat_nn_candidats("auto", "6, 3", 4)$candidats, list(c(6L, 3L)))
+  expect_identical(hstat_nn_candidats("3", "8", 4)$candidats, list(c(8L, 8L, 8L)))
+  expect_identical(hstat_nn_candidats("auto", "x,0,9999", 4, 1, 100)$mode, "auto")
+  ui <- as.character(hstat_nn_ui(shiny::NS("dl"), "dl"))
+  expect_match(ui, 'id="dl-dlCouches"', fixed = TRUE)
+  expect_match(ui, 'id="dl-dlNeurones"', fixed = TRUE)
+})
+
+test_that("Deep learning : le nombre de couches se choisit sur la validation", {
+  skip_if_not_installed("neuralnet")
+  set.seed(4); n <- 400
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  d$y <- d$x1 - 0.5 * d$x2 + rnorm(n, 0, 0.3)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_dl_server, args = list(values = v), {
+    session$setInputs(dlEngine = "neuralnet", dlTarget = "y", dlPreds = c("x1", "x2"),
+                      dlCouches = "auto", dlNeurones = "", dlSeed = 1,
+                      dlAct = "logistic", dlStepmax = 1e5, dlPartMode = "auto")
+    session$setInputs(dlRun = 1)
+    f <- dlfit()
+    expect_identical(f$mode, "auto")
+    expect_equal(nrow(f$essais), 2L)
+    k <- hstat_nn_selection(f$essais$Erreur_validation)
+    expect_identical(which(f$essais$Retenue != ""), k)
+    expect_identical(f$hidden, hstat_nn_largeurs(k, 2, 1, f$p$n_train))
+    session$setInputs(dlCouches = "2", dlNeurones = "3", dlRun = 2)
+    expect_identical(dlfit()$hidden, c(3L, 3L))
+    expect_null(dlfit()$essais)
+  })
+})
+
+test_that("l'actualisation automatique ne vise que des boutons d'analyse existants", {
+  motif <- paste0("^(?:[A-Za-z0-9_]+-)?(?:", paste(HSTAT_RELANCE_AUTO, collapse = "|"), ")$")
+  ids <- character(0)
+  for (f in list.files(file.path(.hstat_repo_root(), "R"), "^mod_.*\\.R$", full.names = TRUE)) {
+    src <- paste(readLines(f, encoding = "UTF-8", warn = FALSE), collapse = "\n")
+    ids <- c(ids, regmatches(src, gregexpr('actionButton\\(ns\\("[A-Za-z0-9_]+"', src))[[1]])
+  }
+  ids <- sub('actionButton\\(ns\\("', "", sub('"$', "", ids))
+  ids <- c(ids, paste0("mlRun1_", .ml_catalog()), "mv_pca_run", "pcaRun", "hcpcRun", "afdRun")
+  # Chaque motif designe au moins un bouton
+  for (m in HSTAT_RELANCE_AUTO)
+    expect_true(any(grepl(paste0("^(?:", m, ")$"), ids, perl = TRUE)), info = m)
+  # Les boutons qui modifient les donnees ne sont jamais relances
+  for (b in c("applyNA", "applyDup", "applyTypes", "resetFilter", "applyValueFilter",
+              "effUseAsData", "dilVider", "yieldVider", "enregistrer", "fusionner",
+              "importerDonnees", "loadRData", "resetBtn", "epiExtraire", "apply_recode",
+              "mereVersDilution", "dlSimOne", "simOne", "refreshPlot", "addCalcVar"))
+    expect_false(grepl(motif, b, perl = TRUE), info = b)
+  expect_true(grepl(motif, "tests-testT", perl = TRUE))
+  expect_true(grepl(motif, "ml-mlRun1_lasso", perl = TRUE))
+  ux <- paste(readLines(file.path(.hstat_repo_root(), "inst/app/UX.R"), encoding = "UTF-8"),
+              collapse = "\n")
+  expect_match(ux, "hstat_relance_script()", fixed = TRUE)
+  expect_match(ux, 'id = "hstatRelance"', fixed = TRUE)
+  expect_true(file.exists(file.path(.hstat_repo_root(), "inst/app/www/hstat-relance.js")))
+})
+
+test_that("reseau de neurones : poids plafonnes, architectures ecartees nommees", {
+  expect_lte(hstat_nn_poids(2000, hstat_nn_largeurs(1, 2000, 1, n_obs = 1e7), 1),
+             HSTAT_NN_POIDS_MAX)
+  f <- hstat_nn_filtrer(list(4L, c(4L, 2L), 600L), n_entrees = 50, neuralnet = FALSE)
+  expect_identical(f$candidats, list(4L))
+  expect_length(f$notes, 2L)
+  expect_match(f$notes[1], "600", fixed = TRUE)
+  expect_match(f$notes[2], "neuralnet", fixed = TRUE)
+  expect_identical(hstat_nn_filtrer(list(4L, c(4L, 2L)), 5, neuralnet = TRUE)$candidats,
+                   list(4L, c(4L, 2L)))
+  t <- hstat_nn_table(list(2L, c(2L, 1L)), c(10, NA), c(0.3, NA), 1L,
+                      motifs = c("", "n'a pas convergé"))
+  expect_identical(t$Motif, c("", "n'a pas convergé"))
+})
+
+test_that("Machine learning : le reseau se regle sur un echantillon, la retenue voit tout", {
+  skip_if_not_installed("nnet")
+  set.seed(2); n <- 5000
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n))
+  d$y <- d$x1 - d$x2 + rnorm(n, 0, 0.5)
+  tailles <- new.env(); tailles$n <- integer(0)
+  trace("nnet.formula", where = asNamespace("nnet"), print = FALSE,
+        tracer = bquote(assign("n", c(get("n", envir = .(tailles)), nrow(data)),
+                               envir = .(tailles))))
+  on.exit(untrace("nnet.formula", where = asNamespace("nnet")), add = TRUE)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = c("x1", "x2"), mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = TRUE, mlModels = "nnet",
+                      mlCouches = "1", mlNeurones = "")
+    session$setInputs(mlRun = 1)
+    expect_true(isTRUE(fits()$res$nnet$ok))
+    ntr <- nrow(fits()$p$train)
+    expect_gt(ntr, HSTAT_NN_ESSAI_N)
+    # Trois decays sur l'echantillon, puis une seule fois sur tout l'entrainement
+    expect_identical(sum(tailles$n == ntr), 1L)
+    expect_identical(sum(tailles$n == HSTAT_NN_ESSAI_N), 3L)
   })
 })

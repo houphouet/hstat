@@ -13063,3 +13063,265 @@ Il parcourt désormais les graines de partition jusqu'à en trouver une où les
 deux classements diffèrent, exige le tri sur la validation à chacune, et échoue
 s'il n'en trouve aucune : un tri sur le test ne rendrait jamais de classements
 différents. La mutation reste attrapée.
+
+## Modèles séparés, réseau de neurones à profondeur choisie, actualisation automatique (1.75.0)
+
+Demandé à l'écran : séparer la régression logistique de la régression linéaire,
+et de même Ridge, Lasso et Elastic-Net ; pouvoir exécuter chaque modèle seul ;
+choisir automatiquement le nombre de couches du réseau de neurones tout en
+laissant l'utilisateur le fixer ; et que les résultats d'un module s'actualisent
+quand on y change un réglage.
+
+### Un modèle par entrée, filtré par la tâche
+
+`.ml_catalog(task)` (`R/mod_ml.R`) porte `lm`, `logit`, `ridge`, `lasso`,
+`enet` à la place de `lmglm` et `glmnet`. Le catalogue ne propose que ce qui
+s'applique à la tâche lue sur la cible : pas de logistique ni de Naïve Bayes
+pour une cible numérique, pas de régression linéaire pour une cible
+catégorielle. Changer de cible garde la sélection (`.ml_selection_tache()` : le
+linéaire devient logistique et inversement). Un modèle lancé sur la mauvaise
+tâche — possible par un message forgé — refuse et dit lequel choisir.
+
+| Modèle | alpha | Ce qu'il rend en plus |
+|---|---|---|
+| Ridge | 0 | toutes les variables, coefficients rétrécis |
+| Lasso | 1 | nombre de variables retenues (coefficients non nuls) |
+| Elastic-Net | 0,1 à 0,9 choisi sur la validation, ou saisi | alpha retenu et variables retenues |
+
+lambda reste choisi par validation croisée sur l'entraînement (`cv.glmnet`).
+La logistique passe en multinomiale au-delà de deux classes et le dit.
+
+### Chaque modèle s'exécute seul, et ne dépend pas des autres
+
+Un bouton par modèle coché (`mlRun1_<id>`, rendus par `mlRunUn`) l'entraîne
+seul ; les résultats des autres sont gardés tant que les données et la
+partition n'ont pas changé (`etat`, signature `rlang::hash` de
+l'entraînement, de la validation et du test). « Entraîner et comparer » garde
+les modèles déjà ajustés sur les mêmes données **et** les mêmes réglages
+(signature des hyperparamètres rangée par modèle) : cocher un modèle n'ajuste
+que lui, en décocher un le retire. Chaque modèle repart de sa propre graine
+(graine choisie + un entier tiré de l'identifiant du modèle, ce que demande la règle
+« une graine posée dans une boucle doit varier avec la boucle ») : sans
+cela, la forêt aléatoire rendait un autre résultat selon que le Lasso (dont la
+validation croisée tire au hasard) avait été lancé avant elle. Le test l'exige,
+et la mutation qui retire la graine par modèle échoue ; sur l'arbre seul,
+déterministe, elle passait.
+
+`fits()` devient un réactif sur l'état : une erreur de préparation y est rangée
+et rendue par `validate()`, parce qu'un `validate()` levé dans un observateur
+disparaît sans un mot.
+
+### Le nombre de couches se choisit sur la validation
+
+`hstat_nn_*` (`R/utils.R`) sert le module DL et le réseau du module ML :
+
+| Fonction | Rôle |
+|---|---|
+| `hstat_nn_ui(ns, prefixe)` | « Nombre de couches cachées » (Automatique, 1 à 5) et « Neurones par couche » (facultatif) |
+| `hstat_nn_candidats()` / `hstat_nn_lire()` | une architecture si l'utilisateur la fixe, plusieurs profondeurs sinon |
+| `hstat_nn_profondeurs(n)` | 1 couche ; 2 dès 200 lignes d'entraînement ; 3 dès 1000 (`HSTAT_NN_SEUILS_PROFONDEUR`) |
+| `hstat_nn_largeurs()` | 2/3 des entrées plus les sorties, divisé par deux à chaque couche ; poids sous n/2 |
+| `hstat_nn_selection()` | la plus simple dont l'erreur de validation reste à 2 % de la meilleure |
+| `hstat_nn_neuralnet()` | le perceptron neuralnet commun (classification et régression) |
+
+Automatique, chaque profondeur est entraînée et notée sur la validation ; le
+module DL affiche le tableau des architectures essayées. Une couche passe par
+`nnet` (decay réglé sur la validation), plusieurs par `neuralnet`, entraîné
+dans le module ML sur au plus `HSTAT_NN_ML_MAX_N` (3 000) lignes, ce que les
+hyperparamètres affichés disent. neuralnet ne converge pas toujours au seuil
+de 0,01 en classification : le module ML essaie 0,05 puis 0,1 (`seuils`). Le
+champ « Couches cachées » texte du module DL est retiré.
+
+### Actualisation automatique
+
+`www/hstat-relance.js` : un réglage changé dans la boîte d'une analyse déjà
+lancée relance cette analyse, 800 ms après la dernière modification.
+`HSTAT_RELANCE_AUTO` déclare les boutons d'analyse (motifs d'identifiants sans
+le préfixe de module) ; **les boutons qui modifient les données n'y sont pas**
+— appliquer un nettoyage, un filtre, remplacer le jeu de travail ne doit jamais
+se rejouer seul. La bascule « Actualisation auto » du bandeau l'arrête, et le
+choix est retenu (`localStorage`).
+
+Trois règles, chacune nécessaire :
+
+1. **La portée est la boîte du bouton** (`.box`) : changer l'affichage d'un
+   graphique, dans une autre boîte, ne réentraîne rien.
+2. **Seul un geste de l'utilisateur postérieur à la dernière relance compte.**
+   Les mises à jour envoyées par le serveur après un calcul (`updateSelectInput`
+   du modèle affiché…) déclenchent aussi `shiny:inputchanged` : sans cette
+   garde, elles relanceraient l'analyse en boucle.
+3. **Une relance attend que Shiny soit libre** (`shiny-busy`), puis clique le
+   dernier bouton cliqué dans la boîte.
+
+Un bouton peut désigner celui à relancer (`data-hstat-relance-cible`) : les
+boutons « un seul modèle » désignent « Entraîner et comparer ». Sans cela,
+l'actualisation qui suivait un modèle lancé seul ne relançait que lui, et les
+autres disparaissaient du tableau dès que les données changeaient — vu au
+navigateur, sur la capture du tableau réduit au seul Lasso.
+
+Vérifié au navigateur sur iris : le catalogue d'une cible numérique ne propose
+ni logistique ni Naïve Bayes ; un modèle coché puis lancé seul s'ajoute au
+tableau ; changer la graine actualise le tableau sans clic ; bascule éteinte,
+il ne bouge pas. Un test exige que chaque motif désigne un bouton réel et
+qu'aucun bouton qui modifie les données ne corresponde.
+
+### Plusieurs modèles d'un coup : celui qui ne s'applique pas est écarté (1.76.0)
+
+Demandé à l'écran : exécuter ensemble plusieurs modèles pour désigner le
+meilleur sur les métriques, et, quand les variables choisies ne se prêtent pas
+à un modèle, exécuter les autres sans lui.
+
+`.ml_inapplicable(id, p)` (`R/mod_ml.R`) dit, **avant** tout ajustement,
+pourquoi un modèle ne s'applique pas : mauvaise tâche (linéaire sur une cible
+catégorielle, logistique ou Naïve Bayes sur une cible numérique), paquet absent
+(`.ml_paquets()`), arbre CART devant une cible multi-classe et une variable à
+trop de modalités. Le modèle est retiré du lot, les autres s'exécutent, et il
+est **nommé** avec sa raison : une notification au lancement et un encadré sous
+le tableau de comparaison (`mlExclus`). Il n'occupe plus une ligne « Échec » du
+tableau, qui ne compare que des modèles ajustés. Quand aucun modèle choisi ne
+s'applique, la comparaison le dit au lieu d'afficher un tableau vide. Les
+gardes dans `fit_ml()` restent : la fonction peut être appelée autrement.
+
+### Revue 1.76.1 : neuf points sur le lot 1.75–1.76
+
+Revue de code sur toute l'application, chaque point gardé par un test ou
+vérifié :
+
+1. **Le réseau de neurones automatique pouvait figer le processus partagé.**
+   Le decay se réglait par trois ajustements sur **tout** l'entraînement
+   (jusqu'à 200 000 lignes), et le module DL entraînait chaque profondeur sur
+   tout l'entraînement. Profondeurs et decay se comparent désormais sur
+   `HSTAT_NN_ESSAI_N` (2 000) lignes ; seule l'architecture retenue voit tout
+   l'entraînement (une couche) ou `HSTAT_NN_ML_MAX_N` (3 000) lignes (plusieurs,
+   neuralnet). Le test compte les ajustements `nnet` : trois sur l'échantillon,
+   un seul sur tout l'entraînement — la mutation qui règle sur tout échoue.
+2. **Plafond de poids.** `nnet` refusait en anglais (« too many weights ») un
+   réseau large ; `HSTAT_NN_POIDS_MAX` (20 000) borne les largeurs proposées, et
+   `hstat_nn_filtrer()` écarte et **nomme** une architecture saisie trop lourde.
+3. **Une architecture en échec n'était pas nommée**, et le texte annonçait une
+   comparaison qui n'avait pas eu lieu (sans neuralnet, toutes les profondes
+   échouaient). Elles sont écartées d'avance sans neuralnet, les échecs sont
+   cités dans le diagnostic d'ajustement (ML) ou dans la colonne « Motif de
+   l'échec » (DL), et le compte ne porte que sur les architectures entraînées.
+4. **`test[A-Z]…` attrapait aussi le bouton radio `testType`** : changer le
+   type de comparaisons ne relançait rien. Le script ignore désormais un
+   changement seulement s'il vient d'un vrai bouton (`.action-button`), pas
+   d'après l'identifiant.
+5. **Le geste se rattache à sa boîte** : un clic dans une autre boîte ou un
+   autre onglet ne fait plus passer une mise à jour du serveur pour un réglage
+   de l'utilisateur. Les listes et calendriers posés hors de la boîte comptent.
+6. **Un échec mis en cache ne se retentait jamais** ; ne sont gardés que les
+   modèles réussis.
+7. **Un modèle lancé seul gardait des résultats aux réglages antérieurs**, ou
+   de modèles décochés, classés à côté de lui. Ils sont retirés.
+8. **Les noms de modèles écartés restaient en français** dans l'interface
+   anglaise : ils passent par `tr()`.
+9. **Une prédiction qui échoue sur la validation** emportait les autres
+   architectures du module DL : elle est gardée comme un échec d'entraînement.
+
+Le test de l'arbre CART sur une variable à trop de modalités attendait un refus
+*dans* le tableau de comparaison ; l'arbre est désormais écarté avant tout
+ajustement. Il est lancé avec la logistique et exige l'exclusion nommée, et que
+la logistique tourne (1.76.2).
+
+### Simplification 1.76.3 : le lot ML / DL / actualisation allégé
+
+Quatre relectures (réutilisation, simplification, efficacité, profondeur) du lot
+1.75–1.76. Appliqué :
+
+- **Une seule boucle d'architectures** : `hstat_nn_essayer()` (`R/utils.R`)
+  entraîne chaque candidat, nomme les échecs et retient l'indice ; le ML et le
+  DL l'appellent tous deux. `tune_score` (copie de `hstat_nn_erreur`) est
+  retiré.
+- **Un réglage changé ne réajuste que son modèle** : `.ML_REGLAGES` déclare
+  les réglages lus par chaque modèle, et la signature gardée avec un résultat
+  ne porte que sur eux (et `hpAuto`). Avant, changer k des voisins réajustait
+  la forêt, le boosting et le réseau.
+- **La graine d'un modèle vient de son identifiant**, plus de son rang : insérer
+  un modèle dans le catalogue ne change plus les résultats des suivants.
+- **Un réseau profond n'est plus entraîné deux fois** quand l'échantillon de
+  comparaison est déjà tout l'entraînement, ni comparé quand il est seul.
+- **Un réseau neuralnet ne garde que ses poids** : l'objet rendu par le paquet
+  porte quatre à cinq copies des données d'entraînement, que la session gardait.
+- **Les données préparées sont partagées** par les modèles gardés et le nouveau.
+- `.ml_label()`, `hstat_garder_choix()` pour la sélection par tâche,
+  `hstat_pkg_manquant()` pour neuralnet absent, la notification redondante avec
+  l'encadré des modèles écartés retirée, arguments morts et seuils de profondeur
+  inatteignables retirés, commentaires qui paraphrasaient le code retirés.
+
+Écarté, et pourquoi : une table déclarative par modèle (tâches, paquets,
+gardes) qui remplacerait `.ml_catalog`, `.ml_inapplicable` et les gardes de
+`fit_ml` — la fonction peut être appelée hors du lanceur ; un marqueur
+`data-hstat-relance` sur les boutons au lieu de `HSTAT_RELANCE_AUTO`, et des
+événements natifs au lieu de `shiny:inputchanged` — refonte de l'actualisation,
+pour un lot à part ; retirer les entraînements longs de l'actualisation
+automatique — c'est ce qui a été demandé ; même moteur pour toutes les
+profondeurs du réseau — change les résultats.
+
+Le test du lancement par modèle attendait qu'un réglage changé réajuste tout ;
+il exige désormais que `hpCp` ne réajuste que l'arbre, et que `hpAuto`, lu par
+tous, les réajuste tous (1.76.4).
+
+### Revue 1.76.5 : dix points de la première revue programmée
+
+Première passe de la revue toutes les deux heures. Chaque point est gardé par
+un test, et deux mutations (tâche lue sur toute la colonne, exclusions perdues
+au lancement d'un modèle seul) sont attrapées.
+
+1. **Une graine hors de la plage des entiers faisait échouer chaque modèle** :
+   `as.integer(3e9)` vaut `NA`, et `set.seed(NA)` lève. `hstat_graine()`
+   (`R/utils.R`) la ramène dans la plage ; elle sert au ML, au DL et au
+   décalage propre à chaque modèle. La graine effective est exportée.
+2. **L'interprétation annonçait « recherche automatique » sous des réglages
+   saisis** : Ridge, Lasso, Elastic-Net et le réseau écrivent leurs
+   hyperparamètres dans les deux modes. Le résultat porte `auto`, et le mode
+   manuel dit « Réglages saisis : … ».
+3. **La tâche se lit sur les lignes complètes**, celles que l'entraînement
+   verra (`tache()`), et la liste des modèles suit aussi un changement de
+   données ou de prédicteurs, plus seulement de cible. Une cible à 30 valeurs
+   dont 6 sur les lignes complètes proposait la régression linéaire, aussitôt
+   écartée au lancement.
+4. **Un modèle lancé seul effaçait l'encadré des modèles écartés** ; ceux qui
+   restent cochés y restent.
+5. **Changer d'onglet dans une boîte relançait son analyse** : les entrées de
+   navigation (`.nav`, `.shiny-tab-input`) ne comptent plus comme réglage.
+6. **CLAUDE.md** annonçait 5 000 lignes pour `HSTAT_NN_ML_MAX_N`, qui vaut
+   3 000.
+7. **Un réseau profond se pèse avec une sortie par classe** : neuralnet en pose
+   deux à deux classes, là où nnet n'en pose qu'une
+   (`hstat_nn_filtrer(n_sorties_profond =)`).
+8. **`hstat_nn_neuralnet()` gardait la matrice des cibles et la formule** dans
+   la fermeture de prédiction ; elles sont retirées avec les données.
+9. **Des neurones saisis hors bornes étaient ignorés sans un mot** : la note
+   les nomme (`hstat_nn_candidats()$notes`), dans le ML et le DL.
+
+### Revue de sécurité 1.76.6 : quatre entraînements qui figeaient le processus partagé
+
+Première revue de sécurité programmée. Elle contredit une ligne de l'audit
+1.15.2 (« les modèles ML, DL et le clustering sont déjà plafonnés ») :
+`HSTAT_ML_MAX_N` borne les lignes, pas le travail de neuralnet ni de libsvm.
+Les quatre cas passent par l'interface normale ou par un message forgé, et
+bloquent toutes les sessions.
+
+| Cas | Mesure | Remède |
+|---|---|---|
+| neuralnet du DL sur tout l'entraînement | 20 000 lignes, réseau 21-10 : plus de 17 min, interrompu | entraîné sur au plus `HSTAT_NN_ML_MAX_N` (3 000) lignes, et on le dit |
+| neuralnet profond, plafond de poids seul | 5 × 60 neurones : ~2 h par seuil | `HSTAT_NN_TRAVAIL_MAX` (lignes × poids × itérations, ~1 min) borne les itérations, partagées entre les seuils |
+| SVM, C borné par le bas seulement | C = 1e4 sur 5 000 lignes : plus de 20 min | C ≤ 100 (le maximum du champ), entraînement sur au plus `HSTAT_SVM_MAX_N` (5 000) lignes |
+| fenêtre du LSTM sans plafond serveur | `lstmLook` = 1e6 : matrice de fenêtres de l'ordre du Go | `hstat_borne_client(input$lstmLook, 12, 2, 200)` |
+
+Mesuré avant de choisir les plafonds : C = 1 000 sur 3 000 lignes prend 16 s,
+C = 100 sur 2 000 lignes 1,4 s. Un réseau qui n'a pas convergé dans le budget
+le dit (« le plafond imposé par la taille du réseau et des données ») plutôt
+que de demander plus d'itérations. Un vecteur de neurones forgé passe par les
+mêmes bornes que la saisie. En mode manuel, le SVM affiche le C réellement
+employé.
+
+Écarté : retirer les entraînements de l'actualisation automatique. Ils sont
+désormais bornés, et c'est ce qui a été demandé.
+
+La borne du C du SVM s'écrit en chiffre (`hstat_borne_client(input$hpCost,
+1, 0.01, 100)`) : le test qui confronte chaque borne à son champ l'évalue
+hors du module, où une constante du module n'existe pas. Et la graine propre
+à chaque modèle se calcule dans l'appel à `set.seed()` : le balayage des
+graines lit la variable de boucle sur cette ligne-là (1.76.7).
