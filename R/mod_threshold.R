@@ -122,7 +122,7 @@ hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
   if (isTRUE(valeurs))
     p <- p + ggplot2::geom_text(
       ggplot2::aes(y = .data$.y, label = .data$.lab), vjust = -0.6, size = 3.6)
-  nom <- if (length(nom_seuil) && nzchar(nom_seuil)) nom_seuil else tr("Seuil")
+  nom <- if (length(nom_seuil) && nzchar(nom_seuil)) nom_seuil else tr("Valeur seuil")
   etiquette <- sprintf("%s : %s", nom, format(seuil, digits = 10))
   n_ok <- sum(d$Classe %in% c("favorable", "dessus"))
   sous <- if (identical(sens, "aucun"))
