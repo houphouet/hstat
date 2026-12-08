@@ -25,6 +25,9 @@ hstat_moyenne_seuil <- function(d, var, groupe = NULL, seuil, sens = "superieur"
     groupe %in% names(d) && !identical(groupe, var)
   g <- if (a_groupe) .hstat_synth_niveaux(d[[groupe]])
        else factor(rep(tr("Toutes les observations"), length(y)))
+  if (nlevels(droplevels(g[!is.na(g)])) > HSTAT_REF_MODALITES_MAX)
+    stop(hstat_refus(trf("Le facteur compte %d modalités (plafond : %d) : c'est un identifiant plutôt qu'un facteur.",
+                         nlevels(droplevels(g[!is.na(g)])), HSTAT_REF_MODALITES_MAX)))
   ok <- is.finite(y) & !is.na(g)
   ecartees <- sum(!ok)
   y <- y[ok]; g <- droplevels(g[ok])
@@ -747,8 +750,8 @@ mod_threshold_ui <- function(id) {
                           shiny::column(6, shiny::checkboxInput(ns("moyValeurs"), "Écrire les moyennes sur la figure", value = TRUE)),
                           shiny::column(6, shiny::numericInput(ns("moyDec"), "Décimales", value = 2, min = 0, max = 6, step = 1))),
                         shiny::fluidRow(
-                          shiny::column(4, colourInput(ns("moyColFav"), "Couleur : moyenne conforme", value = "#1b7a43")),
-                          shiny::column(4, colourInput(ns("moyColDef"), "Couleur : moyenne non conforme", value = "#b03a2e")),
+                          shiny::column(4, colourInput(ns("moyColFav"), "Couleur : conforme, ou au-dessus du seuil", value = "#1b7a43")),
+                          shiny::column(4, colourInput(ns("moyColDef"), "Couleur : non conforme, ou au-dessous du seuil", value = "#b03a2e")),
                           shiny::column(4, colourInput(ns("moyColSeuil"), "Couleur du trait du seuil", value = "#b4500b"))),
                         shiny::textInput(ns("moyTitre"), "Titre du graphique", value = ""),
                         shiny::fluidRow(
@@ -1077,6 +1080,7 @@ mod_threshold_server <- function(id, values) {
     d <- values$filteredData; shiny::req(d)
     cand <- names(d)[vapply(d, function(x) is.character(x) || is.factor(x) ||
                               length(unique(x[!is.na(x)])) <= 30, logical(1))]
+    cand <- setdiff(cand, input$moyVar)
     choix <- c(stats::setNames("", tr("(aucune : moyenne d'ensemble)")), cand)
     shiny::selectInput(ns("moyGroupe"), "Modalités comparées", choices = choix,
                        selected = hstat_garder_choix(shiny::isolate(input$moyGroupe), choix,
@@ -1096,10 +1100,11 @@ mod_threshold_server <- function(id, values) {
   moy_figure <- shiny::reactive({
     r <- moy_res()
     texte <- function(id) { v <- hstat_texte_client(input[[id]]); if (nzchar(v)) v }
+    fav <- .hstat_couleur_hex(input$moyColFav, "#1b7a43")
+    def <- .hstat_couleur_hex(input$moyColDef, "#b03a2e")
     hstat_moyenne_seuil_figure(r, type = input$moyType %||% "barres",
       dispersion = input$moyDispersion %||% "es",
-      couleurs = list(favorable = .hstat_couleur_hex(input$moyColFav, "#1b7a43"),
-                      defavorable = .hstat_couleur_hex(input$moyColDef, "#b03a2e"),
+      couleurs = list(favorable = fav, defavorable = def, dessus = fav, dessous = def,
                       seuil = .hstat_couleur_hex(input$moyColSeuil, "#b4500b")),
       nom_seuil = texte("moySeuilNom"), valeurs = isTRUE(input$moyValeurs),
       decimales = hstat_borne_client(input$moyDec, 2, 0, 6),

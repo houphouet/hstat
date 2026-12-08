@@ -1737,7 +1737,9 @@ server <- function(input, output, session) {
   # pour qu'ils restent lisibles meme quand la couleur d'origine vient d'un
   # degrade clair (contrib/cos2).
   createPcaPlot <- function(res.pca) {
-    
+    # Un calcul qui a echoue rend NULL : son motif est deja notifie.
+    if (is.null(res.pca) || is.null(res.pca$var$cor) || !is.numeric(res.pca$var$cor))
+      stop(hstat_refus(tr("Aucun résultat d'ACP à tracer : le dernier calcul a échoué (voir le message affiché). Corrigez la sélection puis relancez l'ACP.")))
     axis_x <- if (!is.null(input$pcaAxisX)) as.numeric(input$pcaAxisX) else 1
     axis_y <- if (!is.null(input$pcaAxisY)) as.numeric(input$pcaAxisY) else 2
 
@@ -1944,7 +1946,7 @@ server <- function(input, output, session) {
   }
   
   output$pcaPlot <- shiny::renderPlot({
-    shiny::req(values$pcaResult)
+    shiny::req(values$pcaResult, pcaResultReactive())
     p <- tryCatch(
       suppressWarnings(suppressMessages(mv_legacy(createPcaPlot(pcaResultReactive()), "pcaPlot"))),
       error = function(e) {
@@ -2667,12 +2669,13 @@ server <- function(input, output, session) {
     content = function(file) {
       d <- mv_dims_export("pcaPlot", 9.8, 7.9); dpi <- d$dpi
       auto_dims <- d
-      p <- withCallingHandlers(
-        suppressMessages(mv_legacy(createPcaPlot(pcaResultReactive()), "pcaPlot")),
+      res <- tryCatch(pcaResultReactive(), error = function(e) NULL)
+      p <- tryCatch(withCallingHandlers(
+        suppressMessages(mv_legacy(createPcaPlot(res), "pcaPlot")),
         warning = function(w) {
           if (grepl("New names|name repair|^\\.\\.", conditionMessage(w))) invokeRestart("muffleWarning")
         }
-      )
+      ), error = function(e) NULL)
       hstat_ecrire_image(file, p, input$pcaPlot_format,
                          auto_dims$width, auto_dims$height, dpi)
     }
@@ -3141,12 +3144,12 @@ server <- function(input, output, session) {
   }
   
   output$hcpcDendPlot <- shiny::renderPlot({
-    shiny::req(values$pcaResult)
+    shiny::req(values$pcaResult, hcpcResultReactive())
     suppressWarnings(suppressMessages(mv_legacy(createHcpcDendPlot(hcpcResultReactive()), "hcpcDend")))
   }, res = HSTAT_CARRE_RES, height = hstat_carre_hauteur(session, "hcpcDendPlot"))
   
   output$hcpcClusterPlot <- shiny::renderPlot({
-    shiny::req(values$pcaResult)
+    shiny::req(values$pcaResult, hcpcResultReactive(), pcaResultReactive())
     suppressWarnings(suppressMessages(mv_legacy(createHcpcClusterPlot(hcpcResultReactive(), pcaResultReactive()), "hcpcCluster")))
   }, res = HSTAT_CARRE_RES, height = hstat_carre_hauteur(session, "hcpcClusterPlot"))
   
@@ -3500,12 +3503,12 @@ server <- function(input, output, session) {
     content = function(file) {
       d <- mv_dims_export("hcpcDend", 11.8, 7.9); dpi <- d$dpi
       auto_dims <- d
-      p <- withCallingHandlers(
+      p <- tryCatch(withCallingHandlers(
         suppressMessages(mv_legacy(createHcpcDendPlot(hcpcResultReactive()), "hcpcDend")),
         warning = function(w) {
           if (grepl("New names|name repair|^\\.\\.", conditionMessage(w))) invokeRestart("muffleWarning")
         }
-      )
+      ), error = function(e) NULL)
       hstat_ecrire_image(file, p, input$hcpcDend_format,
                          auto_dims$width, auto_dims$height, dpi)
     }
@@ -3516,12 +3519,12 @@ server <- function(input, output, session) {
     content = function(file) {
       d <- mv_dims_export("hcpcCluster", 9.8, 7.9); dpi <- d$dpi
       auto_dims <- d
-      p <- withCallingHandlers(
+      p <- tryCatch(withCallingHandlers(
         suppressMessages(mv_legacy(createHcpcClusterPlot(hcpcResultReactive(), pcaResultReactive()), "hcpcCluster")),
         warning = function(w) {
           if (grepl("New names|name repair|^\\.\\.", conditionMessage(w))) invokeRestart("muffleWarning")
         }
-      )
+      ), error = function(e) NULL)
       hstat_ecrire_image(file, p, input$hcpcCluster_format,
                          auto_dims$width, auto_dims$height, dpi)
     }
@@ -4895,12 +4898,12 @@ server <- function(input, output, session) {
     content = function(file) {
       d <- mv_dims_export("afdInd", 9.8, 7.9); dpi <- d$dpi
       auto_dims <- d
-      p <- withCallingHandlers(
+      p <- tryCatch(withCallingHandlers(
         suppressMessages(mv_legacy(createAfdIndPlot(afdResultReactive()), "afdInd")),
         warning = function(w) {
           if (grepl("New names|name repair|^\\.\\.", conditionMessage(w))) invokeRestart("muffleWarning")
         }
-      )
+      ), error = function(e) NULL)
       hstat_ecrire_image(file, p, input$afdInd_format,
                          auto_dims$width, auto_dims$height, dpi)
     }
@@ -4911,12 +4914,12 @@ server <- function(input, output, session) {
     content = function(file) {
       d <- mv_dims_export("afdVar", 9.8, 7.9); dpi <- d$dpi
       auto_dims <- d
-      p <- withCallingHandlers(
+      p <- tryCatch(withCallingHandlers(
         suppressMessages(mv_legacy(createAfdVarPlot(afdResultReactive()), "afdVar")),
         warning = function(w) {
           if (grepl("New names|name repair|^\\.\\.", conditionMessage(w))) invokeRestart("muffleWarning")
         }
-      )
+      ), error = function(e) NULL)
       hstat_ecrire_image(file, p, input$afdVar_format,
                          auto_dims$width, auto_dims$height, dpi)
     }
