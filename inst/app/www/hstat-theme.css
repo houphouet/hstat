@@ -23,14 +23,14 @@
 /* Palette CLAIR (par défaut) */
 :root,
 body.hstat-light {
-  --bg:        #f3f5f8;
-  --paper:     #ffffff;
-  --panel:     #f8fafc;
+  --bg:        #e8ecf1;
+  --paper:     #f7f8fa;
+  --panel:     #eff2f6;
   --ink:       #161a20;
   --ink2:      #586273;
   --ink3:      #5f6b7a;
-  --line:      #e7eaf0;
-  --line2:     #d4dae2;
+  --line:      #dce1e8;
+  --line2:     #c9d0da;
   --accent:    #2f6bd4;
   --accent-soft: #eaf1fc;
   --accent-ink:  #ffffff;
@@ -42,7 +42,7 @@ body.hstat-light {
   --quali-soft: #f6efe6;
   --mixte:     #17774f;
   --mixte-soft: #e6f3ed;
-  --stripe:    #f7f9fc;
+  --stripe:    #f0f3f7;
   --ok:        #17774f;
   --ok-soft:   #e6f3ed;
   --ok-line:   #bfe0cf;
@@ -981,7 +981,7 @@ table.dataTable.hstat-fixedcols td { vertical-align: middle; }
 .irs--shiny .irs-single, .irs--shiny .irs-from, .irs--shiny .irs-to,
 .irs-single, .irs-from, .irs-to { background: #2556ab !important; }
 .irs--shiny .irs-line { background: var(--line); border-color: var(--line); }
-.irs--shiny .irs-handle { border-color: #2556ab; background: #fff; }
+.irs--shiny .irs-handle { border-color: #2556ab; background: var(--paper); }
 .irs--shiny .irs-min, .irs--shiny .irs-max, .irs--shiny .irs-grid-text { color: var(--ink3); background: transparent; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important;
@@ -1028,6 +1028,7 @@ body.hstat-dark .input-group-addon { background: var(--panel); color: var(--ink2
 body.hstat-dark .nav-tabs > li.active > a { color: var(--accent-text) !important; }
 body.hstat-dark .popover, body.hstat-dark .tooltip-inner { background: var(--panel); color: var(--ink); }
 /* Ilots a fond clair poses en ligne dans les modules : texte sombre, lisible. */
+body:not(.hstat-dark) .hstat-ilot-blanc { background-color: var(--paper) !important; }
 body.hstat-dark .hstat-ilot-clair { color: #161a20; }
 body.hstat-dark .hstat-ilot-clair label,
 body.hstat-dark .hstat-ilot-clair .control-label,
