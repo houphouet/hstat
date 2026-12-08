@@ -13390,3 +13390,39 @@ variables garde la sienne et sa légende. Les teintes sont celles de ggplot2
 (`hstat_couleur_lisible()`) pour que le nom se lise. Le test lit les couleurs
 sur la figure construite ; une mutation qui pose la même couleur partout le
 fait échouer.
+
+## Revue 1.78.1 : un graphique d'ACP tracé depuis un résultat absent
+
+Signalé à l'écran : « erreur d'évaluation de l'argument 'x' lors de la
+sélection d'une méthode pour la fonction 'rowMeans' : argument non numérique »,
+non traduit, sous le graphique de l'ACP. Après un calcul qui échoue (une
+variable qualitative glissée parmi les variables, une colonne constante),
+`pcaResultReactive()` vaut `NULL`, mais le rendu n'était gardé que par
+`values$pcaResult`, rempli par le calcul précédent : `createPcaPlot(NULL)`
+appelait `rowMeans()` sur rien. Le rendu exige désormais le résultat lui-même,
+`createPcaPlot()` refuse un résultat absent par une phrase traduite
+(`hstat_refus`), et les deux graphiques de la HCPC, qui en dépendent, sont
+gardés de même. Cinq téléchargements d'image multivariés (ACP, dendrogramme et
+carte HCPC, individus et variables AFD) construisent leur figure sous
+`tryCatch` : une erreur y donne l'image de secours, jamais la page d'erreur HTML
+sous un nom `.png`. Le test monte le vrai serveur et fait échouer le calcul.
+
+Le second message du même signalement,
+`unable to translate 'function (items_df, …, scale_name = "<c3>\u0089chelle")'`,
+vient d'une version **installée** antérieure à 1.71.1 : aucune signature du
+paquet ne porte plus d'accent (le test qui balaie les signatures le garde). Il
+disparaît en réinstallant le paquet dans une session R neuve.
+
+Trois points dans la boîte « Moyennes comparées à une valeur seuil » :
+
+- **Sans sens imposé, les couleurs choisies ne faisaient rien** : la figure
+  colorait au-dessus et au-dessous avec deux couleurs écrites en dur. Les deux
+  sélecteurs colorent désormais « conforme, ou au-dessus du seuil » et « non
+  conforme, ou au-dessous ».
+- **La variable mesurée était offerte comme modalités comparées** dès qu'elle
+  porte 30 valeurs distinctes ou moins ; la choisir rendait en silence la
+  moyenne d'ensemble. Elle est retirée des choix.
+- **Une colonne d'identifiants figeait le processus partagé** : une t et une
+  barre par valeur, 26 s mesurées pour 20 000 valeurs. Au-delà de
+  `HSTAT_REF_MODALITES_MAX` (50) modalités, refus nommé, comme la comparaison à
+  une norme.

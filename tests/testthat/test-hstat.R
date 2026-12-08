@@ -28701,6 +28701,10 @@ test_that("seuils : moyennes comparees a une valeur seuil, testees contre lui", 
   ra <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "aucun")
   expect_false("Conformite" %in% names(ra))
   expect_equal(ra$Obs_au_dessus_pct, c(0, 0, 100))
+  # Une colonne d'identifiants ne passe pas : une t et une barre par valeur
+  di <- data.frame(id = sprintf("x%03d", 1:60), pH = rnorm(60, 5.5))
+  expect_error(hstat_moyenne_seuil(di, "pH", "id", 5.5), "plafond")
+  expect_equal(nrow(hstat_moyenne_seuil(di[1:50, ], "pH", "id", 5.5)), 50L)
   # Sans regroupement : une moyenne d'ensemble
   expect_equal(hstat_moyenne_seuil(d, "pH", "", 5.5)$Moyenne, mean(d$pH))
   # Un seuil absent est refuse, une ligne sans valeur est ecartee et comptee
@@ -28726,6 +28730,15 @@ test_that("seuils : moyennes comparees a une valeur seuil, testees contre lui", 
     expect_s3_class(moy_figure(), "ggplot")
     session$setInputs(moySeuil = 6)
     expect_equal(moy_res()$Ecart_au_seuil, moy_res()$Moyenne - 6)
+    # Sans sens impose, les couleurs choisies colorent au-dessus / au-dessous
+    session$setInputs(moySens = "aucun", moyType = "barres",
+                      moyColFav = "#123456", moyColDef = "#abcdef")
+    f <- ggplot2::ggplot_build(moy_figure())$data[[1]]$fill
+    expect_setequal(unique(f), c("#123456", "#abcdef"))
+    # La variable mesuree n'est pas offerte comme modalites comparees
+    html <- as.character(output$moyGroupeSelect$html)
+    expect_false(grepl('value="pH"', html, fixed = TRUE))
+    expect_true(grepl('value="Parcelle"', html, fixed = TRUE))
   })
 })
 
@@ -28775,4 +28788,52 @@ test_that("ACP : le biplot donne une couleur a chaque individu, les variables ga
   # Un nom inconnu ne touche rien.
   expect_identical(hstat_colorer_individus(p, "zzz")$layers[[1]]$aes_params$colour,
                    p$layers[[1]]$aes_params$colour)
+})
+
+test_that("ACP : un calcul qui echoue ne trace pas le resultat manquant (rowMeans sur NULL)", {
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  skip_if_not_installed("FactoMineR")
+  skip_if_not_installed("factoextra")
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      socle <- file.path(root, "R")
+      for (f in c(file.path(socle, "utils.R"),
+                  list.files(socle, pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  testthat::local_mocked_bindings(showNotification = function(...) invisible(NULL),
+                                  .package = "shiny")
+  shiny::testServer(get("server", envir = e), {
+    values$filteredData <- iris
+    session$setInputs(pcaVars = names(iris)[1:4], pcaColorBy = "sat",
+                      pcaPlotType = "biplot", pcaAxisX = "1", pcaAxisY = "2")
+    mv_launch$pca <- TRUE
+    expect_false(is.null(pcaResultReactive()))
+    expect_s3_class(createPcaPlot(pcaResultReactive()), "ggplot")
+    # Une seule variable numerique : le calcul echoue et rend NULL, alors que
+    # values$pcaResult garde le resultat precedent.
+    session$setInputs(pcaVars = c("Sepal.Length", "Species"))
+    r <- tryCatch(pcaResultReactive(), error = function(x) x)
+    expect_true(is.null(r) || inherits(r, "shiny.silent.error"))
+    err <- tryCatch(createPcaPlot(NULL), error = function(x) x)
+    expect_s3_class(err, "hstat_refus")
+    expect_false(grepl("rowMeans|non-numeric|non numérique", conditionMessage(err)))
+    # Le graphique attend un resultat valide : aucune erreur R affichee.
+    out <- tryCatch(output$pcaPlot, error = function(x) x)
+    expect_true(inherits(out, "shiny.silent.error") ||
+                  !inherits(out, "error"))
+  })
 })
