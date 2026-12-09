@@ -115,11 +115,18 @@ consistency check, then the full suite.
 ```
 .
 ├── .claude
-│   └── agents                      # project subagents
-│       ├── hstat-design.md
-│       ├── hstat-performance.md
-│       ├── hstat-securite.md
-│       └── hstat-telechargements.md
+│   ├── agents                      # project subagents
+│   │   ├── hstat-design.md
+│   │   ├── hstat-performance.md
+│   │   ├── hstat-securite.md
+│   │   └── hstat-telechargements.md
+│   └── skills
+│       └── run-hstat               # agent skill: install, launch and drive the app
+│           ├── SKILL.md
+│           ├── driver.js           # Playwright driver: tabs, clicks, real analyses, screenshots
+│           ├── essai.csv           # 72-row test dataset (missing values, hostile column name)
+│           ├── install-deps.sh     # R and packages without CRAN: apt, then the GitHub CRAN mirror
+│           └── serve.sh            # start/stop the app in the background
 ├── .github
 │   └── workflows
 │       └── tests.yml               # CI: dependency-free syntax pass, then the testthat suite
@@ -228,7 +235,7 @@ citation("HStat")
 Or use one of the following:
 
 **Text**
-> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.78.2. https://github.com/houphouet/hstat
+> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.78.3. https://github.com/houphouet/hstat
 
 **BibTeX**
 ```bibtex
@@ -236,7 +243,7 @@ Or use one of the following:
   title  = {HStat: Application Shiny interactive pour l'analyse statistique},
   author = {Houphouet KOUADIO and {Claude Code}},
   year   = {2026},
-  note   = {Version 1.78.2},
+  note   = {Version 1.78.3},
   url    = {https://github.com/houphouet/hstat},
 }
 ```

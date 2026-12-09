@@ -13473,3 +13473,27 @@ Piège du pilote, à ne pas reprendre : une fenêtre modale laissée ouverte ren
 pour une seule fenêtre ouverte dans Visualisation. Le pilote la referme après
 chaque clic. Et les entrées du menu sont repliées par défaut : on y navigue par
 `jQuery(a).trigger('click')`, comme le fait l'application.
+
+## Lancer et piloter l'application : le skill `run-hstat` (1.78.3)
+
+`.claude/skills/run-hstat/` met en commun ce que les parcours au navigateur
+recopiaient d'un lot à l'autre dans le dossier de travail :
+
+| Fichier | Rôle |
+|---|---|
+| `install-deps.sh` | R et ~90 paquets par apt, puis le miroir CRAN de GitHub dans l'ordre des dépendances, versions épinglées pour R 4.3 |
+| `serve.sh` | lance l'application depuis les sources en arrière-plan, attend que la page réponde |
+| `driver.js` | pilote Playwright : `tour` (onglets, `--click`), `analyses` (analyses réelles), `eval` ; code de sortie 1 sur une erreur |
+| `essai.csv` | jeu d'essai de 72 lignes, valeurs manquantes et nom de colonne hostile compris |
+
+Deux points qui ne se voient qu'à l'usage, tous deux dans le pilote :
+
+1. **Un « ok » doit dire ce qu'il a fait.** La tournée `--click` rapporte le
+   nombre de boutons cliqués : sans lui, un onglet dont les boutons vivent dans
+   un sous-onglet masqué rendait « 0 défaut » sur zéro clic.
+2. **Un essai automatique n'envoie pas de statistiques de diffusion** : le
+   pilote intercepte les requêtes vers GoatCounter, que le mandataire refuse de
+   toute façon (erreur de console à chaque page).
+
+Le skill est hors du paquet (`.Rbuildignore` écarte `.claude`), et l'arbre du
+README le décrit fichier par fichier.
