@@ -28203,6 +28203,24 @@ test_that("Theme clair : aucun fond en blanc pur, contraste AA garde, blancs en 
                         encoding = "UTF-8"), collapse = "\n")
   expect_true(grepl("hstat-ilot-blanc", js, fixed = TRUE))
   expect_true(grepl("el.style ? el.style.backgroundColor", js, fixed = TRUE))
+  # L'eclat se mesure en luminance relative : aucune surface du theme clair n'approche
+  # le blanc (#f7f8fa, a 0,94, fatiguait encore les yeux).
+  lrel <- function(h) {
+    v <- grDevices::col2rgb(h)[, 1] / 255
+    v <- ifelse(v <= 0.03928, v / 12.92, ((v + 0.055) / 1.055)^2.4)
+    sum(c(0.2126, 0.7152, 0.0722) * v)
+  }
+  for (f in fonds) expect_lt(lrel(f), 0.88, label = f)
+  # Les teintes douces restent lisibles sous leur texte.
+  for (p in list(c("--accent-soft", "--accent-text"), c("--ok-soft", "--ok"),
+                 c("--warn-soft", "--warn"), c("--danger-soft", "--danger"),
+                 c("--quali-soft", "--quali"), c("--info-soft", "--ink3")))
+    expect_gte(hstat_contraste(jeton(p[2]), jeton(p[1])), 4.5, label = paste(p, collapse = " / "))
+  # Une teinte posee en ligne plus claire que les cartes est assombrie, et les figures
+  # sont attenuees a l'ecran (jamais dans le fichier exporte).
+  expect_true(grepl("body:not(.hstat-dark) .hstat-ilot-teinte { filter: brightness(", css, fixed = TRUE))
+  expect_true(grepl("else if (l > 0.86) el.classList.add(\"hstat-ilot-teinte\")", js, fixed = TRUE))
+  expect_true(grepl("body:not(.hstat-dark) .shiny-plot-output img", css, fixed = TRUE))
 })
 
 # =============================================================================
