@@ -28908,3 +28908,108 @@ test_that("ACP : un calcul qui echoue ne trace pas le resultat manquant (rowMean
                   !inherits(out, "error"))
   })
 })
+
+test_that("HCPC : les groupes du dendrogramme sont ceux de la carte", {
+  skip_if_not_installed("FactoMineR")
+  set.seed(1)
+  X <- data.frame(a = c(rnorm(120), rnorm(36, 3)), b = rnorm(156),
+                  c = c(rnorm(120), rnorm(36, 2)))
+  p <- FactoMineR::PCA(X, graph = FALSE)
+  for (k in 2:4) {
+    h <- FactoMineR::HCPC(p, nb.clust = k, graph = FALSE, consol = FALSE)
+    g <- hstat_hcpc_groupes_dendro(h)
+    dc <- h$data.clust
+    expect_identical(unname(g$classe_feuille[rownames(dc)]),
+                     as.integer(as.character(dc$clust)), info = k)
+    expect_identical(g$deplaces, 0L, info = k)
+    expect_setequal(g$gauche_droite, seq_len(k))
+    expect_true(g$individus)
+  }
+  # Sur ce jeu, la branche de gauche n'est pas la classe 1 : une palette prise
+  # dans l'ordre des numeros inverserait les couleurs.
+  h2 <- FactoMineR::HCPC(p, nb.clust = 2, graph = FALSE, consol = FALSE)
+  expect_false(identical(hstat_hcpc_groupes_dendro(h2)$gauche_droite, 1:2))
+  # La consolidation deplace des individus apres la coupe : on le compte.
+  hc <- FactoMineR::HCPC(p, nb.clust = 2, graph = FALSE, consol = TRUE)
+  expect_gt(hstat_hcpc_groupes_dendro(hc)$deplaces, 0L)
+  # Pre-partition k-means : les feuilles ne sont pas les individus.
+  hk <- suppressWarnings(FactoMineR::HCPC(p, nb.clust = 2, graph = FALSE,
+                                          kk = 20, consol = FALSE))
+  gk <- hstat_hcpc_groupes_dendro(hk)
+  expect_identical(gk$n_feuilles, 20L)
+  expect_false(gk$individus)
+})
+
+test_that("HCPC : branches et rectangles du dendrogramme ont les couleurs de la carte", {
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  skip_if_not_installed("FactoMineR")
+  skip_if_not_installed("factoextra")
+  skip_if_not_installed("dendextend")
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      socle <- file.path(root, "R")
+      for (f in c(file.path(socle, "utils.R"),
+                  list.files(socle, pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  testthat::local_mocked_bindings(showNotification = function(...) invisible(NULL),
+                                  .package = "shiny")
+  set.seed(1)
+  X <- data.frame(a = c(rnorm(120), rnorm(36, 3)), b = rnorm(156),
+                  c = c(rnorm(120), rnorm(36, 2)))
+  shiny::testServer(get("server", envir = e), {
+    values$filteredData <- X
+    session$setInputs(pcaVars = names(X), hcpcClusters = 3, hcpcConsol = FALSE,
+                      hcpcShowLabels = FALSE)
+    mv_launch$pca <- TRUE
+    mv_launch$hcpc <- TRUE
+    h <- hcpcResultReactive()
+    expect_false(is.null(h))
+    pal <- generate_distinct_colors(3)
+    b <- suppressWarnings(suppressMessages(ggplot2::ggplot_build(createHcpcDendPlot(h))))
+    seg <- b$data[[1]]
+    feuilles <- seg[seg$yend == 0 & seg$x == seg$xend, ]
+    feuilles <- feuilles[order(feuilles$xend), ]
+    lab <- h$call$t$tree$labels[h$call$t$tree$order]
+    cl <- as.integer(as.character(h$data.clust[lab, "clust"]))
+    expect_identical(toupper(feuilles$colour), toupper(pal[cl]))
+    rect <- NULL
+    for (d in b$data) if (all(c("xmin", "xmax", "fill") %in% names(d))) rect <- d
+    expect_false(is.null(rect))
+    milieu <- round((rect$xmin + rect$xmax) / 2)
+    expect_identical(toupper(rect$fill), toupper(pal[cl[milieu]]))
+    # La carte : la classe i prend la couleur i.
+    bc <- suppressWarnings(suppressMessages(
+      ggplot2::ggplot_build(createHcpcClusterPlot(h, pcaResultReactive()))))
+    pts <- NULL
+    for (d in bc$data) if (all(c("x", "y", "colour") %in% names(d)) &&
+                           nrow(d) == nrow(h$data.clust)) { pts <- d; break }
+    expect_false(is.null(pts))
+    expect_setequal(toupper(unique(pts$colour)), toupper(pal))
+  })
+})
+
+test_that("HCPC : la consolidation se choisit, et elle est coupee par defaut", {
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl('checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE)',
+                    ux, fixed = TRUE))
+  src <- paste(readLines(.hstat_module_path("app_server.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("consol = consol)", src, fixed = TRUE))
+  expect_false(grepl('rect_border = "jco"', src, fixed = TRUE))
+  expect_true(grepl("hstat_dend_rect_couleurs(p_dend, pal_dend)", src, fixed = TRUE))
+})

@@ -2481,6 +2481,55 @@ hstat_legende_depuis <- function(p, lire) {
   p
 }
 
+# Groupes du dendrogramme HCPC, dans la numerotation des classes de la carte.
+# fviz_dend colore les branches de gauche a droite, fviz_cluster par numero de
+# classe : la palette du dendrogramme doit suivre l'ordre des feuilles. Sans
+# consolidation, HCPC numerote les groupes de l'arbre par le centre sur l'axe 1 ;
+# avec consolidation, chaque groupe prend la classe majoritaire de ses individus.
+hstat_hcpc_groupes_dendro <- function(res.hcpc) {
+  tree <- res.hcpc$call$t$tree
+  dc <- res.hcpc$data.clust
+  k <- length(unique(dc$clust))
+  ct <- stats::cutree(tree, k = k)
+  X <- as.matrix(res.hcpc$call$t$res$ind$coord)
+  m <- tapply(X[, 1], ct, mean)
+  lab <- stats::setNames(order(order(m)), names(m))
+  n_feuilles <- length(tree$order)
+  individus <- !is.null(names(ct)) && all(names(ct) %in% rownames(dc)) &&
+    n_feuilles == nrow(dc)
+  consolide <- !is.null(res.hcpc$call$bw.after.consol)
+  deplaces <- NA_integer_
+  if (individus) {
+    g <- ct[rownames(dc)]
+    if (consolide) {
+      tab <- table(g, dc$clust)
+      maj <- as.integer(colnames(tab)[apply(tab, 1, which.max)])
+      if (!anyDuplicated(maj)) lab <- stats::setNames(maj, rownames(tab))
+    }
+    deplaces <- sum(lab[as.character(g)] != as.integer(as.character(dc$clust)))
+  }
+  classes <- unname(lab[as.character(ct)])
+  list(gauche_droite = unique(classes[tree$order]),
+       classe_feuille = stats::setNames(classes, names(ct)),
+       k = k, n_feuilles = n_feuilles, individus = individus,
+       consolide = consolide, deplaces = deplaces)
+}
+
+# Couleurs des rectangles d'un dendrogramme factoextra, de gauche a droite :
+# fviz_dend n'accepte qu'une couleur ou un nom de palette pour les bordures.
+hstat_dend_rect_couleurs <- function(p, couleurs) {
+  for (i in seq_along(p$layers)) {
+    l <- p$layers[[i]]
+    if (!inherits(l$geom, "GeomRect") || is.null(l$data) ||
+        nrow(l$data) != length(couleurs)) next
+    params <- l$aes_params
+    params$fill <- couleurs
+    params$colour <- couleurs
+    l$aes_params <- params
+  }
+  p
+}
+
 # Reglages de forme communs aux analyses multivariees historiques (ACP, HCPC,
 # AFD).
 hstat_mv_forme_ui <- function(prefix, titre = "Apparence du graphique") {

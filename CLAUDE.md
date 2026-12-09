@@ -13530,3 +13530,38 @@ Deux sources de clair restaient hors des jetons :
 Le test borne la luminance des quatre fonds (< 0,88), garde l'AA de chaque texte
 sur chaque fond et sur sa teinte douce ; il échoue quand on remet l'ancien
 `--paper`.
+
+## HCPC : le dendrogramme et la carte lisent les mêmes groupes (1.78.5)
+
+Signalé à l'écran, captures à l'appui : le petit groupe était rouge sur le
+dendrogramme et bleu sur la carte. Trois causes, chacune corrigée :
+
+1. **L'ordre de la palette.** `fviz_dend` donne la 1re couleur à la branche de
+   **gauche** ; `fviz_cluster` donne la couleur i à la **classe i**, que HCPC
+   numérote par le centre des groupes sur l'axe 1. `hstat_hcpc_groupes_dendro()`
+   (`R/utils.R`) relit la coupe de l'arbre, la numérote comme HCPC et rend
+   l'ordre des classes de gauche à droite (`gauche_droite`) : le dendrogramme
+   prend `couleurs[gauche_droite]`.
+2. **Les rectangles avaient une troisième palette** (`rect_border = "jco"`).
+   `fviz_dend` n'accepte pour eux qu'une couleur ou un nom de palette — un
+   vecteur fait lever `if (color == "cluster")`. `hstat_dend_rect_couleurs()`
+   pose ensuite les couleurs, de gauche à droite, sur la couche `GeomRect`.
+3. **La consolidation** (`consol = TRUE`, défaut de HCPC) déplace des individus
+   après la coupe : la carte montrait la partition consolidée, le dendrogramme
+   celle d'avant (7 individus sur 156 dans l'essai). Elle devient une case,
+   « Consolider les classes par k-means », **décochée** ; cochée, la légende du
+   dendrogramme dit combien d'individus changent de classe sur la carte (chaque
+   groupe de l'arbre y prend alors la classe majoritaire de ses individus).
+
+Au-delà de `HSTAT_DIST_MAX_N`, les feuilles sont les centres de la
+pré-partition k-means (`kk`) : la légende le dit, et le seuil d'éclaircissement
+des étiquettes se compte sur les feuilles (`length(tree$order)`), plus sur les
+individus. Le nombre de classes passe par `hstat_borne_client()` (2 à 10). La légende du
+dendrogramme revient à la ligne : plus longue que la figure, elle était rognée à
+gauche.
+
+Le test monte le serveur et compare, sur la figure construite, la couleur de
+chaque feuille et de chaque rectangle à celle de sa classe sur la carte ; il
+échoue quand la palette reprend l'ordre des numéros, et quand on retire le
+recoloriage des rectangles. Les deux téléchargements d'image passent par les
+mêmes fonctions.

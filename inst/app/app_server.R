@@ -2713,8 +2713,9 @@ server <- function(input, output, session) {
 
   hcpcResultReactive <- shiny::reactive({
     shiny::req(mv_launch$hcpc)
-    nbclust <- if (!is.null(input$hcpcClusters) && !is.na(input$hcpcClusters) &&
-                   input$hcpcClusters >= 2) input$hcpcClusters else -1
+    nbclust <- as.integer(round(hstat_borne_client(input$hcpcClusters, 3, 2, 10)))
+    # Sans consolidation, les groupes du dendrogramme sont ceux de la carte.
+    consol <- isTRUE(input$hcpcConsol)
     use_means <- isTRUE(input$hcpcUseMeans) &&
       !is.null(input$hcpcMeansGroup) && nzchar(input$hcpcMeansGroup)
     tryCatch({
@@ -2741,16 +2742,16 @@ server <- function(input, output, session) {
         res.pca <- pcaResultReactive()
         shiny::req(res.pca)
       }
-      # nb.clust = -1 -> HCPC choisit automatiquement le nombre de classes Gros
-      # volumes : HCPC fait une CAH (O(n^2)) sur tous les individus.
+      # Gros volumes : HCPC fait une CAH (O(n^2)) sur tous les individus ; au-dela
+      # de HSTAT_DIST_MAX_N, une pre-partition k-means (sans consolidation).
       n_ind <- nrow(res.pca$ind$coord)
       res.hcpc <- if (n_ind > HSTAT_DIST_MAX_N) {
         hstat_bigdata_note("Classification (HCPC, pré-partition k-means)",
                            min(1000L, n_ind), n_ind)
         FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE,
-             kk = min(1000L, n_ind))
+             kk = min(1000L, n_ind), consol = FALSE)
       } else {
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE)
+        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE, consol = consol)
       }
       return(res.hcpc)
     }, error = function(e) {
@@ -2941,6 +2942,9 @@ server <- function(input, output, session) {
   }
 
   createHcpcDendPlot <- function(res.hcpc) {
+    # Groupes de l'arbre dans la numerotation de la carte, lus avant le
+    # renommage des feuilles.
+    grp <- hstat_hcpc_groupes_dendro(res.hcpc)
     res.hcpc <- .hcpc_apply_label_source(res.hcpc, input$hcpcLabelSource)
     
     dend_title <- if (!is.null(input$hcpcDendTitle) && input$hcpcDendTitle != "") {
@@ -2949,41 +2953,47 @@ server <- function(input, output, session) {
       "Dendrogramme HCPC"
     }
     
-    # Générer les mêmes couleurs que pour la carte des clusters
-    n_clusters <- length(unique(res.hcpc$data.clust$clust))
+    # Couleurs de la carte, dans l'ordre des branches de gauche a droite :
+    # fviz_dend donne palette[1] a la branche de gauche.
+    n_clusters <- grp$k
     cluster_colors <- generate_distinct_colors(n_clusters)
-    
+    pal_dend <- cluster_colors[grp$gauche_droite]
+
     # Taille des labels des feuilles : reglee en POINTS par l'utilisateur (12 a
-    # 24 pt).
+    # 24 pt). Au-dela de HSTAT_DIST_MAX_N, les feuilles sont les centres de la
+    # pre-partition k-means, pas les individus.
     n_individus <- nrow(res.hcpc$data.clust)
+    n_feuilles <- grp$n_feuilles
     dend_lbl_pt <- hstat_lbl_pt(input$hcpcLabelSize)
     cex_labels  <- hstat_lbl_pt2cex(input$hcpcLabelSize)
     # Largeur des branches : valeur du curseur PONDEREE par la densite du
     # dendrogramme.
-    dens_scale <- if (n_individus <= 100) 1
-                  else if (n_individus <= 250) 0.6
-                  else if (n_individus <= 500) 0.4
+    dens_scale <- if (n_feuilles <= 100) 1
+                  else if (n_feuilles <= 250) 0.6
+                  else if (n_feuilles <= 500) 0.4
                   else 0.3
     branch_lwd <- (if (!is.null(input$hcpcBranchWidth)) as.numeric(input$hcpcBranchWidth) else 0.5) * dens_scale
     # Affichage des labels : le choix explicite de l'utilisateur prime ; sinon,
     # ils sont montres automatiquement jusqu'a 60 individus.
     show_labels <- if (!is.null(input$hcpcShowLabels)) isTRUE(input$hcpcShowLabels)
-                   else n_individus <= 60
+                   else n_feuilles <= 60
     # Espace reserve aux labels sous l'arbre.
     track_h <- if (show_labels) min(1.6, 0.8 * max(1, cex_labels / 0.7)) else 0.05
 
     p_dend <- factoextra::fviz_dend(res.hcpc,
                         cex = cex_labels,
                         lwd = branch_lwd,
-                        palette = cluster_colors,
+                        palette = pal_dend,
                         rect = TRUE,
                         rect_fill = TRUE,
-                        rect_border = "jco",
+                        rect_border = pal_dend[1],
                         main = dend_title,
                         sub = "",
                         show_labels = show_labels,
                         labels_track_height = track_h,
                         ggtheme = mv_ggtheme("hcpcDend"))
+
+    p_dend <- hstat_dend_rect_couleurs(p_dend, pal_dend)
 
     # Supprime la legende parasite "lwd" (factoextra mappe parfois lwd sur une
     # echelle) ainsi que tout calque de texte dont l'etiquette vaut "lwd".
@@ -3003,8 +3013,12 @@ server <- function(input, output, session) {
     if (show_labels)
       p_dend <- hstat_apply_label_sizes(p_dend, hstat_lbl_pt2gg(dend_lbl_pt))
 
-    p_dend <- p_dend + 
-      labs(caption = trf("Nombre de clusters : %s", n_clusters)) +
+    legende <- trf("Nombre de clusters : %s", n_clusters)
+    if (!grp$individus)
+      legende <- trf("Nombre de clusters : %s  --  %s feuilles : centres de la pré-partition k-means des %s individus.", n_clusters, n_feuilles, n_individus)
+    else if (isTRUE(grp$deplaces > 0))
+      legende <- trf("Nombre de clusters : %s  --  groupes de l'arbre avant consolidation : %s individus changent de classe sur la carte.", n_clusters, grp$deplaces)
+    p_dend <- p_dend +
       ggplot2::theme(
         axis.text.x = ggplot2::element_blank(),   # l'axe X (index des feuilles) n'a pas de sens
         axis.ticks.x = ggplot2::element_blank(),
@@ -3012,29 +3026,31 @@ server <- function(input, output, session) {
         axis.title.x = ggplot2::element_blank()
       )
     
-    if (!show_labels) {
-      p_dend <- p_dend + 
-        labs(caption = trf("Nombre de clusters : %s  --  Labels masqués (%s individus) : cochez « Afficher les labels » ou consultez les résultats détaillés.", n_clusters, n_individus))
+    if (!show_labels && grp$individus && !isTRUE(grp$deplaces > 0)) {
+      legende <- trf("Nombre de clusters : %s  --  Labels masqués (%s individus) : cochez « Afficher les labels » ou consultez les résultats détaillés.", n_clusters, n_individus)
     }
     
     # Echantillonnage automatique des labels quand ils sont trop denses pour
     # etre lisibles.
-    if (show_labels && n_individus > 150) {
-      k <- ceiling(n_individus / 120)
+    if (show_labels && n_feuilles > 150) {
+      k <- ceiling(n_feuilles / 120)
       for (i in seq_along(p_dend$layers)) {
         ly <- p_dend$layers[[i]]
         d <- tryCatch(ly$data, error = function(e) NULL)
         if (is.data.frame(d) && all(c("label", "x") %in% names(d)) &&
-            nrow(d) >= n_individus * 0.9) {
+            nrow(d) >= n_feuilles * 0.9) {
           ord <- order(d$x)
           sel <- sort(ord[seq(1, length(ord), by = k)])
           p_dend$layers[[i]]$data <- d[sel, , drop = FALSE]
         }
       }
-      p_dend <- p_dend +
-        labs(caption = trf("Nombre de clusters : %s  --  %s individus : 1 label sur %s affiché pour la lisibilité (affectation complète dans les résultats détaillés).", n_clusters, n_individus, k))
+      if (grp$individus && !isTRUE(grp$deplaces > 0))
+        legende <- trf("Nombre de clusters : %s  --  %s individus : 1 label sur %s affiché pour la lisibilité (affectation complète dans les résultats détaillés).", n_clusters, n_individus, k)
     }
-    
+    # Une legende plus longue que la figure sortirait du cadre.
+    p_dend <- p_dend +
+      ggplot2::labs(caption = paste(strwrap(legende, width = 70), collapse = "\n"))
+
     return(p_dend)
   }
   
