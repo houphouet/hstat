@@ -259,15 +259,17 @@ ui <- shinydashboard::dashboardPage(
       shiny::tags$script(shiny::HTML(
         "Shiny.addCustomMessageHandler('hstat_copy_clip', function(m){",
         "  var t = m.text || '';",
-        "  if (navigator.clipboard && window.isSecureContext) {",
-        "    navigator.clipboard.writeText(t);",
-        "  } else {",
+        "  function repli() {",
         "    var ta = document.createElement('textarea'); ta.value = t;",
         "    ta.style.position='fixed'; ta.style.opacity='0';",
         "    document.body.appendChild(ta); ta.focus(); ta.select();",
         "    try { document.execCommand('copy'); } catch(e) {}",
         "    document.body.removeChild(ta);",
         "  }",
+        # Un refus d'acces au presse-papiers rejette la promesse : on retombe sur execCommand.
+        "  if (navigator.clipboard && window.isSecureContext) {",
+        "    navigator.clipboard.writeText(t).catch(repli);",
+        "  } else repli();",
         "});")),
       # Realigne en-tetes et corps des DataTables (scrollX).
       shiny::tags$script(shiny::HTML("

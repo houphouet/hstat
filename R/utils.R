@@ -10785,6 +10785,15 @@ hstat_cols_pretes <- function(data, cols) {
 }
 
 # Une agregation numerique n'a de sens que sur une variable numerique.
+# Variable Y proposée à l'ouverture de la visualisation : la première colonne
+# numérique qui n'est pas X. Une colonne de texte donnerait un nuage sans échelle.
+hstat_viz_y_defaut <- function(data, x_var = NULL) {
+  cols <- names(data)
+  if (length(cols) < 2L) return(NULL)
+  num <- setdiff(cols[vapply(data, is.numeric, logical(1))], x_var)
+  if (length(num)) num[1] else setdiff(cols, x_var)[1]
+}
+
 hstat_y_agregeable <- function(data, y_var) {
   if (is.null(data) || is.null(y_var)) return(FALSE)
   y_var <- as.character(y_var)[1]

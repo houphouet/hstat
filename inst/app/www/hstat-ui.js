@@ -1,5 +1,5 @@
 // HStat — interface : thème mémorisé, recherche d'un module (Ctrl K),
-// liens vers un onglet, îlots clairs lisibles en thème sombre.
+// liens vers un onglet, îlots clairs lisibles en thème sombre, blancs adoucis en clair.
 (function () {
   "use strict";
   var CLE_THEME = "hstat-theme";
@@ -16,7 +16,7 @@
     var s = document.getElementById("hstatThemeDark");
     if (c) { c.classList.toggle("active", !sombre); c.setAttribute("aria-pressed", String(!sombre)); }
     if (s) { s.classList.toggle("active", sombre); s.setAttribute("aria-pressed", String(sombre)); }
-    if (sombre) marquerIlots(document.body);
+    marquerIlots(document.body);
   }
   window.hstatSetTheme = function (t) { ecrire(CLE_THEME, t); appliquerTheme(t); };
 
@@ -28,14 +28,24 @@
     var f = function (v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
   }
-  function marquerIlots(racine) {
-    if (!document.body.classList.contains("hstat-dark") || !racine.querySelectorAll) return;
-    var els = racine.querySelectorAll("[style*='background']");
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      if (el.classList.contains("hstat-ilot-clair")) continue;
-      if (luminance(window.getComputedStyle(el).backgroundColor) > 0.6) el.classList.add("hstat-ilot-clair");
+  // Un blanc pur posé en ligne prend le fond des cartes en thème clair (classe hstat-ilot-blanc).
+  function luminanceEnLigne(el) {
+    var c = el.style ? el.style.backgroundColor : "";
+    if (!c) return -1;
+    return /^white$/i.test(c) ? 1 : luminance(c);
+  }
+  function marquerUn(el) {
+    if (document.body.classList.contains("hstat-dark")) {
+      if (!el.classList.contains("hstat-ilot-clair") &&
+          luminance(window.getComputedStyle(el).backgroundColor) > 0.6) el.classList.add("hstat-ilot-clair");
+    } else if (!el.classList.contains("hstat-ilot-blanc") && luminanceEnLigne(el) > 0.94) {
+      el.classList.add("hstat-ilot-blanc");
     }
+  }
+  function marquerIlots(racine) {
+    if (!racine.querySelectorAll) return;
+    var els = racine.querySelectorAll("[style*='background']");
+    for (var i = 0; i < els.length; i++) marquerUn(els[i]);
   }
 
   // ALLER À UN ONGLET : <a data-hstat-aller="tests"> clique l'entrée du menu.
@@ -148,13 +158,11 @@
     }
     if (window.MutationObserver) {
       new MutationObserver(function (muts) {
-        if (!document.body.classList.contains("hstat-dark")) return;
         for (var i = 0; i < muts.length; i++) {
           var n = muts[i].addedNodes;
           for (var j = 0; j < n.length; j++) {
             if (n[j].nodeType !== 1) continue;
-            if (n[j].hasAttribute && n[j].hasAttribute("style") && luminance(window.getComputedStyle(n[j]).backgroundColor) > 0.6)
-              n[j].classList.add("hstat-ilot-clair");
+            if (n[j].hasAttribute && n[j].hasAttribute("style")) marquerUn(n[j]);
             marquerIlots(n[j]);
           }
         }

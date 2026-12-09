@@ -16016,6 +16016,23 @@ test_that("le format de date choisi agit sur TOUS les types de graphique", {
   })
 })
 
+test_that("Visualisation : la variable Y proposee est la premiere colonne numerique hors X", {
+  d <- data.frame(Traitement = c("T0", "T1"), Bloc = c("A", "B"), Rendement = c(2.5, 3.1),
+                  Hauteur = c(80, 82), stringsAsFactors = FALSE)
+  expect_identical(hstat_viz_y_defaut(d, "Traitement"), "Rendement")
+  expect_identical(hstat_viz_y_defaut(d, "Rendement"), "Hauteur")
+  # Sans colonne numerique, la deuxieme colonne ; sans deuxieme colonne, rien.
+  expect_identical(hstat_viz_y_defaut(d[, 1:2], "Traitement"), "Bloc")
+  expect_null(hstat_viz_y_defaut(d[, 1, drop = FALSE], "Traitement"))
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d,
+                                storedLevelLabels = list(), customXOrder = NULL)
+  shiny::testServer(mod_viz_server, args = list(values = vals), {
+    html <- as.character(output$vizYVarSelect$html)
+    expect_true(grepl('<option value="Rendement" selected>', html, fixed = TRUE))
+    expect_false(grepl('<option value="Bloc" selected>', html, fixed = TRUE))
+  })
+})
+
 test_that("Visualisation : une variable X absente des données n'écrit pas de colonne vide", {
   # Apres le chargement d'un autre fichier, le selecteur garde l'ancien nom le
   # temps de l'aller-retour, et les etiquettes de niveaux sont purgees :
@@ -28151,6 +28168,42 @@ test_that("Refonte : aucun degrade, et le theme sombre redefinit chaque jeton du
     expect_true(grepl(m, js, fixed = TRUE), info = m)
 })
 
+
+test_that("Citer HStat : un refus du presse-papiers retombe sur execCommand", {
+  ux <- paste(readLines(file.path(.hstat_repo_root(), "inst", "app", "UX.R"), warn = FALSE,
+                        encoding = "UTF-8"), collapse = "\n")
+  # Une promesse rejetee sans gestionnaire leve une erreur de page, et rien n'est copie.
+  expect_true(grepl("navigator.clipboard.writeText(t).catch(repli)", ux, fixed = TRUE))
+  expect_false(grepl("navigator.clipboard.writeText(t);", ux, fixed = TRUE))
+})
+
+test_that("Theme clair : aucun fond en blanc pur, contraste AA garde, blancs en ligne adoucis", {
+  root <- .hstat_repo_root()
+  css <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-theme.css"),
+                         warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  i <- regexpr(":root,", css, fixed = TRUE)
+  corps <- sub("\\}.*", "", substring(css, i))
+  jeton <- function(n) {
+    m <- regmatches(corps, regexpr(paste0(n, ":\\s*#[0-9a-fA-F]{6}"), corps))
+    sub(".*(#[0-9a-fA-F]{6})$", "\\1", m)
+  }
+  fonds <- vapply(c("--bg", "--paper", "--panel", "--stripe"), jeton, "")
+  expect_length(fonds, 4L)
+  # Le blanc pur fatiguait les yeux : aucun fond du theme clair ne l'est.
+  for (f in fonds) expect_false(toupper(f) %in% c("#FFFFFF", "#FEFEFE", "#FDFDFD"), info = f)
+  # Le fond de page reste plus sombre que les cartes, sinon elles s'y fondent.
+  lum <- function(h) sum(c(0.2126, 0.7152, 0.0722) * grDevices::col2rgb(h)[, 1])
+  expect_lt(lum(fonds[["--bg"]]), lum(fonds[["--paper"]]))
+  for (t in c("--ink", "--ink2", "--ink3", "--accent-text", "--ok", "--warn", "--danger"))
+    for (f in fonds) expect_gte(hstat_contraste(jeton(t), f), 4.5, label = paste(t, "sur", f))
+  # Un blanc pose en ligne dans un module prend le fond des cartes en theme clair.
+  expect_true(grepl("body:not(.hstat-dark) .hstat-ilot-blanc { background-color: var(--paper) !important; }",
+                    css, fixed = TRUE))
+  js <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-ui.js"), warn = FALSE,
+                        encoding = "UTF-8"), collapse = "\n")
+  expect_true(grepl("hstat-ilot-blanc", js, fixed = TRUE))
+  expect_true(grepl("el.style ? el.style.backgroundColor", js, fixed = TRUE))
+})
 
 # =============================================================================
 #  MODELISATION & PREDICTION : ENTRAINEMENT / VALIDATION / TEST

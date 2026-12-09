@@ -13426,3 +13426,74 @@ Trois points dans la boîte « Moyennes comparées à une valeur seuil » :
   barre par valeur, 26 s mesurées pour 20 000 valeurs. Au-delà de
   `HSTAT_REF_MODALITES_MAX` (50) modalités, refus nommé, comme la comparaison à
   une norme.
+
+## Le thème clair n'est plus un blanc pur (1.78.2)
+
+Demandé à l'écran : le fond blanc fatiguait les yeux. Les jetons du thème clair
+s'adoucissent, au plus près du fond de shinydashboard (#ecf0f5) :
+
+| Jeton | Avant | Après |
+|---|---|---|
+| `--bg` (fond de page) | #f3f5f8 | #e8ecf1 |
+| `--paper` (cartes, en-tête, barre latérale) | #ffffff | #f7f8fa |
+| `--panel`, `--stripe` | #f8fafc, #f7f9fc | #eff2f6, #f0f3f7 |
+| `--line`, `--line2` | #e7eaf0, #d4dae2 | #dce1e8, #c9d0da |
+
+Le contraste reste AA partout : `--ink3` vaut 4,57:1 sur le fond le plus
+sombre (#e8ecf1), `--ok` 4,67:1.
+
+Une trentaine de blocs posent `background: white` (ou #fff, #fafafa) en ligne
+dans les modules. Les réécrire un à un oublierait le suivant : `hstat-ui.js`
+marque en thème clair tout fond **posé en ligne** de luminance > 0,94
+(`hstat-ilot-blanc`), et la feuille de style lui donne `var(--paper)` avec
+`!important`, la seule déclaration qui l'emporte sur un style en ligne. La
+luminance se lit sur `el.style` et non sur le style calculé : sinon un îlot
+déjà adouci se lirait comme une teinte voulue. Un fond teinté (#f0f8ff,
+#e8f4fd…) reste tel quel. En sombre, ces blocs repassent en îlots clairs comme
+avant. Les figures, elles, gardent leur fond blanc : c'est celui de l'export.
+
+### Deux défauts trouvés en parcourant l'application
+
+Les 24 onglets ouverts au navigateur, chaque bouton d'action cliqué, puis de
+vraies analyses lancées (ANOVA, Kruskal-Wallis, Welch, ART, post-hoc, ACP,
+DL50, ML, rendement, seuils, diversité, sélection génétique) : aucune sortie en
+erreur, aucune session perdue. Deux défauts :
+
+1. **Visualisation proposait la 2ᵉ colonne en Y**, quelle qu'elle soit. Sur un
+   fichier d'essai c'est souvent un facteur (« Bloc ») : la première figure
+   était un nuage sans échelle, et une notification d'erreur apparaissait avant
+   tout choix. `hstat_viz_y_defaut()` propose la première colonne numérique qui
+   n'est pas X, et la 2ᵉ colonne seulement s'il n'y en a aucune.
+2. **« Copier dans le presse-papiers » (Citer HStat)** laissait une promesse
+   rejetée sans gestionnaire quand le navigateur refuse l'accès : erreur de
+   page, et rien de copié. Le refus retombe sur `execCommand('copy')`.
+
+Piège du pilote, à ne pas reprendre : une fenêtre modale laissée ouverte rend
+**tous** les clics suivants « non cliquables » — 36 boutons de Tests l'ont été
+pour une seule fenêtre ouverte dans Visualisation. Le pilote la referme après
+chaque clic. Et les entrées du menu sont repliées par défaut : on y navigue par
+`jQuery(a).trigger('click')`, comme le fait l'application.
+
+## Lancer et piloter l'application : le skill `run-hstat` (1.78.3)
+
+`.claude/skills/run-hstat/` met en commun ce que les parcours au navigateur
+recopiaient d'un lot à l'autre dans le dossier de travail :
+
+| Fichier | Rôle |
+|---|---|
+| `install-deps.sh` | R et ~90 paquets par apt, puis le miroir CRAN de GitHub dans l'ordre des dépendances, versions épinglées pour R 4.3 |
+| `serve.sh` | lance l'application depuis les sources en arrière-plan, attend que la page réponde |
+| `driver.js` | pilote Playwright : `tour` (onglets, `--click`), `analyses` (analyses réelles), `eval` ; code de sortie 1 sur une erreur |
+| `essai.csv` | jeu d'essai de 72 lignes, valeurs manquantes et nom de colonne hostile compris |
+
+Deux points qui ne se voient qu'à l'usage, tous deux dans le pilote :
+
+1. **Un « ok » doit dire ce qu'il a fait.** La tournée `--click` rapporte le
+   nombre de boutons cliqués : sans lui, un onglet dont les boutons vivent dans
+   un sous-onglet masqué rendait « 0 défaut » sur zéro clic.
+2. **Un essai automatique n'envoie pas de statistiques de diffusion** : le
+   pilote intercepte les requêtes vers GoatCounter, que le mandataire refuse de
+   toute façon (erreur de console à chaque page).
+
+Le skill est hors du paquet (`.Rbuildignore` écarte `.claude`), et l'arbre du
+README le décrit fichier par fichier.

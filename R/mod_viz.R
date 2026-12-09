@@ -1230,7 +1230,7 @@ mod_viz_server <- function(id, values) {
     shiny::div(
       shiny::selectizeInput(ns("vizYVar"), "Variable(s) Y :", 
                      choices = all_cols,
-                     selected = if(length(all_cols) > 1) all_cols[2] else NULL,
+                     selected = hstat_viz_y_defaut(stats::setNames(values$filteredData, all_cols), all_cols[1]),
                      multiple = TRUE,
                      options = list(
                        placeholder = 'Sélectionnez une ou plusieurs variables...',
