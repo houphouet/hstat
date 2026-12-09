@@ -29038,3 +29038,68 @@ test_that("HCPC : le nombre de clusters n'a pas d'autre plafond que les donnees"
   expect_identical(length(unique(h$data.clust$clust)), 25L)
   expect_identical(hstat_hcpc_groupes_dendro(h)$deplaces, 0L)
 })
+
+test_that("HCPC : le nombre de groupes se determine aussi par la methode de Ward", {
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  skip_if_not_installed("FactoMineR")
+  skip_if_not_installed("factoextra")
+  skip_if_not_installed("dendextend")
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl('"Méthode de Ward (saut d\'inertie)" = "ward"', ux, fixed = TRUE))
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      socle <- file.path(root, "R")
+      for (f in c(file.path(socle, "utils.R"),
+                  list.files(socle, pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  testthat::local_mocked_bindings(showNotification = function(...) invisible(NULL),
+                                  .package = "shiny")
+  # Trois groupes nets : le critere de Ward doit en retenir trois, quel que
+  # soit le nombre saisi dans le champ du nombre fixe.
+  set.seed(2)
+  X <- data.frame(a = c(rnorm(40), rnorm(40, 6), rnorm(40, 12)),
+                  b = c(rnorm(40), rnorm(40, 6), rnorm(40)),
+                  c = rnorm(120))
+  shiny::testServer(get("server", envir = e), {
+    values$filteredData <- X
+    session$setInputs(pcaVars = names(X), hcpcNbMethode = "ward", hcpcWardMax = 8,
+                      hcpcClusters = 6, hcpcConsol = FALSE, hcpcShowLabels = FALSE)
+    mv_launch$pca <- TRUE
+    mv_launch$hcpc <- TRUE
+    h <- hcpcResultReactive()
+    k <- length(unique(h$data.clust$clust))
+    expect_identical(k, 3L)
+    # Le critere recalcule a part : k minimise intra(k) / intra(k - 1).
+    intra <- h$call$t$within
+    quot <- intra[2:8] / intra[1:7]
+    expect_identical(k, as.integer(which.min(quot) + 1L))
+    expect_identical(attr(h, "hstat_ward_max"), 8L)
+    pd <- createHcpcDendPlot(h)
+    expect_match(pd$labels$subtitle %||% "", "Ward")
+    # Le graphique des hauteurs suggere la meme coupure.
+    ph <- createHcpcHeightsPlot(h)
+    bh <- suppressWarnings(ggplot2::ggplot_build(ph))
+    vl <- NULL
+    for (d in bh$data) if ("xintercept" %in% names(d)) vl <- d$xintercept
+    expect_identical(as.integer(vl), k)
+    # Nombre choisi : le champ redevient la regle.
+    session$setInputs(hcpcNbMethode = "fixe")
+    h2 <- hcpcResultReactive()
+    expect_identical(length(unique(h2$data.clust$clust)), 6L)
+    expect_null(attr(h2, "hstat_ward_max"))
+  })
+})

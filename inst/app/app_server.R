@@ -1608,7 +1608,9 @@ server <- function(input, output, session) {
     shiny::req(values$filteredData)
     
     n_obs <- nrow(values$filteredData)
-    k     <- hstat_hcpc_nb_classes(input$hcpcClusters, n_obs)
+    k     <- if (identical(input$hcpcNbMethode, "ward"))
+               hstat_hcpc_nb_classes(input$hcpcWardMax, n_obs, defaut = 10)
+             else hstat_hcpc_nb_classes(input$hcpcClusters, n_obs)
     
     n_comp_retained <- tryCatch({
       res <- pcaResultReactive()
@@ -2745,21 +2747,33 @@ server <- function(input, output, session) {
       # de HSTAT_DIST_MAX_N, une pre-partition k-means (sans consolidation).
       n_ind <- nrow(res.pca$ind$coord)
       n_feuilles <- if (n_ind > HSTAT_DIST_MAX_N) min(1000L, n_ind) else n_ind
-      nbclust <- hstat_hcpc_nb_classes(input$hcpcClusters, n_feuilles)
-      demande <- hstat_hcpc_nb_classes(input$hcpcClusters)
+      # Nombre choisi, ou critere de Ward : HCPC retient alors, entre 2 et le
+      # maximum examine, le nombre qui minimise intra(k) / intra(k - 1).
+      ward <- identical(input$hcpcNbMethode, "ward")
+      champ <- if (ward) input$hcpcWardMax else input$hcpcClusters
+      defaut <- if (ward) 10 else 3
+      nbclust <- hstat_hcpc_nb_classes(champ, n_feuilles, defaut = defaut)
+      demande <- hstat_hcpc_nb_classes(champ, defaut = defaut)
       if (demande > nbclust)
         shiny::showNotification(trf("Nombre de clusters ramené à %s : la classification porte sur %s éléments.",
                                     nbclust, n_feuilles), type = "warning", duration = 8)
       # HCPC limite par defaut ses classes a 10 ou n/2 : on leve cette borne.
-      max_hcpc <- max(nbclust, min(10L, round(n_feuilles / 2)))
+      max_hcpc <- if (ward) nbclust else max(nbclust, min(10L, round(n_feuilles / 2)))
+      nb_hcpc <- if (ward) -1L else nbclust
       res.hcpc <- if (n_ind > HSTAT_DIST_MAX_N) {
         hstat_bigdata_note("Classification (HCPC, pré-partition k-means)",
                            min(1000L, n_ind), n_ind)
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE,
-             kk = min(1000L, n_ind), consol = FALSE, max = max_hcpc)
+        FactoMineR::HCPC(res.pca, nb.clust = nb_hcpc, graph = FALSE,
+             kk = min(1000L, n_ind), consol = FALSE, min = 2, max = max_hcpc)
       } else {
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE, consol = consol,
-                         max = max_hcpc)
+        FactoMineR::HCPC(res.pca, nb.clust = nb_hcpc, graph = FALSE, consol = consol,
+                         min = 2, max = max_hcpc)
+      }
+      if (ward) {
+        attr(res.hcpc, "hstat_ward_max") <- max_hcpc
+        shiny::showNotification(trf("Méthode de Ward : %s groupes retenus (de 2 à %s examinés).",
+                                    length(unique(res.hcpc$data.clust$clust)), max_hcpc),
+                                type = "message", duration = 6, id = "hcpc_ward_notif")
       }
       return(res.hcpc)
     }, error = function(e) {
@@ -2953,6 +2967,7 @@ server <- function(input, output, session) {
     # Groupes de l'arbre dans la numerotation de la carte, lus avant le
     # renommage des feuilles.
     grp <- hstat_hcpc_groupes_dendro(res.hcpc)
+    ward_max <- attr(res.hcpc, "hstat_ward_max")
     res.hcpc <- .hcpc_apply_label_source(res.hcpc, input$hcpcLabelSource)
     
     dend_title <- if (!is.null(input$hcpcDendTitle) && input$hcpcDendTitle != "") {
@@ -3058,6 +3073,10 @@ server <- function(input, output, session) {
     # Une legende plus longue que la figure sortirait du cadre.
     p_dend <- p_dend +
       ggplot2::labs(caption = paste(strwrap(legende, width = 70), collapse = "\n"))
+    if (!is.null(ward_max))
+      p_dend <- p_dend + ggplot2::labs(subtitle = paste(strwrap(trf(
+        "Nombre de groupes déterminé par la méthode de Ward : %s (de 2 à %s examinés)",
+        n_clusters, ward_max), width = 55), collapse = "\n"))
 
     return(p_dend)
   }
@@ -3263,8 +3282,10 @@ server <- function(input, output, session) {
       Hauteur = heights_sub,
       Saut    = c(NA, diff(heights_sub))
     )
-    df_h_valid  <- df_h[!is.na(df_h$Saut), ]
-    best_step   <- df_h_valid$Etape[which.max(df_h_valid$Saut)]
+    # Critere de Ward, celui de HCPC : le nombre de groupes k qui minimise
+    # intra(k) / intra(k - 1), entre 2 et le maximum examine.
+    best_step   <- res.hcpc$call$t$nb.clust
+    if (is.null(best_step) || !is.finite(best_step)) best_step <- 2L
     n_clust_opt <- best_step
     
     ggplot2::ggplot(df_h, ggplot2::aes(x = Etape, y = Hauteur)) +
@@ -3280,10 +3301,10 @@ server <- function(input, output, session) {
       ggplot2::scale_x_continuous(breaks = 1:n_show) +
       labs(
         title    = "Graphique des indices d'agrégation (hauteurs de fusion)",
-        subtitle = "Un saut important sur la courbe indique le nombre optimal de clusters (règle du coude)",
+        subtitle = "La coupure suggérée suit le critère de Ward : le plus grand saut d'inertie intra-classe",
         x        = "Nombre de clusters (ordre de fusion, de k le plus grand au plus petit)",
         y        = "Hauteur d'agrégation",
-        caption  = "La coupure optimale (point rouge) correspond au plus grand saut entre deux fusions successives."
+        caption  = "Point rouge : le nombre de groupes k qui minimise intra(k) / intra(k - 1)."
       ) +
       mv_ggtheme("hcpcHeights") +
       ggplot2::theme(

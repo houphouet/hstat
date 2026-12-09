@@ -13578,3 +13578,25 @@ la pré-partition k-means. Un nombre ramené à cette borne est annoncé.
 Le test de la règle « une borne serveur reprend celle du champ » ne s'applique
 plus à ce champ : il n'a pas de plafond, et la lecture passe par l'aide. Vérifié
 au navigateur à 25 groupes, dendrogramme et carte concordants.
+
+### Le nombre de groupes se détermine aussi par la méthode de Ward (1.79.0)
+
+Demandé à l'écran. « Nombre de groupes » offre deux choix : **Nombre choisi**
+(le champ, défaut) ou **Méthode de Ward (saut d'inertie)**. Le second passe
+`nb.clust = -1` à `HCPC()`, qui retient, entre 2 et le « Nombre maximal de
+groupes examinés » (10 par défaut, sans plafond fixe), le k qui minimise
+intra(k) / intra(k − 1) : la fusion suivante ferait le plus grand saut
+d'inertie intra-classe. C'est le critère que HCPC calcule toujours
+(`call$t$nb.clust`), et `min = 2` lui est passé dans les deux modes (HCPC
+partirait sinon de 3).
+
+Le résultat porte `attr(, "hstat_ward_max")` : le dendrogramme l'écrit en
+sous-titre, une notification annonce le nombre retenu. Le graphique des
+hauteurs de fusion prend le même critère pour sa « coupure suggérée » ; il
+prenait `which.max(diff(hauteurs))`, des sauts négatifs puisque les hauteurs
+décroissent, donc le plus petit saut.
+
+Le test pose trois groupes nets, saisit 6 dans le champ du nombre fixe et exige
+3 en mode Ward, recalcule le critère à part, et vérifie que la coupure suggérée
+des hauteurs est la même ; repasser en « Nombre choisi » rend 6 groupes. La
+mutation qui ignore le mode Ward le fait échouer.
