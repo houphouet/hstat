@@ -29009,7 +29009,7 @@ test_that("HCPC : la consolidation se choisit, et elle est coupee par defaut", {
   expect_true(grepl('checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE)',
                     ux, fixed = TRUE))
   src <- paste(readLines(.hstat_module_path("app_server.R"), warn = FALSE), collapse = "\n")
-  expect_true(grepl("consol = consol)", src, fixed = TRUE))
+  expect_true(grepl("graph = FALSE, consol = consol,", src, fixed = TRUE))
   expect_false(grepl('rect_border = "jco"', src, fixed = TRUE))
   expect_true(grepl("hstat_dend_rect_couleurs(p_dend, pal_dend)", src, fixed = TRUE))
 })

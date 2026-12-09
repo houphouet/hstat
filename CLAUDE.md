@@ -13600,3 +13600,7 @@ Le test pose trois groupes nets, saisit 6 dans le champ du nombre fixe et exige
 3 en mode Ward, recalcule le critère à part, et vérifie que la coupure suggérée
 des hauteurs est la même ; repasser en « Nombre choisi » rend 6 groupes. La
 mutation qui ignore le mode Ward le fait échouer.
+
+Une assertion de 1.78.5 cherchait `consol = consol)` dans le source : l'appel
+continue depuis 1.78.6 (`min = 2, max = …`), et la CI l'a signalée. Elle porte
+désormais sur `graph = FALSE, consol = consol,` (1.79.1).
