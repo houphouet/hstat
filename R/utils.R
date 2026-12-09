@@ -2515,6 +2515,15 @@ hstat_hcpc_groupes_dendro <- function(res.hcpc) {
        consolide = consolide, deplaces = deplaces)
 }
 
+# Nombre de classes d'une HCPC : aucun plafond fixe, seulement celui des
+# donnees (une partition de n individus a au plus n - 1 classes).
+hstat_hcpc_nb_classes <- function(x, n_ind = NA) {
+  k <- as.integer(round(hstat_borne_client(x, 3, 2, Inf)))
+  plafond <- suppressWarnings(as.integer(n_ind) - 1L)
+  if (length(plafond) == 1L && !is.na(plafond)) k <- max(2L, min(k, plafond))
+  k
+}
+
 # Couleurs des rectangles d'un dendrogramme factoextra, de gauche a droite :
 # fviz_dend n'accepte qu'une couleur ou un nom de palette pour les bordures.
 hstat_dend_rect_couleurs <- function(p, couleurs) {

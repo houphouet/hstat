@@ -29013,3 +29013,28 @@ test_that("HCPC : la consolidation se choisit, et elle est coupee par defaut", {
   expect_false(grepl('rect_border = "jco"', src, fixed = TRUE))
   expect_true(grepl("hstat_dend_rect_couleurs(p_dend, pal_dend)", src, fixed = TRUE))
 })
+
+test_that("HCPC : le nombre de clusters n'a pas d'autre plafond que les donnees", {
+  # Selon les etudes, il faut parfois bien plus de 10 groupes.
+  expect_identical(hstat_hcpc_nb_classes(25, 156), 25L)
+  expect_identical(hstat_hcpc_nb_classes(80, 156), 80L)
+  # Une partition de n individus a au plus n - 1 classes.
+  expect_identical(hstat_hcpc_nb_classes(500, 156), 155L)
+  expect_identical(hstat_hcpc_nb_classes(NA, 156), 3L)
+  expect_identical(hstat_hcpc_nb_classes("x"), 3L)
+  expect_identical(hstat_hcpc_nb_classes(1, 156), 2L)
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE), collapse = "\n")
+  expect_false(grepl('numericInput("hcpcClusters", "Nombre de clusters :", value = 3, min = 2, max',
+                     ux, fixed = TRUE))
+  src <- paste(readLines(.hstat_module_path("app_server.R"), warn = FALSE), collapse = "\n")
+  expect_false(grepl("hstat_borne_client(input$hcpcClusters, 3, 2, 10)", src, fixed = TRUE))
+  skip_if_not_installed("FactoMineR")
+  set.seed(1)
+  X <- data.frame(a = rnorm(156), b = rnorm(156), c = rnorm(156))
+  p <- FactoMineR::PCA(X, graph = FALSE)
+  h <- FactoMineR::HCPC(p, nb.clust = 25, graph = FALSE, consol = FALSE, max = 25)
+  expect_identical(length(unique(h$data.clust$clust)), 25L)
+  expect_identical(hstat_hcpc_groupes_dendro(h)$deplaces, 0L)
+})

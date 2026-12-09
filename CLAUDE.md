@@ -13556,7 +13556,7 @@ dendrogramme et bleu sur la carte. Trois causes, chacune corrigée :
 Au-delà de `HSTAT_DIST_MAX_N`, les feuilles sont les centres de la
 pré-partition k-means (`kk`) : la légende le dit, et le seuil d'éclaircissement
 des étiquettes se compte sur les feuilles (`length(tree$order)`), plus sur les
-individus. Le nombre de classes passe par `hstat_borne_client()` (2 à 10). La légende du
+individus. La légende du
 dendrogramme revient à la ligne : plus longue que la figure, elle était rognée à
 gauche.
 
@@ -13565,3 +13565,16 @@ chaque feuille et de chaque rectangle à celle de sa classe sur la carte ; il
 échoue quand la palette reprend l'ordre des numéros, et quand on retire le
 recoloriage des rectangles. Les deux téléchargements d'image passent par les
 mêmes fonctions.
+
+### Le nombre de clusters n'a pas de plafond fixe (1.78.6)
+
+Demandé à l'écran : selon les études, il faut parfois bien plus de dix groupes.
+Le champ « Nombre de clusters » perd son `max = 10`, et `HCPC()` reçoit `max`
+au moins égal au nombre demandé (il limite sinon ses classes à 10 ou n/2).
+`hstat_hcpc_nb_classes()` (`R/utils.R`) garde la seule borne réelle : une
+partition de n éléments a au plus n − 1 classes — n individus, ou n centres de
+la pré-partition k-means. Un nombre ramené à cette borne est annoncé.
+
+Le test de la règle « une borne serveur reprend celle du champ » ne s'applique
+plus à ce champ : il n'a pas de plafond, et la lecture passe par l'aide. Vérifié
+au navigateur à 25 groupes, dendrogramme et carte concordants.

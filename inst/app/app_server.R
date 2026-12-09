@@ -1608,7 +1608,7 @@ server <- function(input, output, session) {
     shiny::req(values$filteredData)
     
     n_obs <- nrow(values$filteredData)
-    k     <- as.integer(round(hstat_borne_client(input$hcpcClusters, 3, 2, 10)))
+    k     <- hstat_hcpc_nb_classes(input$hcpcClusters, n_obs)
     
     n_comp_retained <- tryCatch({
       res <- pcaResultReactive()
@@ -2713,7 +2713,6 @@ server <- function(input, output, session) {
 
   hcpcResultReactive <- shiny::reactive({
     shiny::req(mv_launch$hcpc)
-    nbclust <- as.integer(round(hstat_borne_client(input$hcpcClusters, 3, 2, 10)))
     # Sans consolidation, les groupes du dendrogramme sont ceux de la carte.
     consol <- isTRUE(input$hcpcConsol)
     use_means <- isTRUE(input$hcpcUseMeans) &&
@@ -2745,13 +2744,22 @@ server <- function(input, output, session) {
       # Gros volumes : HCPC fait une CAH (O(n^2)) sur tous les individus ; au-dela
       # de HSTAT_DIST_MAX_N, une pre-partition k-means (sans consolidation).
       n_ind <- nrow(res.pca$ind$coord)
+      n_feuilles <- if (n_ind > HSTAT_DIST_MAX_N) min(1000L, n_ind) else n_ind
+      nbclust <- hstat_hcpc_nb_classes(input$hcpcClusters, n_feuilles)
+      demande <- hstat_hcpc_nb_classes(input$hcpcClusters)
+      if (demande > nbclust)
+        shiny::showNotification(trf("Nombre de clusters ramené à %s : la classification porte sur %s éléments.",
+                                    nbclust, n_feuilles), type = "warning", duration = 8)
+      # HCPC limite par defaut ses classes a 10 ou n/2 : on leve cette borne.
+      max_hcpc <- max(nbclust, min(10L, round(n_feuilles / 2)))
       res.hcpc <- if (n_ind > HSTAT_DIST_MAX_N) {
         hstat_bigdata_note("Classification (HCPC, pré-partition k-means)",
                            min(1000L, n_ind), n_ind)
         FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE,
-             kk = min(1000L, n_ind), consol = FALSE)
+             kk = min(1000L, n_ind), consol = FALSE, max = max_hcpc)
       } else {
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE, consol = consol)
+        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE, consol = consol,
+                         max = max_hcpc)
       }
       return(res.hcpc)
     }, error = function(e) {

@@ -1253,7 +1253,7 @@ ui <- shinydashboard::dashboardPage(
                     
                                         shiny::fluidRow(
                                           shiny::column(4,
-                                                 shiny::numericInput("hcpcClusters", "Nombre de clusters :", value = 3, min = 2, max = 10),
+                                                 shiny::numericInput("hcpcClusters", "Nombre de clusters :", value = 3, min = 2, step = 1),
                                                  shiny::checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE),
                                                  shiny::tags$small(class = "text-muted", "La consolidation déplace des individus après la coupe de l'arbre : le dendrogramme montre alors les groupes d'avant, et la carte ceux d'après.")
                                           ),
