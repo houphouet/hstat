@@ -13497,3 +13497,36 @@ Deux points qui ne se voient qu'à l'usage, tous deux dans le pilote :
 
 Le skill est hors du paquet (`.Rbuildignore` écarte `.claude`), et l'arbre du
 README le décrit fichier par fichier.
+
+## Le thème clair baisse encore d'éclat (1.78.4)
+
+Demandé à l'écran : le fond blanc restait trop agressif. Mesuré au navigateur, le
+fond des cartes (`--paper`, #f7f8fa, luminance relative 0,94) couvrait plus de
+80 % de l'écran. Les surfaces descendent toutes sous 0,88 :
+
+| Jeton | 1.78.3 | 1.78.4 |
+|---|---|---|
+| `--bg` | #e8ecf1 | #dde1e7 |
+| `--paper` | #f7f8fa (0,94) | #eceef2 (0,85) |
+| `--panel`, `--stripe` | #eff2f6, #f0f3f7 | #e4e7ec, #e6e9ee |
+| `--line`, `--line2` | #dce1e8, #c9d0da | #cdd3dc, #b9c1cc |
+
+Les teintes douces (`--*-soft`) suivent, et quatre couleurs de texte
+s'assombrissent pour garder l'AA sur les fonds plus sombres : `--ink2`, `--ink3`,
+`--ok` / `--mixte`, `--quali` (texte et teinte douce compris).
+
+Deux sources de clair restaient hors des jetons :
+
+1. **Les teintes posées en ligne** dans les modules (#e8f4fd…) sont plus claires
+   que les cartes. `hstat-ui.js` marque `hstat-ilot-teinte` celles de luminance
+   comprise entre 0,86 et 0,94, assombries par `filter: brightness(.93)` : la
+   couleur reste, l'éclat baisse. Au-delà de 0,94, le blanc prend toujours le fond
+   des cartes.
+2. **Les figures** ont un fond blanc, celui de l'export. Il est atténué **à l'écran
+   seulement** (`brightness(.94)` sur `.shiny-plot-output img` et
+   `.js-plotly-plot`) ; le fichier téléchargé reste blanc. Une figure dans une
+   teinte déjà assombrie ne l'est pas deux fois.
+
+Le test borne la luminance des quatre fonds (< 0,88), garde l'AA de chaque texte
+sur chaque fond et sur sa teinte douce ; il échoue quand on remet l'ancien
+`--paper`.

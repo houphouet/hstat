@@ -28,7 +28,8 @@
     var f = function (v) { v = v / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     return 0.2126 * f(+m[1]) + 0.7152 * f(+m[2]) + 0.0722 * f(+m[3]);
   }
-  // Un blanc pur posé en ligne prend le fond des cartes en thème clair (classe hstat-ilot-blanc).
+  // En thème clair, un blanc posé en ligne prend le fond des cartes (hstat-ilot-blanc) et une
+  // teinte plus claire que les cartes est assombrie, couleur gardée (hstat-ilot-teinte).
   function luminanceEnLigne(el) {
     var c = el.style ? el.style.backgroundColor : "";
     if (!c) return -1;
@@ -38,8 +39,10 @@
     if (document.body.classList.contains("hstat-dark")) {
       if (!el.classList.contains("hstat-ilot-clair") &&
           luminance(window.getComputedStyle(el).backgroundColor) > 0.6) el.classList.add("hstat-ilot-clair");
-    } else if (!el.classList.contains("hstat-ilot-blanc") && luminanceEnLigne(el) > 0.94) {
-      el.classList.add("hstat-ilot-blanc");
+    } else if (!el.classList.contains("hstat-ilot-blanc") && !el.classList.contains("hstat-ilot-teinte")) {
+      var l = luminanceEnLigne(el);
+      if (l > 0.94) el.classList.add("hstat-ilot-blanc");
+      else if (l > 0.86) el.classList.add("hstat-ilot-teinte");
     }
   }
   function marquerIlots(racine) {

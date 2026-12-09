@@ -23,36 +23,36 @@
 /* Palette CLAIR (par défaut) */
 :root,
 body.hstat-light {
-  --bg:        #e8ecf1;
-  --paper:     #f7f8fa;
-  --panel:     #eff2f6;
+  --bg:        #dde1e7;
+  --paper:     #eceef2;
+  --panel:     #e4e7ec;
   --ink:       #161a20;
-  --ink2:      #586273;
-  --ink3:      #5f6b7a;
-  --line:      #dce1e8;
-  --line2:     #c9d0da;
+  --ink2:      #525c6c;
+  --ink3:      #525d6b;
+  --line:      #cdd3dc;
+  --line2:     #b9c1cc;
   --accent:    #2f6bd4;
-  --accent-soft: #eaf1fc;
+  --accent-soft: #e0e8f5;
   --accent-ink:  #ffffff;
   --accent-dark: #2556ab;
   --accent-text: #2556ab;
   --quanti:    #2f6bd4;
-  --quanti-soft: #eaf1fc;
-  --quali:     #a76512;
-  --quali-soft: #f6efe6;
-  --mixte:     #17774f;
-  --mixte-soft: #e6f3ed;
-  --stripe:    #f0f3f7;
-  --ok:        #17774f;
-  --ok-soft:   #e6f3ed;
+  --quanti-soft: #e0e8f5;
+  --quali:     #8e550e;
+  --quali-soft: #ede4d8;
+  --mixte:     #136a46;
+  --mixte-soft: #dbeae3;
+  --stripe:    #e6e9ee;
+  --ok:        #136a46;
+  --ok-soft:   #dbeae3;
   --ok-line:   #bfe0cf;
   --warn:      #8a520c;
-  --warn-soft: #f6efe6;
+  --warn-soft: #ede4d8;
   --warn-line: #ead7bd;
   --danger:    #b42318;
-  --danger-soft: #fdecea;
+  --danger-soft: #f3e0de;
   --danger-line: #f4c7c1;
-  --info-soft: #e7f2f7;
+  --info-soft: #dce9ef;
   --info-line: #c4dfec;
   --hero:      #161a20;
   --hero-ink:  #ffffff;
@@ -1029,6 +1029,12 @@ body.hstat-dark .nav-tabs > li.active > a { color: var(--accent-text) !important
 body.hstat-dark .popover, body.hstat-dark .tooltip-inner { background: var(--panel); color: var(--ink); }
 /* Ilots a fond clair poses en ligne dans les modules : texte sombre, lisible. */
 body:not(.hstat-dark) .hstat-ilot-blanc { background-color: var(--paper) !important; }
+body:not(.hstat-dark) .hstat-ilot-teinte { filter: brightness(.93); }
+/* Figures : fond blanc atténué à l'écran seulement, le fichier exporté reste blanc. */
+body:not(.hstat-dark) .shiny-plot-output img,
+body:not(.hstat-dark) .js-plotly-plot { filter: brightness(.94); }
+body:not(.hstat-dark) .hstat-ilot-teinte .shiny-plot-output img,
+body:not(.hstat-dark) .hstat-ilot-teinte .js-plotly-plot { filter: none; }
 body.hstat-dark .hstat-ilot-clair { color: #161a20; }
 body.hstat-dark .hstat-ilot-clair label,
 body.hstat-dark .hstat-ilot-clair .control-label,
