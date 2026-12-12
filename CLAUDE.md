@@ -13582,17 +13582,26 @@ au navigateur à 25 groupes, dendrogramme et carte concordants.
 ### Le nombre de groupes se détermine aussi par la méthode de Ward (1.79.0)
 
 Demandé à l'écran. « Nombre de groupes » offre deux choix : **Nombre choisi**
-(le champ, défaut) ou **Méthode de Ward (saut d'inertie)**. Le second passe
-`nb.clust = -1` à `HCPC()`, qui retient, entre 2 et le « Nombre maximal de
-groupes examinés » (10 par défaut, sans plafond fixe), le k qui minimise
+(le champ, défaut) ou **Méthode de Ward (saut d'inertie)**. Le second retient,
+entre 2 et le « Nombre maximal de groupes examinés » (10 par défaut, sans
+plafond fixe), le k qui minimise
 intra(k) / intra(k − 1) : la fusion suivante ferait le plus grand saut
-d'inertie intra-classe. C'est le critère que HCPC calcule toujours
-(`call$t$nb.clust`), et `min = 2` lui est passé dans les deux modes (HCPC
-partirait sinon de 3).
+d'inertie intra-classe.
+
+**Le critère se calcule dans HStat, jamais par `nb.clust = -1`.** C'est la CI
+qui l'a montré : sous FactoMineR 2.18 (dont `HCPC()` emploie l'indice de
+Krzanowski-Lai plutôt que le rapport des inerties), `nb.clust = -1` retenait
+**6** groupes sur un jeu qui en porte nettement 3, alors que la même version
+installée ici en retenait 3. Le choix automatique dépend donc de plus que la
+version : la « méthode de Ward » ne doit pas lui être confiée. `hstat_hcpc_ward_k()`
+(`R/utils.R`) lit les inerties intra-classes de HCPC (`call$t$within`, qui ne
+dépendent que de l'arbre de Ward), choisit k, puis HCPC est relancée avec ce
+nombre — une seule fois de plus, et seulement si k ou la consolidation
+l'exigent.
 
 Le résultat porte `attr(, "hstat_ward_max")` : le dendrogramme l'écrit en
 sous-titre, une notification annonce le nombre retenu. Le graphique des
-hauteurs de fusion prend le même critère pour sa « coupure suggérée » ; il
+hauteurs de fusion prend la même fonction pour sa « coupure suggérée » ; il
 prenait `which.max(diff(hauteurs))`, des sauts négatifs puisque les hauteurs
 décroissent, donc le plus petit saut.
 
@@ -13603,4 +13612,6 @@ mutation qui ignore le mode Ward le fait échouer.
 
 Une assertion de 1.78.5 cherchait `consol = consol)` dans le source : l'appel
 continue depuis 1.78.6 (`min = 2, max = …`), et la CI l'a signalée. Elle porte
-désormais sur `graph = FALSE, consol = consol,` (1.79.1).
+désormais sur l'appel `lancer(nbclust, consol)` (1.79.1). Le calcul du critère
+dans HStat, et le test qui exige qu'aucun `nb.clust = -1` ne revienne, datent de
+1.79.2.

@@ -2524,6 +2524,20 @@ hstat_hcpc_nb_classes <- function(x, n_ind = NA, defaut = 3) {
   k
 }
 
+# Critere de Ward : parmi 2 a kmax groupes, le k qui minimise
+# intra(k) / intra(k - 1), ou intra(k) est l'inertie intra-classe a k groupes
+# (call$t$within de HCPC, intra(1) etant l'inertie totale).
+hstat_hcpc_ward_k <- function(within, kmax) {
+  within <- as.numeric(within)
+  kmax <- suppressWarnings(as.integer(kmax))
+  if (length(kmax) != 1L || is.na(kmax)) kmax <- 10L
+  kmax <- min(kmax, length(within) - 1L)
+  if (kmax < 2L) return(2L)
+  q <- within[2:kmax] / within[1:(kmax - 1L)]
+  if (!any(is.finite(q))) return(2L)
+  as.integer(which.min(q) + 1L)
+}
+
 # Couleurs des rectangles d'un dendrogramme factoextra, de gauche a droite :
 # fviz_dend n'accepte qu'une couleur ou un nom de palette pour les bordures.
 hstat_dend_rect_couleurs <- function(p, couleurs) {

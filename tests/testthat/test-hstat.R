@@ -29009,7 +29009,7 @@ test_that("HCPC : la consolidation se choisit, et elle est coupee par defaut", {
   expect_true(grepl('checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE)',
                     ux, fixed = TRUE))
   src <- paste(readLines(.hstat_module_path("app_server.R"), warn = FALSE), collapse = "\n")
-  expect_true(grepl("graph = FALSE, consol = consol,", src, fixed = TRUE))
+  expect_true(grepl("res.hcpc <- lancer(nbclust, consol)", src, fixed = TRUE))
   expect_false(grepl('rect_border = "jco"', src, fixed = TRUE))
   expect_true(grepl("hstat_dend_rect_couleurs(p_dend, pal_dend)", src, fixed = TRUE))
 })
@@ -29037,6 +29037,24 @@ test_that("HCPC : le nombre de clusters n'a pas d'autre plafond que les donnees"
   h <- FactoMineR::HCPC(p, nb.clust = 25, graph = FALSE, consol = FALSE, max = 25)
   expect_identical(length(unique(h$data.clust$clust)), 25L)
   expect_identical(hstat_hcpc_groupes_dendro(h)$deplaces, 0L)
+})
+
+test_that("HCPC : le critere de Ward ne depend pas de la version de FactoMineR", {
+  # intra(k) / intra(k - 1) : 0,4 ; 0,25 ; 0,8 -> trois groupes.
+  expect_identical(hstat_hcpc_ward_k(c(100, 40, 10, 8, 7), 4), 3L)
+  # Le maximum examine borne la recherche.
+  expect_identical(hstat_hcpc_ward_k(c(100, 40, 10, 8, 7), 2), 2L)
+  expect_identical(hstat_hcpc_ward_k(c(100, 40, 10, 8, 7), 99), 3L)
+  expect_identical(hstat_hcpc_ward_k(c(100, 40), 5), 2L)
+  expect_identical(hstat_hcpc_ward_k(c(100, 40, 10, 8, 7), NA), 3L)
+  # Le serveur ne s'en remet pas au critere automatique de HCPC (nb.clust = -1),
+  # que FactoMineR 2.18 a remplace par l'indice de Krzanowski-Lai.
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  src <- paste(readLines(.hstat_module_path("app_server.R"), warn = FALSE), collapse = "\n")
+  expect_false(grepl("nb.clust = -1", src, fixed = TRUE))
+  expect_false(grepl("call$t$nb.clust", src, fixed = TRUE))
+  expect_true(grepl("hstat_hcpc_ward_k(essai$call$t$within, max_hcpc)", src, fixed = TRUE))
 })
 
 test_that("HCPC : le nombre de groupes se determine aussi par la methode de Ward", {

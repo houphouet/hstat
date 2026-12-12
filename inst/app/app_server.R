@@ -2747,8 +2747,10 @@ server <- function(input, output, session) {
       # de HSTAT_DIST_MAX_N, une pre-partition k-means (sans consolidation).
       n_ind <- nrow(res.pca$ind$coord)
       n_feuilles <- if (n_ind > HSTAT_DIST_MAX_N) min(1000L, n_ind) else n_ind
-      # Nombre choisi, ou critere de Ward : HCPC retient alors, entre 2 et le
-      # maximum examine, le nombre qui minimise intra(k) / intra(k - 1).
+      # Nombre choisi, ou critere de Ward : entre 2 et le maximum examine, le k
+      # qui minimise intra(k) / intra(k - 1). Il est calcule ici et non par le
+      # critere automatique de HCPC, que FactoMineR 2.18 a remplace par l'indice
+      # de Krzanowski-Lai.
       ward <- identical(input$hcpcNbMethode, "ward")
       champ <- if (ward) input$hcpcWardMax else input$hcpcClusters
       defaut <- if (ward) 10 else 3
@@ -2759,21 +2761,28 @@ server <- function(input, output, session) {
                                     nbclust, n_feuilles), type = "warning", duration = 8)
       # HCPC limite par defaut ses classes a 10 ou n/2 : on leve cette borne.
       max_hcpc <- if (ward) nbclust else max(nbclust, min(10L, round(n_feuilles / 2)))
-      nb_hcpc <- if (ward) -1L else nbclust
-      res.hcpc <- if (n_ind > HSTAT_DIST_MAX_N) {
+      grand <- n_ind > HSTAT_DIST_MAX_N
+      if (grand)
         hstat_bigdata_note("Classification (HCPC, pré-partition k-means)",
                            min(1000L, n_ind), n_ind)
-        FactoMineR::HCPC(res.pca, nb.clust = nb_hcpc, graph = FALSE,
-             kk = min(1000L, n_ind), consol = FALSE, min = 2, max = max_hcpc)
-      } else {
-        FactoMineR::HCPC(res.pca, nb.clust = nb_hcpc, graph = FALSE, consol = consol,
-                         min = 2, max = max_hcpc)
+      lancer <- function(k, consolider) {
+        if (grand)
+          FactoMineR::HCPC(res.pca, nb.clust = k, graph = FALSE,
+                           kk = min(1000L, n_ind), consol = FALSE, min = 2, max = max_hcpc)
+        else
+          FactoMineR::HCPC(res.pca, nb.clust = k, graph = FALSE, consol = consolider,
+                           min = 2, max = max_hcpc)
       }
       if (ward) {
+        essai <- lancer(2L, FALSE)
+        nbclust <- hstat_hcpc_ward_k(essai$call$t$within, max_hcpc)
+        res.hcpc <- if (nbclust == 2L && !consol) essai else lancer(nbclust, consol)
         attr(res.hcpc, "hstat_ward_max") <- max_hcpc
         shiny::showNotification(trf("Méthode de Ward : %s groupes retenus (de 2 à %s examinés).",
                                     length(unique(res.hcpc$data.clust$clust)), max_hcpc),
                                 type = "message", duration = 6, id = "hcpc_ward_notif")
+      } else {
+        res.hcpc <- lancer(nbclust, consol)
       }
       return(res.hcpc)
     }, error = function(e) {
@@ -3282,10 +3291,10 @@ server <- function(input, output, session) {
       Hauteur = heights_sub,
       Saut    = c(NA, diff(heights_sub))
     )
-    # Critere de Ward, celui de HCPC : le nombre de groupes k qui minimise
+    # Critere de Ward : le nombre de groupes k qui minimise
     # intra(k) / intra(k - 1), entre 2 et le maximum examine.
-    best_step   <- res.hcpc$call$t$nb.clust
-    if (is.null(best_step) || !is.finite(best_step)) best_step <- 2L
+    best_step   <- hstat_hcpc_ward_k(res.hcpc$call$t$within,
+                                     res.hcpc$call$max %||% 10L)
     n_clust_opt <- best_step
     
     ggplot2::ggplot(df_h, ggplot2::aes(x = Etape, y = Hauteur)) +
