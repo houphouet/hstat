@@ -2062,7 +2062,10 @@ test_that("hstat_ref_result_row produit les colonnes du tableau de resultats", {
   r <- hstat_ref_test(rnorm(20, 3), mu = 2, method = "ttest")
   row <- hstat_ref_result_row(r, "teneur")
   expect_identical(names(row),
-    c("Test","Variable","Facteur","Statistique","ddl","p_value","Interpretation"))
+    c("Test","Variable","Facteur","Statistique","ddl","p_value","Interpretation",
+      "Taille_effet","IC_effet","Mesure_effet","Interpretation_effet"))
+  expect_true(is.finite(row$Taille_effet))
+  expect_match(row$Interpretation_effet, "Cohen", fixed = TRUE)
   expect_equal(nrow(row), 1)
   expect_identical(row$Variable, "teneur")
   expect_match(row$Facteur, "Référence")
