@@ -29121,3 +29121,111 @@ test_that("HCPC : le nombre de groupes se determine aussi par la methode de Ward
     expect_null(attr(h2, "hstat_ward_max"))
   })
 })
+
+test_that("les tailles d'effet se calculent comme leurs references", {
+  set.seed(11)
+  x <- stats::rnorm(20, 10, 2); y <- stats::rnorm(25, 12, 3)
+  sp <- sqrt((19 * stats::var(x) + 24 * stats::var(y)) / 43)
+  dd <- hstat_effet_d(x, y, var_equal = TRUE)
+  expect_equal(dd$valeur, (mean(x) - mean(y)) / sp)
+  expect_identical(dd$mesure, "d")
+  expect_lt(dd$ic[1], dd$valeur); expect_gt(dd$ic[2], dd$valeur)
+  dw <- hstat_effet_d(x, y, var_equal = FALSE)
+  expect_equal(dw$valeur, (mean(x) - mean(y)) / sqrt((stats::var(x) + stats::var(y)) / 2))
+  expect_identical(dw$mesure, "d_welch")
+  # r = Z / racine de N : |Z| est celui du test normal sans correction de continuite.
+  xr <- c(x, x[1:3]); yr <- round(y, 0)
+  p <- stats::wilcox.test(xr, yr, exact = FALSE, correct = FALSE)$p.value
+  r <- hstat_effet_r_mw(xr, yr)
+  expect_equal(abs(r), abs(stats::qnorm(p / 2)) / sqrt(length(xr) + length(yr)))
+  expect_lt(r, 0)   # le premier groupe est plus bas
+  # eta2 partiel depuis F = SC_effet / (SC_effet + SC_residus).
+  g <- factor(rep(c("a", "b", "c"), each = 10))
+  v <- c(stats::rnorm(10, 0), stats::rnorm(10, 1), stats::rnorm(10, 2))
+  tab <- summary(stats::aov(v ~ g))[[1]]
+  expect_equal(hstat_effet_eta2p(tab$`F value`[1], tab$Df[1], tab$Df[2]),
+               tab$`Sum Sq`[1] / sum(tab$`Sum Sq`))
+  kw <- stats::kruskal.test(v ~ g)
+  expect_equal(hstat_effet_eta2H(unname(kw$statistic), 3, 30),
+               (unname(kw$statistic) - 3 + 1) / (30 - 3))
+  m <- matrix(stats::rnorm(24), 8, 3); m[, 3] <- m[, 3] + 2
+  fr <- stats::friedman.test(m)
+  expect_equal(hstat_effet_W(unname(fr$statistic), 8, 3),
+               unname(fr$statistic) / (8 * (3 - 1)))
+  expect_equal(hstat_effet_w(16, 100), 0.4)
+  expect_equal(hstat_effet_f2(0.2), 0.25)
+})
+
+test_that("une taille d'effet se classe des deux cotes de chaque seuil", {
+  for (m in c("d", "eta2p", "W", "f2")) {
+    s <- HSTAT_EFFET_MESURES[[m]]$seuils
+    attendu <- c("negligeable", "petit", "moyen", "grand")
+    for (i in 1:3) {
+      expect_identical(hstat_effet_classe(s[i] * 0.99, m), attendu[i])
+      expect_identical(hstat_effet_classe(s[i] * 1.01, m), attendu[i + 1])
+    }
+  }
+  expect_identical(hstat_effet_classe(-0.9, "d"), "grand")
+  expect_identical(hstat_effet_classe(0.5, "OR"), "petit")   # lu comme 2
+  expect_true(is.na(hstat_effet_classe(0.5, "inconnu")))
+  expect_true(is.na(hstat_effet_classe(NA, "d")))
+  # Le calcul de puissance garde ses repères.
+  expect_identical(names(HSTAT_POW_REPERES), c("d", "r", "q", "f", "w", "h", "OR"))
+  expect_equal(HSTAT_POW_REPERES$f$seuils, c(0.10, 0.25, 0.40))
+  expect_identical(hstat_pow_classe(0.3, "f"), "moyen")
+})
+
+test_that("l'interpretation croise la taille d'effet et la significativite", {
+  i <- hstat_effet_interpretation(c(0.1, 0.6, 0.9, 0.9, 0.1), "d",
+                                  c(0.001, 0.001, 0.30, NA, 0.30))
+  expect_match(i[1], "négligeable", fixed = TRUE)
+  expect_match(i[1], "sans portée pratique", fixed = TRUE)
+  expect_match(i[2], "moyen", fixed = TRUE)
+  expect_match(i[2], "notable", fixed = TRUE)
+  expect_match(i[3], "puissance", fixed = TRUE)
+  expect_false(grepl("significatif", i[4], fixed = TRUE))   # p non calculable
+  expect_match(i[4], "Cohen (1988)", fixed = TRUE)
+  expect_match(i[5], "rien n'indique", fixed = TRUE)
+  cc <- hstat_effet_colonnes(0.42, NA, 0.01, libelle = "Rapport de taux")
+  expect_identical(cc$Mesure_effet, "Rapport de taux")
+  expect_true(is.na(cc$Interpretation_effet))
+  cc2 <- hstat_effet_colonnes(0.42, "d", 0.01, ic_bas = 0.1, ic_haut = 0.8)
+  expect_identical(cc2$IC_effet, "[0.1 ; 0.8]")
+  l <- hstat_lier_lignes(list(data.frame(a = 1, b = 2), NULL,
+                              data.frame(a = 3, c = "x")))
+  expect_identical(names(l), c("a", "b", "c"))
+  expect_true(is.na(l$b[2])); expect_true(is.na(l$c[1]))
+})
+
+test_that("le module des tests porte la taille d'effet sur ses lignes", {
+  set.seed(5)
+  df <- data.frame(Groupe = rep(c("A", "B", "C"), each = 12),
+                   Y = c(stats::rnorm(12, 10), stats::rnorm(12, 11), stats::rnorm(12, 13)))
+  df2 <- df[df$Groupe != "C", ]
+  vals <- shiny::reactiveValues(filteredData = df2, data = df2)
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    session$setInputs(responseVar = "Y", factorVar = "Groupe", interaction = FALSE)
+    session$setInputs(testTStudent = 1)
+    r <- values$testResultsDF
+    d <- hstat_effet_d(df2$Y[df2$Groupe == "A"], df2$Y[df2$Groupe == "B"])
+    expect_equal(abs(r$Taille_effet), abs(signif(d$valeur, 4)))
+    expect_match(r$Interpretation_effet, "Effet", fixed = TRUE)
+    session$setInputs(testWilcox = 1)
+    expect_true(is.finite(values$testResultsDF$Taille_effet))
+  })
+  vals2 <- shiny::reactiveValues(filteredData = df, data = df)
+  shiny::testServer(mod_tests_server, args = list(values = vals2), {
+    session$setInputs(responseVar = "Y", factorVar = "Groupe", interaction = FALSE)
+    session$setInputs(testANOVA = 1)
+    r <- values$testResultsDF
+    tab <- summary(stats::aov(Y ~ Groupe, data = df))[[1]]
+    ligne <- r[is.finite(r$Taille_effet), ]
+    expect_equal(ligne$Taille_effet[1],
+                 signif(tab$`Sum Sq`[1] / sum(tab$`Sum Sq`), 4))
+    expect_match(ligne$Mesure_effet[1], "η²", fixed = TRUE)
+    session$setInputs(testKruskal = 1)
+    r <- values$testResultsDF
+    expect_true(is.finite(r$Taille_effet[1]))
+    expect_match(r$Mesure_effet[1], "Kruskal", fixed = TRUE)
+  })
+})

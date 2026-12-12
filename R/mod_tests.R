@@ -747,6 +747,14 @@ mod_tests_ui <- function(id) {
                       # MONTRE.
                       shiny::uiOutput(ns("testResultsBadge")),
                       DT::DTOutput(ns("testResultsDF")),
+                      # Chaque test porte sa taille d'effet ; les repères de lecture
+                      # sont ceux de la constante HSTAT_EFFET_MESURES.
+                      shiny::tags$details(
+                        style = "margin-top:10px;",
+                        shiny::tags$summary(shiny::icon("ruler"), " Repères de lecture des tailles d'effet"),
+                        shiny::p(class = "text-muted", style = "margin-top:6px;",
+                          "La p-value dit si un écart est détectable ; la taille d'effet dit s'il compte en pratique. Chaque test porte sa mesure dans les colonnes Taille_effet, IC_effet, Mesure_effet et Interpretation_effet. Un effet est négligeable sous le seuil « petit »."),
+                        shiny::tableOutput(ns("effetReperes"))),
                       # Les synthèses partent au classeur Excel, une feuille chacune.
                       shiny::br(),
                       shiny::downloadButton(ns("downloadTestsExcel"), "Télécharger les résultats (Excel)", class = "btn-info"))
@@ -2801,6 +2809,9 @@ mod_tests_server <- function(id, values) {
           Interpretation = interpret_test_results("t.test", test_result$p.value),
           stringsAsFactors = FALSE
         )
+        eff <- hstat_effet_d(group1_data, group2_data, var_equal = isTRUE(var_equal))
+        results_list[[var]] <- cbind(results_list[[var]],
+          hstat_effet_colonnes(eff$valeur, eff$mesure, test_result$p.value, eff$ic[1], eff$ic[2]))
         
       }, error = function(e) {
         results_list[[var]] <<- data.frame(
@@ -2817,7 +2828,7 @@ mod_tests_server <- function(id, values) {
     }
     
     if (length(results_list) > 0) {
-      values$testResultsDF <- do.call(rbind, results_list)
+      values$testResultsDF <- hstat_lier_lignes(results_list)
       values$normalityResults <- normality_results
       values$homogeneityResults <- homogeneity_results
       values$currentValidationVar <- 1
@@ -2866,6 +2877,12 @@ mod_tests_server <- function(id, values) {
           Interpretation = interpret_test_results("wilcox.test", test_result$p.value),
           stringsAsFactors = FALSE
         )
+        g_w <- factor(as.character(values$filteredData[[fvar]]))
+        y_w <- hstat_reponse_numerique(values$filteredData[[var]])
+        r_w <- if (nlevels(g_w) == 2L)
+          hstat_effet_r_mw(y_w[g_w %in% levels(g_w)[1]], y_w[g_w %in% levels(g_w)[2]]) else NA_real_
+        results_list[[var]] <- cbind(results_list[[var]],
+          hstat_effet_colonnes(r_w, "r_z", test_result$p.value))
       }, error = function(e) {
         results_list[[var]] <<- data.frame(
           Test = "Wilcoxon",
@@ -2881,7 +2898,7 @@ mod_tests_server <- function(id, values) {
     }
     
     if (length(results_list) > 0) {
-      values$testResultsDF <- do.call(rbind, results_list)
+      values$testResultsDF <- hstat_lier_lignes(results_list)
       values$normalityResults <- NULL
       values$homogeneityResults <- NULL
       values$currentTestType <- "non-parametric"
@@ -3017,9 +3034,15 @@ mod_tests_server <- function(id, values) {
           p_aff <- if (aj == "none") o$res$p.value else o$p_ajustee
           row <- hstat_ref_result_row(o$res, var, reference_label = lbl)
           row$p_value <- p_aff
+          if (!grepl("TOST", o$res$test, fixed = TRUE))
+            row$Interpretation_effet <- hstat_effet_interpretation(o$res$effect,
+              o$res$effect_mesure, p_aff)
           rows[[length(rows) + 1L]] <- row
           det <- .ref_detail_row(o$res, var, facteur = f, modalite = o$modalite)
           if (aj != "none") det$p_ajustee <- o$p_ajustee
+          if (aj != "none" && !grepl("TOST", o$res$test, fixed = TRUE))
+            det$Interpretation_effet <- hstat_effet_interpretation(o$res$effect,
+              o$res$effect_mesure, p_aff)
           details[[length(details) + 1L]] <- det
           if (method != "variance")
             synth[[length(synth) + 1L]] <- hstat_synthese_reference(
@@ -3057,6 +3080,8 @@ mod_tests_server <- function(id, values) {
       IC           = ic,
       Taille_effet = if (is.na(res$effect)) NA_real_ else signif(res$effect, 4),
       Mesure_effet = res$effect_label,
+      Interpretation_effet = hstat_effet_interpretation(res$effect, res$effect_mesure,
+        if (grepl("TOST", res$test, fixed = TRUE)) NA_real_ else res$p.value),
       Hypothese    = .hstat_ref_alt_label(res$alternative),
       p_value      = res$p.value,
       stringsAsFactors = FALSE)
@@ -3072,8 +3097,8 @@ mod_tests_server <- function(id, values) {
       shiny::showNotification("Aucun résultat généré.", type = "warning")
       return()
     }
-    values$testResultsDF     <- do.call(rbind, rows)
-    values$refTestDetails    <- if (length(details)) do.call(rbind, details) else NULL
+    values$testResultsDF     <- hstat_lier_lignes(rows)
+    values$refTestDetails    <- if (length(details)) hstat_lier_lignes(details) else NULL
     values$refTestNotes      <- unique(notes)
     values$normalityResults  <- NULL
     values$homogeneityResults <- NULL
@@ -3194,11 +3219,18 @@ mod_tests_server <- function(id, values) {
       }
       row <- hstat_ref_result_row(o$res, lbl,
                reference_label = trf("Référence = %s", format(p0)))
-      if (aj != "none") row$p_value <- o$p_ajustee
+      if (aj != "none") {
+        row$p_value <- o$p_ajustee
+        row$Interpretation_effet <- hstat_effet_interpretation(o$res$effect,
+          o$res$effect_mesure, o$p_ajustee)
+      }
       rows[[length(rows) + 1L]] <- row
       det <- .ref_detail_row(o$res, lbl)
       det$n <- o$n
-      if (aj != "none") det$p_ajustee <- o$p_ajustee
+      if (aj != "none") {
+        det$p_ajustee <- o$p_ajustee
+        det$Interpretation_effet <- row$Interpretation_effet
+      }
       details[[length(details) + 1L]] <- det
       if (!is.na(o$res$note)) notes <- c(notes, o$res$note)
     }
@@ -3308,6 +3340,8 @@ mod_tests_server <- function(id, values) {
         ddl = if (is.na(res$parameter)) NA_real_ else hstat_ddl_fmt(res$parameter),
         p_value = res$p.value, Interpretation = res$interpretation,
         stringsAsFactors = FALSE)
+      rows[[k]] <- cbind(rows[[k]], hstat_effet_colonnes(res$effect, res$effect_mesure,
+        res$p.value, libelle = res$effect_label))
       synth[[k]] <- hstat_synthese_apparie(p$a, p$b, p$niveaux, j$etiquette,
         res$statistic, if (is.na(res$parameter)) NA else hstat_ddl_fmt(res$parameter),
         res$p.value, switch(methode, wilcoxon = "V", signe = "S", "t"),
@@ -3329,6 +3363,7 @@ mod_tests_server <- function(id, values) {
         Difference = signif(res$estimate, 6), IC = ic,
         Taille_effet = if (is.na(res$effect)) NA_real_ else signif(res$effect, 4),
         Mesure_effet = res$effect_label %||% NA_character_,
+        Interpretation_effet = hstat_effet_interpretation(res$effect, res$effect_mesure, res$p.value),
         Normalite_diff_p = sw,
         Hypothese = switch(res$alternative,
           two.sided = tr("bilatérale (les deux mesures diffèrent)"),
@@ -3429,6 +3464,11 @@ mod_tests_server <- function(id, values) {
           Interpretation = interpret_test_results("kruskal.test", test_result$p.value),
           stringsAsFactors = FALSE
         )
+        ok_kw <- is.finite(hstat_reponse_numerique(df_kw[[var]])) & !is.na(df_kw[[fvar]])
+        results_list[[var]] <- cbind(results_list[[var]], hstat_effet_colonnes(
+          hstat_effet_eta2H(unname(test_result$statistic),
+                            length(unique(df_kw[[fvar]][ok_kw])), sum(ok_kw)),
+          "eta2H", test_result$p.value))
       }, error = function(e) {
         results_list[[var]] <<- data.frame(
           Test = "Kruskal-Wallis",
@@ -3444,7 +3484,7 @@ mod_tests_server <- function(id, values) {
     }
     
     if (length(results_list) > 0) {
-      values$testResultsDF <- do.call(rbind, results_list)
+      values$testResultsDF <- hstat_lier_lignes(results_list)
       values$normalityResults <- NULL
       values$homogeneityResults <- NULL
       values$currentTestType <- "non-parametric"
@@ -3536,6 +3576,11 @@ mod_tests_server <- function(id, values) {
               Interpretation = interpret_test_results("scheirerRayHare", test_result$`p.value`[i]),
               stringsAsFactors = FALSE
             )
+            ddl_tot <- sum(test_result$Df, na.rm = TRUE)
+            results_list[[paste(var, effect_name, sep = "_")]] <- cbind(
+              results_list[[paste(var, effect_name, sep = "_")]],
+              hstat_effet_colonnes(if (ddl_tot > 0) test_result$H[i] / ddl_tot else NA_real_,
+                                   "eta2R", test_result$`p.value`[i]))
             effects_found <- effects_found + 1
           }
         }
@@ -3570,7 +3615,7 @@ mod_tests_server <- function(id, values) {
     }
     
     if (length(results_list) > 0) {
-      values$testResultsDF <- do.call(rbind, results_list)
+      values$testResultsDF <- hstat_lier_lignes(results_list)
       values$normalityResults <- NULL
       values$homogeneityResults <- NULL
       values$currentTestType <- "non-parametric"
@@ -3613,6 +3658,8 @@ mod_tests_server <- function(id, values) {
         p_value = tab$p_value,
         Interpretation = vapply(tab$p_value, function(p) interpret_test_results("art", p), character(1)),
         stringsAsFactors = FALSE)
+      lignes <- cbind(lignes, hstat_effet_colonnes(
+        hstat_effet_eta2p(tab$Statistique, tab$ddl_num, tab$ddl_den), "eta2p", tab$p_value))
       list(lignes = lignes, motifs = m)
     }
     for (var in input$responseVar) {
@@ -3626,7 +3673,7 @@ mod_tests_server <- function(id, values) {
     if (length(motifs))
       shiny::showNotification(hstat_lignes_notification(motifs), type = "warning", duration = 10)
     if (length(results_list)) {
-      tab_art <- do.call(rbind, results_list)
+      tab_art <- hstat_lier_lignes(results_list)
       rownames(tab_art) <- NULL
       values$testResultsDF <- tab_art
       values$normalityResults <- NULL
@@ -3666,9 +3713,11 @@ mod_tests_server <- function(id, values) {
         p_value = r$p,
         Interpretation = interpret_test_results("anova", r$p),
         stringsAsFactors = FALSE)
+      results_list[[var]] <- cbind(results_list[[var]], hstat_effet_colonnes(
+        hstat_effet_omega2_welch(r$statistique, r$ddl1, sum(r$n)), "omega2", r$p))
     }
     if (length(results_list)) {
-      values$testResultsDF <- do.call(rbind, results_list)
+      values$testResultsDF <- hstat_lier_lignes(results_list)
       values$currentTestType <- "parametric"
       values$currentTestVariances <- "inegales"
       .poser_synthese(hstat_synthese_groupes(df, input$responseVar, fvar,
@@ -3739,6 +3788,13 @@ mod_tests_server <- function(id, values) {
             Interpretation = interpret_test_results("anova", anova_table$`Pr(>F)`[i]),
             stringsAsFactors = FALSE
           )
+          ss_eff <- anova_table$`Sum Sq`[i]
+          ss_res <- anova_table$`Sum Sq`[nrow(anova_table)]
+          results_list[[paste(var, effect_name, sep = "_")]] <- cbind(
+            results_list[[paste(var, effect_name, sep = "_")]],
+            hstat_effet_colonnes(ss_eff / (ss_eff + ss_res),
+                                 if (nrow(anova_table) == 2L) "eta2" else "eta2p",
+                                 anova_table$`Pr(>F)`[i]))
         }
         
         # ICI LE tryCatch ENVELOPPE TOUTE LA BOUCLE : une seule variable
@@ -3766,7 +3822,7 @@ mod_tests_server <- function(id, values) {
       }
       
       if (length(results_list) > 0) {
-        values$testResultsDF <- do.call(rbind, results_list)
+        values$testResultsDF <- hstat_lier_lignes(results_list)
         values$currentModel <- model
         values$modelList <- model_list
         values$currentModelVar <- 1
@@ -3827,6 +3883,10 @@ mod_tests_server <- function(id, values) {
             Interpretation = paste("R² =", round(summary_model$r.squared, 4)),
             stringsAsFactors = FALSE
           )
+          results_list[[paste(var, "global", sep = "_")]] <- cbind(
+            results_list[[paste(var, "global", sep = "_")]],
+            hstat_effet_colonnes(hstat_effet_f2(summary_model$r.squared), "f2",
+                                 stats::pf(fs[1], fs[2], fs[3], lower.tail = FALSE)))
           # `seq_len(n)[-1]` et non `2:n` : a une seule ligne de coefficients,
           # `2:1` rend `c(2, 1)` et l'indexation sort du tableau.
           for (i in seq_len(nrow(coef_table))[-1]) {
@@ -3851,7 +3911,7 @@ mod_tests_server <- function(id, values) {
       })
       
       if (length(results_list) > 0) {
-        values$testResultsDF <- do.call(rbind, results_list)
+        values$testResultsDF <- hstat_lier_lignes(results_list)
         # `model` n'existe pas si toutes les variables ont echoue : le tableau
         # porte alors des lignes d'echec, et il n'y a aucun modele a garder.
         if (length(model_list)) {
@@ -4477,6 +4537,11 @@ mod_tests_server <- function(id, values) {
                 p_value = pval,
                 Interpretation = interpret_test_results("anova", pval),
                 stringsAsFactors = FALSE)
+              results_list[[paste(var, eff, sep = "_")]] <- cbind(
+                results_list[[paste(var, eff, sep = "_")]], hstat_effet_colonnes(
+                  if ("num Df" %in% colnames(atab))
+                    hstat_effet_eta2p(atab[i, fcol], atab[i, "num Df"], atab[i, "den Df"])
+                  else NA_real_, "eta2p", pval))
             }
             model_list[[var]] <- mod$aov %||% mod
             emm_model <- mod  # afex object marche avec emmeans
@@ -4505,6 +4570,11 @@ mod_tests_server <- function(id, values) {
                   p_value = pval,
                   Interpretation = if (!is.na(pval)) interpret_test_results("anova", pval) else "Effet (voir modèle)",
                   stringsAsFactors = FALSE)
+                results_list[[paste(var, eff, sep = "_")]] <- cbind(
+                  results_list[[paste(var, eff, sep = "_")]], hstat_effet_colonnes(
+                    if (!is.na(fcol) && "NumDF" %in% colnames(atab))
+                      hstat_effet_eta2p(atab[i, fcol], atab[i, "NumDF"], atab[i, "DenDF"])
+                    else NA_real_, "eta2p", pval))
               }
             }
             model_list[[var]] <- mod
@@ -4528,7 +4598,7 @@ mod_tests_server <- function(id, values) {
         }
         
         if (length(results_list) > 0) {
-          values$testResultsDF   <- do.call(rbind, results_list)
+          values$testResultsDF   <- hstat_lier_lignes(results_list)
           if (length(model_list) > 0) {
             values$currentModel    <- model_list[[length(model_list)]]
             values$modelList       <- model_list
@@ -4615,6 +4685,11 @@ mod_tests_server <- function(id, values) {
                 p_value = pval,
                 Interpretation = interpret_test_results("anova", pval),
                 stringsAsFactors = FALSE)
+              results_list[[paste(var, eff, sep = "_")]] <- cbind(
+                results_list[[paste(var, eff, sep = "_")]], hstat_effet_colonnes(
+                  if (all(c("Df", "Df.res") %in% colnames(atab)))
+                    hstat_effet_eta2p(atab[i, fcol], atab[i, "Df"], atab[i, "Df.res"])
+                  else NA_real_, "eta2p", pval))
             }
             # Post-hoc ART : comparaisons sur le 1er facteur intra (art.con).
             ph <- tryCatch(as.data.frame(ARTool::art.con(m, within[1], adjust = adj)),
@@ -4646,6 +4721,10 @@ mod_tests_server <- function(id, values) {
               Interpretation = if (!is.na(pval)) interpret_test_results(method, pval)
                                else np$motif,
               stringsAsFactors = FALSE)
+            if (method == "friedman")
+              results_list[[paste(var, ttl, sep = "_")]] <- cbind(
+                results_list[[paste(var, ttl, sep = "_")]],
+                hstat_effet_colonnes(hstat_effet_W(stat, np$n_sujets, np$ddl + 1), "W", pval))
             if (!is.null(np$blocs)) {
               y <- np$blocs$y; g <- np$blocs$groupe; b <- np$blocs$sujet
             }
@@ -4676,7 +4755,7 @@ mod_tests_server <- function(id, values) {
         }
         
         if (length(results_list) > 0) {
-          values$testResultsDF   <- do.call(rbind, results_list)
+          values$testResultsDF   <- hstat_lier_lignes(results_list)
           values$currentTestType <- "nonparametric"
           values$rmPostHocData <- if (length(posthoc_list) > 0) do.call(rbind, posthoc_list) else NULL
           values$rmPostHocNotes  <- NULL
@@ -5375,6 +5454,11 @@ mod_tests_server <- function(id, values) {
         !identical(s$pour, values$testResultsDF)) return(NULL)
     s$d
   }
+
+  output$effetReperes <- shiny::renderTable(
+    stats::setNames(hstat_effet_reperes(),
+                    c(tr("Mesure"), tr("Effet petit"), tr("Effet moyen"), tr("Effet grand"), tr("Référence"))),
+    digits = 2)
 
   output$testResultsDF <- DT::renderDT({
     shiny::req(values$testResultsDF)
@@ -6116,7 +6200,8 @@ mod_tests_server <- function(id, values) {
     lignes <- do.call(rbind, lapply(liste, function(r) data.frame(
       Test = r$test, Variable = r$variable, Facteur = r$facteur,
       Statistique = r$statistique, ddl = r$ddl, p_value = r$p,
-      Interpretation = hstat_p_niveau(r$p), stringsAsFactors = FALSE)))
+      Interpretation = hstat_p_niveau(r$p), stringsAsFactors = FALSE,
+      hstat_effet_colonnes(hstat_effet_w(r$statistique, r$N), "w", r$p))))
     rownames(lignes) <- NULL
     prev <- values$testResultsDF
     if (!is.null(prev) && nrow(prev) > 0) {

@@ -4023,6 +4023,222 @@ hstat_ddl_fmt <- function(x, dec = 2L, max_dec = 6L) {
   format(round(x, max_dec), nsmall = max_dec)
 }
 
+# TAILLES D'EFFET : mesures, seuils de lecture et références.
+# Une p-value dit si un écart est détectable ; la taille d'effet dit s'il compte.
+HSTAT_EFFET_MESURES <- list(
+  d       = list(libelle = "d de Cohen", seuils = c(0.20, 0.50, 0.80),
+                 source = "Cohen (1988)"),
+  d_welch = list(libelle = "d de Cohen (variances non mises en commun)",
+                 seuils = c(0.20, 0.50, 0.80), source = "Cohen (1988)"),
+  dz      = list(libelle = "dz de Cohen (différences appariées)",
+                 seuils = c(0.20, 0.50, 0.80), source = "Cohen (1988)"),
+  r       = list(libelle = "coefficient r", seuils = c(0.10, 0.30, 0.50),
+                 source = "Cohen (1988)"),
+  r_z     = list(libelle = "r = Z / racine de N", seuils = c(0.10, 0.30, 0.50),
+                 source = "Cohen (1988) ; Rosenthal (1991)"),
+  q       = list(libelle = "q de Cohen (écart de deux r après transformation de Fisher)",
+                 seuils = c(0.10, 0.30, 0.50), source = "Cohen (1988)"),
+  f       = list(libelle = "f de Cohen", seuils = c(0.10, 0.25, 0.40),
+                 source = "Cohen (1988)"),
+  f2      = list(libelle = "f² de Cohen", seuils = c(0.02, 0.15, 0.35),
+                 source = "Cohen (1988)"),
+  w       = list(libelle = "w de Cohen", seuils = c(0.10, 0.30, 0.50),
+                 source = "Cohen (1988)"),
+  h       = list(libelle = "h de Cohen", seuils = c(0.20, 0.50, 0.80),
+                 source = "Cohen (1988)"),
+  OR      = list(libelle = "odds-ratio (OR)", seuils = c(1.68, 3.47, 6.71),
+                 source = "Chen, Cohen & Chen (2010)"),
+  eta2    = list(libelle = "η²", seuils = c(0.01, 0.06, 0.14),
+                 source = "Cohen (1988)"),
+  eta2p   = list(libelle = "η² partiel", seuils = c(0.01, 0.06, 0.14),
+                 source = "Cohen (1988) ; Richardson (2011)"),
+  omega2  = list(libelle = "ω² (estimé depuis le F de Welch)", seuils = c(0.01, 0.06, 0.14),
+                 source = "Cohen (1988) ; Kirk (1996)"),
+  eta2H   = list(libelle = "η²(H) de Kruskal-Wallis", seuils = c(0.01, 0.06, 0.14),
+                 source = "Tomczak & Tomczak (2014)"),
+  eta2R   = list(libelle = "η² sur les rangs", seuils = c(0.01, 0.06, 0.14),
+                 source = "Cohen (1988)"),
+  W       = list(libelle = "W de Kendall", seuils = c(0.10, 0.30, 0.50),
+                 source = "Tomczak & Tomczak (2014)")
+)
+
+# Les repères du calcul de puissance sont ceux des tests : une seule liste.
+HSTAT_POW_REPERES <- HSTAT_EFFET_MESURES[c("d", "r", "q", "f", "w", "h", "OR")]
+
+# Classe une taille d'effet : « negligeable », « petit », « moyen », « grand ».
+hstat_effet_classe <- function(valeur, mesure) {
+  m <- as.character(mesure %||% NA_character_)[1]
+  rep <- if (!is.na(m)) HSTAT_EFFET_MESURES[[m]]
+  v <- suppressWarnings(as.numeric(valeur)[1])
+  if (is.null(rep) || !isTRUE(is.finite(v))) return(NA_character_)
+  # Un odds-ratio inférieur à 1 se lit par son inverse.
+  v <- if (identical(m, "OR")) { if (v <= 0) return(NA_character_); max(v, 1 / v) } else abs(v)
+  s <- rep$seuils
+  if (v < s[1]) "negligeable" else if (v < s[2]) "petit" else if (v < s[3]) "moyen" else "grand"
+}
+
+.hstat_effet_nb <- function(x) trimws(formatC(signif(x, 3), format = "fg", digits = 3))
+
+# Phrase d'interprétation d'une taille d'effet, croisée avec la significativité.
+.hstat_effet_phrase <- function(v, m, p) {
+  cl <- hstat_effet_classe(v, m)
+  if (is.na(cl)) return(NA_character_)
+  def <- HSTAT_EFFET_MESURES[[m]]
+  s <- def$seuils
+  lib <- tr(def$libelle)
+  vv <- .hstat_effet_nb(v)
+  base <- switch(cl,
+    negligeable = trf("Effet négligeable (%s = %s, sous le seuil de %s d'un effet petit).", lib, vv, .hstat_effet_nb(s[1])),
+    petit       = trf("Effet petit (%s = %s, entre %s et %s).", lib, vv, .hstat_effet_nb(s[1]), .hstat_effet_nb(s[2])),
+    moyen       = trf("Effet moyen (%s = %s, entre %s et %s).", lib, vv, .hstat_effet_nb(s[2]), .hstat_effet_nb(s[3])),
+    grand       = trf("Effet grand (%s = %s, à partir de %s).", lib, vv, .hstat_effet_nb(s[3])))
+  verdict <- hstat_p_verdict(p)
+  suite <- if (identical(verdict, "significatif")) switch(cl,
+      negligeable = tr("Le résultat est significatif mais sans portée pratique : c'est l'effectif qui rend cet écart minime détectable."),
+      petit       = tr("Le résultat est significatif, mais l'écart reste modeste en pratique."),
+      moyen       = tr("Le résultat est significatif et l'écart est notable en pratique."),
+      grand       = tr("Le résultat est significatif et l'écart est important en pratique."))
+    else if (identical(verdict, "non significatif")) {
+      if (cl %in% c("moyen", "grand"))
+        tr("Le résultat n'est pas significatif malgré l'ampleur de l'effet : l'échantillon manque probablement de puissance pour conclure.")
+      else
+        tr("Le résultat n'est pas significatif et l'effet est faible : rien n'indique un écart d'importance pratique.")
+    }
+  paste(c(base, suite, trf("Repères : %s.", def$source)), collapse = " ")
+}
+
+hstat_effet_interpretation <- function(valeur, mesure, p = NA_real_) {
+  n <- max(length(valeur), length(mesure), length(p), 0L)
+  if (!n) return(character(0))
+  valeur <- suppressWarnings(as.numeric(rep_len(valeur, n)))
+  mesure <- as.character(rep_len(mesure, n))
+  p <- suppressWarnings(as.numeric(rep_len(p, n)))
+  vapply(seq_len(n), function(i) .hstat_effet_phrase(valeur[i], mesure[i], p[i]),
+         character(1), USE.NAMES = FALSE)
+}
+
+# Colonnes d'effet d'une ou plusieurs lignes du tableau des résultats.
+# `libelle` nomme une mesure sans repères (proportion, rapport de variances).
+hstat_effet_colonnes <- function(valeur, mesure, p = NA_real_,
+                                 ic_bas = NA_real_, ic_haut = NA_real_,
+                                 libelle = NA_character_) {
+  n <- max(length(valeur), 1L)
+  valeur <- suppressWarnings(as.numeric(rep_len(valeur %||% NA_real_, n)))
+  mesure <- as.character(rep_len(mesure %||% NA_character_, n))
+  libelle <- as.character(rep_len(libelle %||% NA_character_, n))
+  lo <- suppressWarnings(as.numeric(rep_len(ic_bas %||% NA_real_, n)))
+  hi <- suppressWarnings(as.numeric(rep_len(ic_haut %||% NA_real_, n)))
+  lib <- vapply(seq_len(n), function(i) {
+    def <- if (!is.na(mesure[i])) HSTAT_EFFET_MESURES[[mesure[i]]]
+    if (!is.null(def)) tr(def$libelle) else libelle[i]
+  }, character(1))
+  ic <- ifelse(is.finite(lo) & is.finite(hi),
+               sprintf("[%s ; %s]", signif(lo, 3), signif(hi, 3)), NA_character_)
+  data.frame(Taille_effet = ifelse(is.finite(valeur), signif(valeur, 4), NA_real_),
+             IC_effet = ic, Mesure_effet = lib,
+             Interpretation_effet = hstat_effet_interpretation(valeur, mesure, p),
+             stringsAsFactors = FALSE)
+}
+
+# Empile des lignes de résultats aux colonnes différentes (une ligne d'échec
+# n'a pas de taille d'effet) : les colonnes absentes valent NA.
+hstat_lier_lignes <- function(liste) {
+  liste <- Filter(function(x) is.data.frame(x) && NROW(x) > 0L, liste)
+  if (!length(liste)) return(NULL)
+  cols <- unique(unlist(lapply(liste, names), use.names = FALSE))
+  liste <- lapply(liste, function(d) {
+    for (cc in setdiff(cols, names(d))) d[[cc]] <- rep(NA, nrow(d))
+    d[cols]
+  })
+  do.call(rbind, liste)
+}
+
+# d de Cohen de deux groupes indépendants, avec son intervalle approché
+# (Hedges & Olkin, 1985). Student : écart-type commun ; Welch : moyenne des
+# variances, la seule qui ne suppose pas l'égalité.
+hstat_effet_d <- function(x, y, var_equal = TRUE, conf = 0.95) {
+  x <- x[is.finite(x)]; y <- y[is.finite(y)]
+  mes <- if (isTRUE(var_equal)) "d" else "d_welch"
+  vide <- list(valeur = NA_real_, mesure = mes, ic = c(NA_real_, NA_real_))
+  n1 <- length(x); n2 <- length(y)
+  if (n1 < 2L || n2 < 2L) return(vide)
+  v1 <- stats::var(x); v2 <- stats::var(y)
+  s <- if (isTRUE(var_equal)) sqrt(((n1 - 1) * v1 + (n2 - 1) * v2) / (n1 + n2 - 2))
+       else sqrt((v1 + v2) / 2)
+  if (!isTRUE(is.finite(s)) || s <= 0) return(vide)
+  d <- (mean(x) - mean(y)) / s
+  se <- sqrt((n1 + n2) / (n1 * n2) + d^2 / (2 * (n1 + n2)))
+  z <- stats::qnorm(1 - (1 - conf) / 2)
+  list(valeur = d, mesure = mes, ic = c(d - z * se, d + z * se))
+}
+
+# r = Z / racine de N du test de Mann-Whitney, ex aequo corrigés.
+hstat_effet_r_mw <- function(x, y) {
+  x <- x[is.finite(x)]; y <- y[is.finite(y)]
+  n1 <- length(x); n2 <- length(y); N <- n1 + n2
+  if (n1 < 1L || n2 < 1L || N < 3L) return(NA_real_)
+  rg <- rank(c(x, y))
+  U <- sum(rg[seq_len(n1)]) - n1 * (n1 + 1) / 2
+  t <- as.numeric(table(rg))
+  sig2 <- n1 * n2 / 12 * ((N + 1) - sum(t^3 - t) / (N * (N - 1)))
+  if (!isTRUE(sig2 > 0)) return(NA_real_)
+  ((U - n1 * n2 / 2) / sqrt(sig2)) / sqrt(N)
+}
+
+# η² partiel d'un effet, depuis son F et ses degrés de liberté.
+hstat_effet_eta2p <- function(F, df1, df2) {
+  F <- suppressWarnings(as.numeric(F)); df1 <- suppressWarnings(as.numeric(df1))
+  df2 <- suppressWarnings(as.numeric(df2))
+  v <- F * df1 / (F * df1 + df2)
+  ifelse(is.finite(v) & F >= 0 & df1 > 0 & df2 > 0, v, NA_real_)
+}
+
+# ω² estimé depuis le F de Welch (Kirk, 1996) ; ramené à 0 sous F = 1.
+hstat_effet_omega2_welch <- function(F, df1, N) {
+  num <- df1 * (F - 1)
+  v <- num / (num + N)
+  if (!isTRUE(is.finite(v))) return(NA_real_)
+  max(0, v)
+}
+
+# η²(H) de Kruskal-Wallis : (H − k + 1) / (n − k), ramené à 0.
+hstat_effet_eta2H <- function(H, k, n) {
+  if (!isTRUE(is.finite(H)) || !isTRUE(n > k) || !isTRUE(k >= 2)) return(NA_real_)
+  max(0, (H - k + 1) / (n - k))
+}
+
+# W de Kendall depuis le khi-deux de Friedman : χ² / (n (k − 1)).
+hstat_effet_W <- function(chi2, n, k) {
+  if (!isTRUE(is.finite(chi2)) || !isTRUE(n > 0) || !isTRUE(k >= 2)) return(NA_real_)
+  min(1, max(0, chi2 / (n * (k - 1))))
+}
+
+# w de Cohen d'un khi-deux d'adéquation : racine de χ² / N.
+hstat_effet_w <- function(chi2, N) {
+  if (!isTRUE(is.finite(chi2)) || !isTRUE(N > 0) || chi2 < 0) return(NA_real_)
+  sqrt(chi2 / N)
+}
+
+# f² de Cohen d'un modèle de régression : R² / (1 − R²).
+hstat_effet_f2 <- function(r2) {
+  if (!isTRUE(is.finite(r2)) || r2 < 0 || r2 >= 1) return(NA_real_)
+  r2 / (1 - r2)
+}
+
+# Repères de lecture, pour l'aide affichée sous les résultats.
+hstat_effet_reperes <- function(mesures = c("d", "d_welch", "dz", "r_z", "eta2",
+                                            "eta2p", "omega2", "eta2H", "eta2R",
+                                            "W", "w", "h", "f2")) {
+  mesures <- intersect(mesures, names(HSTAT_EFFET_MESURES))
+  data.frame(
+    Mesure = vapply(mesures, function(m) tr(HSTAT_EFFET_MESURES[[m]]$libelle), character(1)),
+    Petit = vapply(mesures, function(m) HSTAT_EFFET_MESURES[[m]]$seuils[1], numeric(1)),
+    Moyen = vapply(mesures, function(m) HSTAT_EFFET_MESURES[[m]]$seuils[2], numeric(1)),
+    Grand = vapply(mesures, function(m) HSTAT_EFFET_MESURES[[m]]$seuils[3], numeric(1)),
+    Reference = vapply(mesures, function(m) HSTAT_EFFET_MESURES[[m]]$source, character(1)),
+    row.names = NULL, stringsAsFactors = FALSE)
+}
+
 hstat_omnibus_variances <- function(methode) {
   if (length(methode) != 1L || is.na(methode)) return("egales")
   if (as.character(methode) %in% HSTAT_POSTHOC_WELCH) "inegales" else "egales"
@@ -5832,10 +6048,14 @@ hstat_shapiro_groupes <- function(d, variables, facteurs,
 .hstat_ref_out <- function(test, statistic, parameter, p.value, estimate,
                            reference, conf.int, effect, effect_label,
                            alternative, n, interpretation, note = NA_character_) {
+  # Mesure lue sur le libellé : seules d, r et h ont des repères de lecture.
+  mesure <- switch(as.character(effect_label %||% "")[1],
+                   "d de Cohen" = "d", "h de Cohen" = "h", "r (Z/racine(n))" = "r_z",
+                   NA_character_)
   list(test = test, statistic = statistic, parameter = parameter,
        p.value = p.value, estimate = estimate, reference = reference,
        conf.low = conf.int[1], conf.high = conf.int[2],
-       effect = effect, effect_label = effect_label,
+       effect = effect, effect_label = effect_label, effect_mesure = mesure,
        alternative = alternative, n = n,
        interpretation = interpretation, note = note)
 }
@@ -6051,7 +6271,12 @@ hstat_ref_result_row <- function(res, variable, reference_label = NULL) {
     ddl         = if (is.na(res$parameter)) NA_real_ else round(res$parameter, 2),
     p_value     = res$p.value,
     Interpretation = res$interpretation,
-    stringsAsFactors = FALSE)
+    stringsAsFactors = FALSE,
+    # Le TOST inverse l'hypothèse nulle : un p petit y conclut à l'équivalence,
+    # la lecture croisée avec la significativité n'y a pas de sens.
+    hstat_effet_colonnes(res$effect, res$effect_mesure,
+                         if (grepl("TOST", res$test %||% "", fixed = TRUE)) NA_real_ else res$p.value,
+                         libelle = res$effect_label))
 }
 
 # COMPARAISON A UNE NORME, MODALITE PAR MODALITE
@@ -6341,6 +6566,7 @@ hstat_test_apparie <- function(a, b, methode = c("t", "wilcoxon", "signe"),
                         estimate = if (methode == "t") mean(d) else stats::median(d),
                         conf.low = NA_real_, conf.high = NA_real_,
                         effect = NA_real_, effect_label = NA_character_,
+                        effect_mesure = NA_character_,
                         verdict = "indeterminable", interpretation = motif)))
   }
   verdict <- hstat_p_verdict(res$p.value)
@@ -6364,6 +6590,7 @@ hstat_test_apparie <- function(a, b, methode = c("t", "wilcoxon", "signe"),
                p.value = res$p.value, estimate = res$estimate,
                conf.low = res$conf.low, conf.high = res$conf.high,
                effect = res$effect,
+               effect_mesure = switch(methode, t = "dz", wilcoxon = "r_z", signe = NA_character_),
                effect_label = switch(methode,
                  t        = tr("dz de Cohen (différence / écart-type des différences)"),
                  wilcoxon = tr("r (Z / racine de n)"),

@@ -13615,3 +13615,57 @@ continue depuis 1.78.6 (`min = 2, max = …`), et la CI l'a signalée. Elle port
 désormais sur l'appel `lancer(nbclust, consol)` (1.79.1). Le calcul du critère
 dans HStat, et le test qui exige qu'aucun `nb.clust = -1` ne revienne, datent de
 1.79.2.
+
+## Tests statistiques : chaque test porte sa taille d'effet et son interprétation (1.80.0)
+
+Demandé à l'écran. La p-value dit si un écart est **détectable**, la taille
+d'effet s'il **compte en pratique** : un essai de cinq cents parcelles rend
+significatif un écart sans portée, un essai de six parcelles laisse passer un
+grand effet. Chaque ligne du tableau des résultats porte désormais quatre
+colonnes — `Taille_effet`, `IC_effet`, `Mesure_effet`, `Interpretation_effet`.
+
+`HSTAT_EFFET_MESURES` (`R/utils.R`) déclare, une fois, chaque mesure, ses trois
+seuils (petit, moyen, grand) et sa source ; `HSTAT_POW_REPERES` du calcul de
+puissance en est un sous-ensemble — il a quitté `R/mod_design.R`, les modules
+se chargeant avant le socle, et ses valeurs ne changent pas.
+
+| Test | Mesure | Seuils | Source |
+|---|---|---|---|
+| t de Student, t de Welch | d de Cohen (écart-type commun ; moyenne des variances pour Welch), IC de Hedges & Olkin | 0,2 / 0,5 / 0,8 | Cohen (1988) |
+| t apparié | dz | 0,2 / 0,5 / 0,8 | Cohen (1988) |
+| Wilcoxon, Wilcoxon apparié, Wilcoxon signé | r = Z / √N (ex aequo corrigés) | 0,1 / 0,3 / 0,5 | Rosenthal (1991) |
+| ANOVA | η² (un effet), η² partiel (plusieurs) | 0,01 / 0,06 / 0,14 | Cohen (1988), Richardson (2011) |
+| ANOVA de Welch | ω² estimé depuis F | idem | Kirk (1996) |
+| Kruskal-Wallis | η²(H) = (H − k + 1)/(n − k) | idem | Tomczak & Tomczak (2014) |
+| Scheirer-Ray-Hare | η² sur les rangs, H / ddl total | idem | — |
+| ART-ANOVA, mesures répétées | η² partiel depuis F et ses ddl | idem | — |
+| Friedman | W de Kendall = χ² / (n(k − 1)) | 0,1 / 0,3 / 0,5 | Tomczak & Tomczak (2014) |
+| chi² d'adéquation | w de Cohen = √(χ²/N) | 0,1 / 0,3 / 0,5 | Cohen (1988) |
+| régression linéaire | f² = R² / (1 − R²) | 0,02 / 0,15 / 0,35 | Cohen (1988) |
+| norme : t, z ; proportions | d ; h de Cohen | 0,2 / 0,5 / 0,8 | Cohen (1988) |
+
+Quatre décisions, chacune testée :
+
+1. **L'interprétation croise la classe et le verdict** (`hstat_p_verdict()`) :
+   significatif et négligeable, c'est l'effectif qui rend l'écart détectable ;
+   non significatif mais moyen ou grand, l'échantillon manque probablement de
+   puissance. Une p non calculable — et le TOST, où un p petit conclut à
+   l'équivalence — ne donne que la classe. Quatre phrases de base et six
+   phrases de suite, écrites entières : « petit » ou « moyen » seuls n'entrent
+   pas au dictionnaire.
+2. **Sous une correction des p-values** (comparaison à une norme par
+   modalité), l'interprétation de l'effet est réécrite sur la p corrigée,
+   comme celle du test.
+3. **Une mesure sans repères publiés** (rapport de variances, rapport de taux)
+   garde sa valeur et son nom, sans classe : on n'invente pas de seuil. Un
+   odds-ratio inférieur à 1 se lit par son inverse.
+4. **Une ligne d'échec n'a pas de taille d'effet** : les lignes s'empilent par
+   `hstat_lier_lignes()`, qui comble de NA les colonnes absentes — `rbind()`
+   aurait levé sur deux lignes de colonnes différentes, et emporté le tableau.
+
+Les repères de lecture (`hstat_effet_reperes()`) sont dans un bloc repliable
+sous le tableau des résultats. Les calculateurs sont confrontés à leurs
+références : d contre la formule, |r| contre `qnorm(p/2)/√N` de `wilcox.test`,
+η² partiel contre les sommes de carrés d'`aov`, η²(H) contre `kruskal.test`,
+W contre `friedman.test`. Deux mutations (verdict ignoré, odds-ratio non
+inversé) sont attrapées.

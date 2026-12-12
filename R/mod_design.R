@@ -215,23 +215,7 @@ hstat_gpower <- function(test, analysis, effect = NULL, effect2 = NULL,
   }, error = function(e) list(err = conditionMessage(e)))
 }
 
-# Reperes de taille d'effet.
-HSTAT_POW_REPERES <- list(
-  d  = list(libelle = "d de Cohen", seuils = c(0.20, 0.50, 0.80),
-            source = "Cohen (1988)"),
-  r  = list(libelle = "coefficient r", seuils = c(0.10, 0.30, 0.50),
-            source = "Cohen (1988)"),
-  q  = list(libelle = "q de Cohen (écart de deux r après transformation de Fisher)",
-            seuils = c(0.10, 0.30, 0.50), source = "Cohen (1988)"),
-  f  = list(libelle = "f de Cohen", seuils = c(0.10, 0.25, 0.40),
-            source = "Cohen (1988)"),
-  w  = list(libelle = "w de Cohen", seuils = c(0.10, 0.30, 0.50),
-            source = "Cohen (1988)"),
-  h  = list(libelle = "h de Cohen", seuils = c(0.20, 0.50, 0.80),
-            source = "Cohen (1988)"),
-  OR = list(libelle = "odds-ratio (OR)", seuils = c(1.68, 3.47, 6.71),
-            source = "Chen, Cohen & Chen (2010)")
-)
+# Repères de taille d'effet : HSTAT_POW_REPERES (R/utils.R).
 
 # Mesure attendue par le champ « Taille d'effet » pour un test donne.
 hstat_pow_mesure <- function(test) {
@@ -252,12 +236,9 @@ hstat_pow_mesure <- function(test) {
 
 # Classe une valeur saisie : « negligeable », « petit », « moyen », « grand ».
 hstat_pow_classe <- function(valeur, mesure) {
-  rep <- HSTAT_POW_REPERES[[as.character(mesure %||% "")[1] %||% ""]]
-  v <- suppressWarnings(as.numeric(valeur)[1])
-  if (is.null(rep) || !isTRUE(is.finite(v))) return(NA_character_)
-  v <- if (identical(mesure, "OR")) { if (v <= 0) return(NA_character_); max(v, 1 / v) } else abs(v)
-  s <- rep$seuils
-  if (v < s[1]) "negligeable" else if (v < s[2]) "petit" else if (v < s[3]) "moyen" else "grand"
+  m <- as.character(mesure %||% "")[1]
+  if (is.na(m) || !m %in% names(HSTAT_POW_REPERES)) return(NA_character_)
+  hstat_effet_classe(valeur, m)
 }
 
 # La valeur saisie, ramenee a l'echelle de sa mesure.
