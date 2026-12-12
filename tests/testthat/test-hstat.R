@@ -29198,6 +29198,7 @@ test_that("l'interpretation croise la taille d'effet et la significativite", {
 })
 
 test_that("le module des tests porte la taille d'effet sur ses lignes", {
+  skip_if_not_installed("car")   # Levene, appele par le test t et l'ANOVA
   set.seed(5)
   df <- data.frame(Groupe = rep(c("A", "B", "C"), each = 12),
                    Y = c(stats::rnorm(12, 10), stats::rnorm(12, 11), stats::rnorm(12, 13)))

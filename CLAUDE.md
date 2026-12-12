@@ -13669,3 +13669,7 @@ références : d contre la formule, |r| contre `qnorm(p/2)/√N` de `wilcox.test
 η² partiel contre les sommes de carrés d'`aov`, η²(H) contre `kruskal.test`,
 W contre `friedman.test`. Deux mutations (verdict ignoré, odds-ratio non
 inversé) sont attrapées.
+
+Le test du module saute sans `car` (1.80.1) : le test t appelle
+`car::leveneTest`, et sans lui il rend sa ligne d'échec, sans taille d'effet.
+`R CMD check` ne l'installe pas.
