@@ -13530,3 +13530,88 @@ Deux sources de clair restaient hors des jetons :
 Le test borne la luminance des quatre fonds (< 0,88), garde l'AA de chaque texte
 sur chaque fond et sur sa teinte douce ; il échoue quand on remet l'ancien
 `--paper`.
+
+## HCPC : le dendrogramme et la carte lisent les mêmes groupes (1.78.5)
+
+Signalé à l'écran, captures à l'appui : le petit groupe était rouge sur le
+dendrogramme et bleu sur la carte. Trois causes, chacune corrigée :
+
+1. **L'ordre de la palette.** `fviz_dend` donne la 1re couleur à la branche de
+   **gauche** ; `fviz_cluster` donne la couleur i à la **classe i**, que HCPC
+   numérote par le centre des groupes sur l'axe 1. `hstat_hcpc_groupes_dendro()`
+   (`R/utils.R`) relit la coupe de l'arbre, la numérote comme HCPC et rend
+   l'ordre des classes de gauche à droite (`gauche_droite`) : le dendrogramme
+   prend `couleurs[gauche_droite]`.
+2. **Les rectangles avaient une troisième palette** (`rect_border = "jco"`).
+   `fviz_dend` n'accepte pour eux qu'une couleur ou un nom de palette — un
+   vecteur fait lever `if (color == "cluster")`. `hstat_dend_rect_couleurs()`
+   pose ensuite les couleurs, de gauche à droite, sur la couche `GeomRect`.
+3. **La consolidation** (`consol = TRUE`, défaut de HCPC) déplace des individus
+   après la coupe : la carte montrait la partition consolidée, le dendrogramme
+   celle d'avant (7 individus sur 156 dans l'essai). Elle devient une case,
+   « Consolider les classes par k-means », **décochée** ; cochée, la légende du
+   dendrogramme dit combien d'individus changent de classe sur la carte (chaque
+   groupe de l'arbre y prend alors la classe majoritaire de ses individus).
+
+Au-delà de `HSTAT_DIST_MAX_N`, les feuilles sont les centres de la
+pré-partition k-means (`kk`) : la légende le dit, et le seuil d'éclaircissement
+des étiquettes se compte sur les feuilles (`length(tree$order)`), plus sur les
+individus. La légende du
+dendrogramme revient à la ligne : plus longue que la figure, elle était rognée à
+gauche.
+
+Le test monte le serveur et compare, sur la figure construite, la couleur de
+chaque feuille et de chaque rectangle à celle de sa classe sur la carte ; il
+échoue quand la palette reprend l'ordre des numéros, et quand on retire le
+recoloriage des rectangles. Les deux téléchargements d'image passent par les
+mêmes fonctions.
+
+### Le nombre de clusters n'a pas de plafond fixe (1.78.6)
+
+Demandé à l'écran : selon les études, il faut parfois bien plus de dix groupes.
+Le champ « Nombre de clusters » perd son `max = 10`, et `HCPC()` reçoit `max`
+au moins égal au nombre demandé (il limite sinon ses classes à 10 ou n/2).
+`hstat_hcpc_nb_classes()` (`R/utils.R`) garde la seule borne réelle : une
+partition de n éléments a au plus n − 1 classes — n individus, ou n centres de
+la pré-partition k-means. Un nombre ramené à cette borne est annoncé.
+
+Le test de la règle « une borne serveur reprend celle du champ » ne s'applique
+plus à ce champ : il n'a pas de plafond, et la lecture passe par l'aide. Vérifié
+au navigateur à 25 groupes, dendrogramme et carte concordants.
+
+### Le nombre de groupes se détermine aussi par la méthode de Ward (1.79.0)
+
+Demandé à l'écran. « Nombre de groupes » offre deux choix : **Nombre choisi**
+(le champ, défaut) ou **Méthode de Ward (saut d'inertie)**. Le second retient,
+entre 2 et le « Nombre maximal de groupes examinés » (10 par défaut, sans
+plafond fixe), le k qui minimise
+intra(k) / intra(k − 1) : la fusion suivante ferait le plus grand saut
+d'inertie intra-classe.
+
+**Le critère se calcule dans HStat, jamais par `nb.clust = -1`.** C'est la CI
+qui l'a montré : sous FactoMineR 2.18 (dont `HCPC()` emploie l'indice de
+Krzanowski-Lai plutôt que le rapport des inerties), `nb.clust = -1` retenait
+**6** groupes sur un jeu qui en porte nettement 3, alors que la même version
+installée ici en retenait 3. Le choix automatique dépend donc de plus que la
+version : la « méthode de Ward » ne doit pas lui être confiée. `hstat_hcpc_ward_k()`
+(`R/utils.R`) lit les inerties intra-classes de HCPC (`call$t$within`, qui ne
+dépendent que de l'arbre de Ward), choisit k, puis HCPC est relancée avec ce
+nombre — une seule fois de plus, et seulement si k ou la consolidation
+l'exigent.
+
+Le résultat porte `attr(, "hstat_ward_max")` : le dendrogramme l'écrit en
+sous-titre, une notification annonce le nombre retenu. Le graphique des
+hauteurs de fusion prend la même fonction pour sa « coupure suggérée » ; il
+prenait `which.max(diff(hauteurs))`, des sauts négatifs puisque les hauteurs
+décroissent, donc le plus petit saut.
+
+Le test pose trois groupes nets, saisit 6 dans le champ du nombre fixe et exige
+3 en mode Ward, recalcule le critère à part, et vérifie que la coupure suggérée
+des hauteurs est la même ; repasser en « Nombre choisi » rend 6 groupes. La
+mutation qui ignore le mode Ward le fait échouer.
+
+Une assertion de 1.78.5 cherchait `consol = consol)` dans le source : l'appel
+continue depuis 1.78.6 (`min = 2, max = …`), et la CI l'a signalée. Elle porte
+désormais sur l'appel `lancer(nbclust, consol)` (1.79.1). Le calcul du critère
+dans HStat, et le test qui exige qu'aucun `nb.clust = -1` ne revienne, datent de
+1.79.2.

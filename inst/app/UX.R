@@ -752,7 +752,7 @@ ui <- shinydashboard::dashboardPage(
                       shiny::div(class = "mv-cat-group mv-grp-quanti", shiny::tags$span(class="mv-grp-dot"), "Quantitatives", shiny::tags$span(class="mv-grp-count", "9")),
                       shiny::div(class = "mv-cat-list",
                         .mv_cat_item("Analyse en Composantes Principales (ACP)", "Réduit p variables corrélées en composantes orthogonales."),
-                        .mv_cat_item("Classification Hiérarchique sur Composantes Principales (HCPC)", "Dendrogramme consolidé par k-means sur composantes."),
+                        .mv_cat_item("Classification Hiérarchique sur Composantes Principales (HCPC)", "Dendrogramme sur composantes, consolidation k-means facultative."),
                         .mv_cat_item("Analyse Factorielle Discriminante (AFD)", "Sépare des groupes connus par combinaisons discriminantes."),
                         .mv_cat_item("Classification k-means (partitionnement)", "Partitionne n individus en k groupes homogènes."),
                         .mv_cat_item("Analyse Factorielle Exploratoire (AFE)", "Découvre les facteurs latents sous-jacents aux variables."),
@@ -1253,7 +1253,21 @@ ui <- shinydashboard::dashboardPage(
                     
                                         shiny::fluidRow(
                                           shiny::column(4,
-                                                 shiny::numericInput("hcpcClusters", "Nombre de clusters :", value = 3, min = 2, max = 10)
+                                                 shiny::radioButtons("hcpcNbMethode", "Nombre de groupes :",
+                                                                     choices = c("Nombre choisi" = "fixe",
+                                                                                 "Méthode de Ward (saut d'inertie)" = "ward"),
+                                                                     selected = "fixe"),
+                                                 shiny::conditionalPanel(
+                                                   condition = "input.hcpcNbMethode != 'ward'",
+                                                   shiny::numericInput("hcpcClusters", "Nombre de clusters :", value = 3, min = 2, step = 1)
+                                                 ),
+                                                 shiny::conditionalPanel(
+                                                   condition = "input.hcpcNbMethode == 'ward'",
+                                                   shiny::numericInput("hcpcWardMax", "Nombre maximal de groupes examinés :", value = 10, min = 2, step = 1),
+                                                   shiny::tags$small(class = "text-muted", "Le critère de Ward retient le nombre de groupes après lequel la fusion suivante ferait le plus grand saut d'inertie intra-classe.")
+                                                 ),
+                                                 shiny::checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE),
+                                                 shiny::tags$small(class = "text-muted", "La consolidation déplace des individus après la coupe de l'arbre : le dendrogramme montre alors les groupes d'avant, et la carte ceux d'après.")
                                           ),
                                           shiny::column(4,
                                                  shiny::checkboxInput("hcpcUseMeans", shiny::tagList(shiny::icon("layer-group"), " Classer les moyennes par groupe"), value = FALSE),

@@ -1608,7 +1608,9 @@ server <- function(input, output, session) {
     shiny::req(values$filteredData)
     
     n_obs <- nrow(values$filteredData)
-    k     <- as.integer(round(hstat_borne_client(input$hcpcClusters, 3, 2, 10)))
+    k     <- if (identical(input$hcpcNbMethode, "ward"))
+               hstat_hcpc_nb_classes(input$hcpcWardMax, n_obs, defaut = 10)
+             else hstat_hcpc_nb_classes(input$hcpcClusters, n_obs)
     
     n_comp_retained <- tryCatch({
       res <- pcaResultReactive()
@@ -2713,8 +2715,8 @@ server <- function(input, output, session) {
 
   hcpcResultReactive <- shiny::reactive({
     shiny::req(mv_launch$hcpc)
-    nbclust <- if (!is.null(input$hcpcClusters) && !is.na(input$hcpcClusters) &&
-                   input$hcpcClusters >= 2) input$hcpcClusters else -1
+    # Sans consolidation, les groupes du dendrogramme sont ceux de la carte.
+    consol <- isTRUE(input$hcpcConsol)
     use_means <- isTRUE(input$hcpcUseMeans) &&
       !is.null(input$hcpcMeansGroup) && nzchar(input$hcpcMeansGroup)
     tryCatch({
@@ -2741,16 +2743,46 @@ server <- function(input, output, session) {
         res.pca <- pcaResultReactive()
         shiny::req(res.pca)
       }
-      # nb.clust = -1 -> HCPC choisit automatiquement le nombre de classes Gros
-      # volumes : HCPC fait une CAH (O(n^2)) sur tous les individus.
+      # Gros volumes : HCPC fait une CAH (O(n^2)) sur tous les individus ; au-dela
+      # de HSTAT_DIST_MAX_N, une pre-partition k-means (sans consolidation).
       n_ind <- nrow(res.pca$ind$coord)
-      res.hcpc <- if (n_ind > HSTAT_DIST_MAX_N) {
+      n_feuilles <- if (n_ind > HSTAT_DIST_MAX_N) min(1000L, n_ind) else n_ind
+      # Nombre choisi, ou critere de Ward : entre 2 et le maximum examine, le k
+      # qui minimise intra(k) / intra(k - 1). Il est calcule ici et non par le
+      # critere automatique de HCPC, que FactoMineR 2.18 a remplace par l'indice
+      # de Krzanowski-Lai.
+      ward <- identical(input$hcpcNbMethode, "ward")
+      champ <- if (ward) input$hcpcWardMax else input$hcpcClusters
+      defaut <- if (ward) 10 else 3
+      nbclust <- hstat_hcpc_nb_classes(champ, n_feuilles, defaut = defaut)
+      demande <- hstat_hcpc_nb_classes(champ, defaut = defaut)
+      if (demande > nbclust)
+        shiny::showNotification(trf("Nombre de clusters ramené à %s : la classification porte sur %s éléments.",
+                                    nbclust, n_feuilles), type = "warning", duration = 8)
+      # HCPC limite par defaut ses classes a 10 ou n/2 : on leve cette borne.
+      max_hcpc <- if (ward) nbclust else max(nbclust, min(10L, round(n_feuilles / 2)))
+      grand <- n_ind > HSTAT_DIST_MAX_N
+      if (grand)
         hstat_bigdata_note("Classification (HCPC, pré-partition k-means)",
                            min(1000L, n_ind), n_ind)
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE,
-             kk = min(1000L, n_ind))
+      lancer <- function(k, consolider) {
+        if (grand)
+          FactoMineR::HCPC(res.pca, nb.clust = k, graph = FALSE,
+                           kk = min(1000L, n_ind), consol = FALSE, min = 2, max = max_hcpc)
+        else
+          FactoMineR::HCPC(res.pca, nb.clust = k, graph = FALSE, consol = consolider,
+                           min = 2, max = max_hcpc)
+      }
+      if (ward) {
+        essai <- lancer(2L, FALSE)
+        nbclust <- hstat_hcpc_ward_k(essai$call$t$within, max_hcpc)
+        res.hcpc <- if (nbclust == 2L && !consol) essai else lancer(nbclust, consol)
+        attr(res.hcpc, "hstat_ward_max") <- max_hcpc
+        shiny::showNotification(trf("Méthode de Ward : %s groupes retenus (de 2 à %s examinés).",
+                                    length(unique(res.hcpc$data.clust$clust)), max_hcpc),
+                                type = "message", duration = 6, id = "hcpc_ward_notif")
       } else {
-        FactoMineR::HCPC(res.pca, nb.clust = nbclust, graph = FALSE)
+        res.hcpc <- lancer(nbclust, consol)
       }
       return(res.hcpc)
     }, error = function(e) {
@@ -2941,6 +2973,10 @@ server <- function(input, output, session) {
   }
 
   createHcpcDendPlot <- function(res.hcpc) {
+    # Groupes de l'arbre dans la numerotation de la carte, lus avant le
+    # renommage des feuilles.
+    grp <- hstat_hcpc_groupes_dendro(res.hcpc)
+    ward_max <- attr(res.hcpc, "hstat_ward_max")
     res.hcpc <- .hcpc_apply_label_source(res.hcpc, input$hcpcLabelSource)
     
     dend_title <- if (!is.null(input$hcpcDendTitle) && input$hcpcDendTitle != "") {
@@ -2949,41 +2985,47 @@ server <- function(input, output, session) {
       "Dendrogramme HCPC"
     }
     
-    # Générer les mêmes couleurs que pour la carte des clusters
-    n_clusters <- length(unique(res.hcpc$data.clust$clust))
+    # Couleurs de la carte, dans l'ordre des branches de gauche a droite :
+    # fviz_dend donne palette[1] a la branche de gauche.
+    n_clusters <- grp$k
     cluster_colors <- generate_distinct_colors(n_clusters)
-    
+    pal_dend <- cluster_colors[grp$gauche_droite]
+
     # Taille des labels des feuilles : reglee en POINTS par l'utilisateur (12 a
-    # 24 pt).
+    # 24 pt). Au-dela de HSTAT_DIST_MAX_N, les feuilles sont les centres de la
+    # pre-partition k-means, pas les individus.
     n_individus <- nrow(res.hcpc$data.clust)
+    n_feuilles <- grp$n_feuilles
     dend_lbl_pt <- hstat_lbl_pt(input$hcpcLabelSize)
     cex_labels  <- hstat_lbl_pt2cex(input$hcpcLabelSize)
     # Largeur des branches : valeur du curseur PONDEREE par la densite du
     # dendrogramme.
-    dens_scale <- if (n_individus <= 100) 1
-                  else if (n_individus <= 250) 0.6
-                  else if (n_individus <= 500) 0.4
+    dens_scale <- if (n_feuilles <= 100) 1
+                  else if (n_feuilles <= 250) 0.6
+                  else if (n_feuilles <= 500) 0.4
                   else 0.3
     branch_lwd <- (if (!is.null(input$hcpcBranchWidth)) as.numeric(input$hcpcBranchWidth) else 0.5) * dens_scale
     # Affichage des labels : le choix explicite de l'utilisateur prime ; sinon,
     # ils sont montres automatiquement jusqu'a 60 individus.
     show_labels <- if (!is.null(input$hcpcShowLabels)) isTRUE(input$hcpcShowLabels)
-                   else n_individus <= 60
+                   else n_feuilles <= 60
     # Espace reserve aux labels sous l'arbre.
     track_h <- if (show_labels) min(1.6, 0.8 * max(1, cex_labels / 0.7)) else 0.05
 
     p_dend <- factoextra::fviz_dend(res.hcpc,
                         cex = cex_labels,
                         lwd = branch_lwd,
-                        palette = cluster_colors,
+                        palette = pal_dend,
                         rect = TRUE,
                         rect_fill = TRUE,
-                        rect_border = "jco",
+                        rect_border = pal_dend[1],
                         main = dend_title,
                         sub = "",
                         show_labels = show_labels,
                         labels_track_height = track_h,
                         ggtheme = mv_ggtheme("hcpcDend"))
+
+    p_dend <- hstat_dend_rect_couleurs(p_dend, pal_dend)
 
     # Supprime la legende parasite "lwd" (factoextra mappe parfois lwd sur une
     # echelle) ainsi que tout calque de texte dont l'etiquette vaut "lwd".
@@ -3003,8 +3045,12 @@ server <- function(input, output, session) {
     if (show_labels)
       p_dend <- hstat_apply_label_sizes(p_dend, hstat_lbl_pt2gg(dend_lbl_pt))
 
-    p_dend <- p_dend + 
-      labs(caption = trf("Nombre de clusters : %s", n_clusters)) +
+    legende <- trf("Nombre de clusters : %s", n_clusters)
+    if (!grp$individus)
+      legende <- trf("Nombre de clusters : %s  --  %s feuilles : centres de la pré-partition k-means des %s individus.", n_clusters, n_feuilles, n_individus)
+    else if (isTRUE(grp$deplaces > 0))
+      legende <- trf("Nombre de clusters : %s  --  groupes de l'arbre avant consolidation : %s individus changent de classe sur la carte.", n_clusters, grp$deplaces)
+    p_dend <- p_dend +
       ggplot2::theme(
         axis.text.x = ggplot2::element_blank(),   # l'axe X (index des feuilles) n'a pas de sens
         axis.ticks.x = ggplot2::element_blank(),
@@ -3012,29 +3058,35 @@ server <- function(input, output, session) {
         axis.title.x = ggplot2::element_blank()
       )
     
-    if (!show_labels) {
-      p_dend <- p_dend + 
-        labs(caption = trf("Nombre de clusters : %s  --  Labels masqués (%s individus) : cochez « Afficher les labels » ou consultez les résultats détaillés.", n_clusters, n_individus))
+    if (!show_labels && grp$individus && !isTRUE(grp$deplaces > 0)) {
+      legende <- trf("Nombre de clusters : %s  --  Labels masqués (%s individus) : cochez « Afficher les labels » ou consultez les résultats détaillés.", n_clusters, n_individus)
     }
     
     # Echantillonnage automatique des labels quand ils sont trop denses pour
     # etre lisibles.
-    if (show_labels && n_individus > 150) {
-      k <- ceiling(n_individus / 120)
+    if (show_labels && n_feuilles > 150) {
+      k <- ceiling(n_feuilles / 120)
       for (i in seq_along(p_dend$layers)) {
         ly <- p_dend$layers[[i]]
         d <- tryCatch(ly$data, error = function(e) NULL)
         if (is.data.frame(d) && all(c("label", "x") %in% names(d)) &&
-            nrow(d) >= n_individus * 0.9) {
+            nrow(d) >= n_feuilles * 0.9) {
           ord <- order(d$x)
           sel <- sort(ord[seq(1, length(ord), by = k)])
           p_dend$layers[[i]]$data <- d[sel, , drop = FALSE]
         }
       }
-      p_dend <- p_dend +
-        labs(caption = trf("Nombre de clusters : %s  --  %s individus : 1 label sur %s affiché pour la lisibilité (affectation complète dans les résultats détaillés).", n_clusters, n_individus, k))
+      if (grp$individus && !isTRUE(grp$deplaces > 0))
+        legende <- trf("Nombre de clusters : %s  --  %s individus : 1 label sur %s affiché pour la lisibilité (affectation complète dans les résultats détaillés).", n_clusters, n_individus, k)
     }
-    
+    # Une legende plus longue que la figure sortirait du cadre.
+    p_dend <- p_dend +
+      ggplot2::labs(caption = paste(strwrap(legende, width = 70), collapse = "\n"))
+    if (!is.null(ward_max))
+      p_dend <- p_dend + ggplot2::labs(subtitle = paste(strwrap(trf(
+        "Nombre de groupes déterminé par la méthode de Ward : %s (de 2 à %s examinés)",
+        n_clusters, ward_max), width = 55), collapse = "\n"))
+
     return(p_dend)
   }
   
@@ -3239,8 +3291,10 @@ server <- function(input, output, session) {
       Hauteur = heights_sub,
       Saut    = c(NA, diff(heights_sub))
     )
-    df_h_valid  <- df_h[!is.na(df_h$Saut), ]
-    best_step   <- df_h_valid$Etape[which.max(df_h_valid$Saut)]
+    # Critere de Ward : le nombre de groupes k qui minimise
+    # intra(k) / intra(k - 1), entre 2 et le maximum examine.
+    best_step   <- hstat_hcpc_ward_k(res.hcpc$call$t$within,
+                                     res.hcpc$call$max %||% 10L)
     n_clust_opt <- best_step
     
     ggplot2::ggplot(df_h, ggplot2::aes(x = Etape, y = Hauteur)) +
@@ -3256,10 +3310,10 @@ server <- function(input, output, session) {
       ggplot2::scale_x_continuous(breaks = 1:n_show) +
       labs(
         title    = "Graphique des indices d'agrégation (hauteurs de fusion)",
-        subtitle = "Un saut important sur la courbe indique le nombre optimal de clusters (règle du coude)",
+        subtitle = "La coupure suggérée suit le critère de Ward : le plus grand saut d'inertie intra-classe",
         x        = "Nombre de clusters (ordre de fusion, de k le plus grand au plus petit)",
         y        = "Hauteur d'agrégation",
-        caption  = "La coupure optimale (point rouge) correspond au plus grand saut entre deux fusions successives."
+        caption  = "Point rouge : le nombre de groupes k qui minimise intra(k) / intra(k - 1)."
       ) +
       mv_ggtheme("hcpcHeights") +
       ggplot2::theme(
