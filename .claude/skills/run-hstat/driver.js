@@ -102,7 +102,7 @@ const ANALYSES = {
     await poser(p, 'visualization-vizType', 'radar'); await sleep(1000);
     await poser(p, 'visualization-vizXVar', 'Traitement');
     await poser(p, 'visualization-vizYVar', ['Rendement', 'Hauteur', 'Masse', 'Dose']);
-    await poser(p, 'visualization-radarStandard', 'minmax');
+    await poser(p, 'visualization-radarStandard', 'groupes');
     await sleep(1500); await idle(p);
     const r = { radar: await etat(p, 'visualization') };
     r.bilan = await p.evaluate(() => (document.getElementById('visualization-radarBilan') || {}).innerText || '');

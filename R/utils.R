@@ -14954,6 +14954,7 @@ HSTAT_RADAR_VARIABLES_MIN <- 3L
 HSTAT_RADAR_GROUPES_MAX <- 50L
 
 HSTAT_RADAR_STANDARDISATIONS <- c(
+  "Adaptée aux groupes : chaque axe va du groupe le plus bas au plus haut" = "groupes",
   "Aucune (unités d'origine)"              = "aucune",
   "Min-max : de 0 à 1"                     = "minmax",
   "Centrée réduite (score z)"              = "z",
@@ -14965,6 +14966,10 @@ HSTAT_RADAR_DISPOSITIONS <- c(
   "Superposés, avec une légende"                                     = "superpose",
   "Côte à côte, un radar par groupe"                                 = "cote"
 )
+
+# L'échelle radiale épouse les valeurs tracées, ou part de zéro (0 à 1, 0 à 100).
+HSTAT_RADAR_ECHELLES <- c("Ajustée aux valeurs tracées" = "ajustee",
+                          "Complète, à partir de zéro"  = "complete")
 
 HSTAT_RADAR_RESUMES <- c("Moyenne du groupe" = "moyenne",
                          "Médiane du groupe" = "mediane")
@@ -15024,9 +15029,15 @@ hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucun
     stop(hstat_refus(trf("« %s » compte %d modalités : un radar en compare au plus %d. Choisissez une variable de groupe moins détaillée.",
                     groupe, nlevels(g), HSTAT_RADAR_GROUPES_MAX)))
 
+  # Un seul groupe n'a pas d'étendue entre groupes : l'axe se règle alors sur
+  # les observations.
+  par_groupes <- identical(standardisation, "groupes") && nlevels(g) > 1L
+  std_obs <- if (identical(standardisation, "groupes")) {
+    if (par_groupes) "aucune" else "minmax"
+  } else standardisation
   constantes <- character(0)
   std <- lapply(vars, function(v) {
-    s <- .hstat_radar_std(num[[v]], standardisation)
+    s <- .hstat_radar_std(num[[v]], std_obs)
     if (isTRUE(s$constante)) constantes <<- c(constantes, v)
     s$x
   })
@@ -15043,6 +15054,18 @@ hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucun
                N = vapply(levels(g), function(k) sum(ok & g == k & is.finite(num[[v]])), numeric(1)),
                stringsAsFactors = FALSE, row.names = NULL)
   })
+  if (par_groupes) {
+    lignes <- lapply(lignes, function(l) {
+      v <- l$Valeur[is.finite(l$Valeur)]
+      if (length(v) && diff(range(v)) > 0) {
+        l$Valeur <- (l$Valeur - min(v)) / diff(range(v))
+      } else {
+        constantes <<- c(constantes, l$Variable[1])
+        l$Valeur <- ifelse(is.finite(l$Valeur), 0.5, NA_real_)
+      }
+      l
+    })
+  }
   rd <- do.call(rbind, lignes)
   rd$Groupe <- factor(rd$Groupe, levels = levels(g))
   rd$Variable <- factor(rd$Variable, levels = vars)
@@ -15061,7 +15084,11 @@ hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucun
     notes <- c(notes, trf("%d ligne(s) sans groupe écartée(s).", ecartees))
   if (length(constantes))
     notes <- c(notes, trf("Variable(s) constante(s), sans écart à standardiser : %s.",
-                          paste(constantes, collapse = ", ")))
+                          paste(unique(constantes), collapse = ", ")))
+  if (par_groupes)
+    notes <- c(notes, tr("Chaque axe va du groupe le plus bas (centre) au groupe le plus haut (bord) : la forme compare les groupes sur chaque variable, pas les variables entre elles."))
+  if (identical(standardisation, "groupes") && !par_groupes)
+    notes <- c(notes, tr("Un seul groupe : chaque axe va de la plus petite à la plus grande observation."))
   if (identical(standardisation, "aucune")) {
     ordres <- vapply(vars, function(v) {
       a <- abs(num[[v]][is.finite(num[[v]])])
@@ -15071,7 +15098,8 @@ hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucun
     if (sum(is.finite(ordres)) >= 2 && diff(range(ordres, na.rm = TRUE)) >= 1)
       notes <- c(notes, tr("Les variables n'ont pas le même ordre de grandeur : la plus grande écrase les autres sur un axe commun. Choisissez une standardisation."))
   }
-  attr(rd, "radar") <- list(disposition = effective, standardisation = standardisation,
+  attr(rd, "radar") <- list(disposition = effective,
+                            standardisation = if (identical(std_obs, "minmax")) "minmax" else standardisation,
                             resume = resume, n_groupes = n_g, groupe = groupe,
                             notes = notes)
   rd
@@ -15106,21 +15134,27 @@ hstat_radar_groupes <- function(rd, label_map = NULL, ordre = NULL) {
 hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
                              taille_point = 2, taille_texte = 3.5,
                              montrer_valeurs = FALSE, decimales = 2,
-                             n_graduations = 4) {
+                             n_graduations = 4, echelle = "ajustee") {
   meta <- attr(rd, "radar")
   vars <- levels(rd$Variable)
   k <- length(vars)
   valeurs <- rd$Valeur[is.finite(rd$Valeur)]
   if (!length(valeurs))
     stop(hstat_refus(tr("Aucune valeur calculable : les groupes n'ont aucune observation numérique.")))
-  bas <- if (min(valeurs) >= 0) 0 else min(valeurs)
-  haut <- max(valeurs)
-  # Une échelle standardisée a ses bornes : 0 à 1, ou jusqu'à 100 % du maximum.
-  if (identical(meta$standardisation, "minmax")) { bas <- 0; haut <- 1 }
-  if (identical(meta$standardisation, "pmax")) haut <- 100
+  if (identical(echelle, "complete")) {
+    bas <- if (min(valeurs) >= 0) 0 else min(valeurs)
+    haut <- max(valeurs)
+    # Une échelle standardisée a ses bornes : 0 à 1, ou jusqu'à 100 % du maximum.
+    if (meta$standardisation %in% c("minmax", "groupes")) { bas <- 0; haut <- 1 }
+    if (identical(meta$standardisation, "pmax")) haut <- 100
+  } else {
+    # Ajustée : le centre et le bord sont les graduations qui encadrent les
+    # valeurs tracées, si bien que les polygones occupent tout le cadre.
+    bas <- min(valeurs); haut <- max(valeurs)
+  }
   if (haut <= bas) haut <- bas + 1
+  # pretty() encadre les valeurs : la plus petite reste au-dessus du centre.
   graduations <- pretty(c(bas, haut), n = n_graduations)
-  graduations <- graduations[graduations >= bas - 1e-12]
   bas <- min(graduations); haut <- max(graduations)
   rayon <- function(v) (v - bas) / (haut - bas)
 

@@ -176,8 +176,10 @@ mod_viz_ui <- function(id) {
                           "Un seul polygone : l'ensemble des observations, sans groupe", value = FALSE),
                         shiny::selectInput(ns("radarStandard"),
                           "Standardisation des variables :",
-                          choices = HSTAT_RADAR_STANDARDISATIONS, selected = "minmax"),
-                        shiny::helpText("Les variables exprimées dans des unités différentes ne se comparent sur un même axe qu'une fois standardisées. La standardisation porte sur toutes les observations de la variable, avant le résumé par groupe."),
+                          choices = HSTAT_RADAR_STANDARDISATIONS, selected = "groupes"),
+                        shiny::selectInput(ns("radarEchelle"), "Échelle radiale :",
+                          choices = HSTAT_RADAR_ECHELLES, selected = "ajustee"),
+                        shiny::helpText("Les variables exprimées dans des unités différentes ne se comparent sur un même axe qu'une fois standardisées. « Adaptée aux groupes » étire chaque axe du groupe le plus bas au groupe le plus haut, pour que la forme épouse les données ; les autres standardisations portent sur toutes les observations, avant le résumé par groupe."),
                         shiny::fluidRow(
                           shiny::column(6, shiny::selectInput(ns("radarResume"), "Résumé par groupe :",
                             choices = HSTAT_RADAR_RESUMES, selected = "moyenne")),
@@ -3144,7 +3146,7 @@ mod_viz_server <- function(id, values) {
                hstat_cols_pretes(values$filteredData, c(input$vizXVar, input$vizYVar)))
     groupe <- if (isTRUE(input$radarSansGroupe)) NULL else input$vizXVar
     rd <- hstat_radar_donnees(values$filteredData, input$vizYVar, groupe,
-                              standardisation = input$radarStandard %||% "minmax",
+                              standardisation = input$radarStandard %||% "groupes",
                               resume = input$radarResume %||% "moyenne",
                               disposition = input$radarDisposition %||% "auto")
     if (!is.null(groupe))
@@ -3158,7 +3160,8 @@ mod_viz_server <- function(id, values) {
                      epaisseur = input$lineWidth %||% 0.8,
                      taille_point = input$pointSize %||% 2,
                      montrer_valeurs = isTRUE(input$radarValeurs),
-                     decimales = hstat_borne_client(input$radarDecimales, 2, 0, 6))
+                     decimales = hstat_borne_client(input$radarDecimales, 2, 0, 6),
+                     echelle = if (identical(input$radarEchelle, "complete")) "complete" else "ajustee")
   }
 
   # Ce que la figure a fait de la demande se dit sous les réglages.

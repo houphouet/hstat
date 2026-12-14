@@ -29290,7 +29290,7 @@ test_that("le radar standardise, résume par groupe et bascule au-delà de 7 gro
   expect_error(hstat_radar_donnees(d, c("masse", "taille"), "G"), class = "hstat_refus")
 
   # La figure se construit : polygones superposés avec légende, ou facettes.
-  p <- hstat_radar_plot(rd)
+  p <- hstat_radar_plot(rd, echelle = "complete")
   b <- ggplot2::ggplot_build(p)
   expect_false(inherits(p$facet, "FacetWrap"))
   expect_true(any(vapply(p$layers, function(l) inherits(l$geom, "GeomPolygon"), logical(1))))
@@ -29303,7 +29303,7 @@ test_that("le radar standardise, résume par groupe et bascule au-delà de 7 gro
   expect_equal(range(anneaux), c(0, 1))
   # Données groupées sous 0,5 : l'anneau extérieur reste 1, jamais 0,6.
   petit <- rd; petit$Valeur <- petit$Valeur / 2
-  expect_equal(max(hstat_radar_plot(petit)$layers[[1]]$data$anneau), 1)
+  expect_equal(max(hstat_radar_plot(petit, echelle = "complete")$layers[[1]]$data$anneau), 1)
 
   # Rendu interactif : une entrée de légende par groupe, pas une de plus pour
   # les points.
@@ -29337,6 +29337,16 @@ test_that("l'onglet Visualisation trace un radar par groupe", {
     expect_setequal(levels(radar_donnees()$Groupe), c("setosa", "versicolor", "virginica"))
     expect_false(identical(p$theme$legend.position, "none"))
     invisible(ggplot2::ggplot_build(p))
+    # L'échelle radiale choisie atteint la figure.
+    # En pourcentage du maximum, les trois variables de sépales et de pétales
+    # descendent à 21 % : l'échelle complète part de 0, l'ajustée de 20.
+    session$setInputs(vizYVar = c("Sepal.Length", "Sepal.Width", "Petal.Length"),
+                      radarStandard = "pmax", radarEchelle = "complete")
+    expect_equal(range(createPlot()$layers[[1]]$data$anneau), c(0, 100))
+    session$setInputs(radarEchelle = "ajustee")
+    expect_gt(min(createPlot()$layers[[1]]$data$anneau), 0)
+    session$setInputs(vizYVar = c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width"),
+                      radarStandard = "minmax")
     # Le résumé par médiane change les valeurs tracées.
     m1 <- radar_donnees()$Brut
     session$setInputs(radarResume = "mediane")
@@ -29355,4 +29365,55 @@ test_that("l'onglet Visualisation trace un radar par groupe", {
     session$setInputs(radarSansGroupe = TRUE, radarDisposition = "auto")
     expect_equal(nlevels(radar_donnees()$Groupe), 1L)
   })
+})
+
+test_that("le radar adapté aux groupes épouse les données", {
+  set.seed(2)
+  d <- data.frame(G = rep(c("A", "B", "C", "D"), each = 25))
+  k <- as.integer(factor(d$G))
+  d$rendement <- stats::rnorm(100, 50 + c(0, 2, 4, 1)[k], 10)
+  d$hauteur <- stats::rnorm(100, 120 - c(0, 5, 2, 8)[k], 15)
+  d$masse <- stats::rnorm(100, 3 + c(0.2, 0, 0.4, 0.1)[k], 0.8)
+  vars <- c("rendement", "hauteur", "masse")
+
+  # Chaque axe va du groupe le plus bas (0) au plus haut (1), dans l'ordre des
+  # moyennes ; le résumé en unités d'origine ne change pas.
+  rg <- hstat_radar_donnees(d, vars, "G", "groupes")
+  for (v in vars) {
+    x <- rg$Valeur[rg$Variable == v]
+    m <- as.numeric(tapply(d[[v]], d$G, mean))
+    expect_equal(range(x), c(0, 1))
+    expect_equal(x, (m - min(m)) / diff(range(m)), tolerance = 1e-12)
+    expect_equal(rg$Brut[rg$Variable == v], m, tolerance = 1e-12)
+  }
+  expect_true(any(grepl("groupe le plus bas", attr(rg, "radar")$notes, fixed = TRUE)))
+  # Sur les observations, les moyennes se tassent au milieu : la forme ne
+  # couvrait qu'une partie de l'axe.
+  rm <- hstat_radar_donnees(d, vars, "G", "minmax")
+  expect_lt(diff(range(rm$Valeur[rm$Variable == "masse"])), 0.5)
+
+  # Une variable égale d'un groupe à l'autre se pose au milieu, et c'est dit.
+  d$cst <- 7
+  rc <- hstat_radar_donnees(d, c(vars, "cst"), "G", "groupes")
+  expect_equal(unique(rc$Valeur[rc$Variable == "cst"]), 0.5)
+  expect_true(any(grepl("cst", attr(rc, "radar")$notes, fixed = TRUE)))
+
+  # Un seul groupe n'a pas d'étendue entre groupes : retombe sur les
+  # observations, et le dit.
+  r1 <- hstat_radar_donnees(d, vars, NULL, "groupes")
+  expect_identical(attr(r1, "radar")$standardisation, "minmax")
+  expect_true(any(grepl("Un seul groupe", attr(r1, "radar")$notes, fixed = TRUE)))
+
+  # Échelle ajustée : le cadre encadre les valeurs tracées au lieu de 0 à 1 ;
+  # aucune valeur ne passe sous le centre ni au-delà du bord.
+  pa <- hstat_radar_plot(rm, echelle = "ajustee")
+  pc <- hstat_radar_plot(rm, echelle = "complete")
+  an <- range(pa$layers[[1]]$data$anneau)
+  expect_equal(range(pc$layers[[1]]$data$anneau), c(0, 1))
+  expect_gt(an[1], 0)
+  expect_true(all(rm$Valeur >= an[1] - 1e-12 & rm$Valeur <= an[2] + 1e-12))
+  # Des scores z négatifs restent au-dessus du centre.
+  rz <- hstat_radar_donnees(d, vars, "G", "z")
+  az <- range(hstat_radar_plot(rz)$layers[[1]]$data$anneau)
+  expect_true(all(rz$Valeur >= az[1] - 1e-12))
 })

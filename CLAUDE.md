@@ -13723,3 +13723,30 @@ résumé ignoré, noms de l'axe X ignorés, échelle min-max calée sur les donn
 
 Piège rencontré : `hstat_refus()` construit la condition, il ne la lève pas —
 on écrit `stop(hstat_refus(...))`.
+
+### La forme épouse les données (1.82.0)
+
+Demandé à l'écran : que le radar « prenne toutes les formes selon les données ».
+Standardisées sur **toutes les observations**, les moyennes de groupe se tassent
+au milieu de l'axe — mesuré : sur un essai à quatre groupes proches, la masse
+ne couvrait que 0,1 de l'échelle 0-1 —, et tous les polygones avaient la même
+silhouette. Deux réglages, chacun testé :
+
+1. **« Adaptée aux groupes »** (`groupes`, standardisation par défaut) : chaque
+   axe va du groupe le plus bas (centre) au plus haut (bord), calculé **après**
+   le résumé par groupe. La forme compare les groupes sur chaque variable, pas
+   les variables entre elles, et la note le dit. Une variable égale d'un groupe
+   à l'autre se pose au milieu et est nommée ; un seul groupe retombe sur le
+   min-max des observations, et c'est dit. `Brut` garde les unités d'origine.
+2. **« Échelle radiale »** (`HSTAT_RADAR_ECHELLES`) : « ajustée » (défaut) fait
+   encadrer les valeurs tracées par les graduations de `pretty()`, si bien que
+   les polygones occupent tout le cadre ; « complète » garde l'échelle d'avant
+   (0 à 1, 0 à 100, ou à partir de zéro).
+
+Défaut trouvé en chemin, il existait avant : les graduations étaient filtrées
+sous la plus petite valeur (`graduations >= bas`), si bien que le centre
+pouvait passer **au-dessus** d'un score z négatif, et le point sortait vers le
+côté opposé. `pretty()` encadre déjà les valeurs : le filtre est retiré. Trois
+mutations sont attrapées (standardisation par groupes ignorée, échelle ajustée
+ignorée, filtre remis), et une quatrième dans le module (réglage d'échelle non
+transmis).
