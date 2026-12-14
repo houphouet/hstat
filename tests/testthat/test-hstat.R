@@ -29417,3 +29417,74 @@ test_that("le radar adapté aux groupes épouse les données", {
   az <- range(hstat_radar_plot(rz)$layers[[1]]$data$anneau)
   expect_true(all(rz$Valeur >= az[1] - 1e-12))
 })
+
+test_that("le radar porte autant de variables qu'on veut et superpose au plus 7 groupes", {
+  # 12 paramètres et 6 groupes : superposés, un axe par paramètre.
+  params <- c("Rendement_t_ha", "Hauteur_cm", "Biomasse_g", "Nb_capsules",
+              "Poids_capsule_g", "Fibre_pct", "Longueur_fibre_mm", "Micronaire",
+              "Tenacite_g_tex", "Jours_floraison", "Degats_pct", "Chlorophylle_SPAD")
+  jeu <- function(k, vars = params) {
+    set.seed(12)
+    d <- data.frame(Variete = rep(sprintf("Variete_%s", LETTERS[seq_len(k)]), each = 10))
+    for (v in vars) d[[v]] <- stats::rnorm(nrow(d), mean = seq_len(k)[as.integer(factor(d$Variete))] * 10 + nchar(v))
+    d
+  }
+  r6 <- hstat_radar_donnees(jeu(6), params, "Variete", standardisation = "groupes")
+  m6 <- attr(r6, "radar")
+  expect_identical(m6$disposition, "superpose")
+  expect_identical(nlevels(r6$Groupe), 6L)
+  expect_identical(levels(r6$Variable), params)
+  p6 <- hstat_radar_plot(r6)
+  expect_s3_class(p6$facet, "FacetNull")
+  invisible(ggplot2::ggplot_build(p6))
+  libelle <- function(p) {
+    for (l in p$layers) if ("label" %in% names(l$data) && all(params %in% gsub("\n", "", l$data$label)))
+      return(l)
+    NULL
+  }
+  l6 <- libelle(p6)
+  expect_false(is.null(l6))
+  expect_length(l6$data$label, 12L)
+  expect_identical(hstat_radar_hauteur(r6, largeur = 675), 600L)
+
+  # 9 groupes : un radar par groupe, côte à côte, sur une seule figure.
+  r9 <- hstat_radar_donnees(jeu(9), params, "Variete", standardisation = "groupes")
+  expect_identical(attr(r9, "radar")$disposition, "cote")
+  p9 <- hstat_radar_plot(r9)
+  expect_s3_class(p9$facet, "FacetWrap")
+  expect_identical(p9$facet$params$ncol, 3)
+  b9 <- ggplot2::ggplot_build(p9)
+  expect_identical(length(unique(b9$layout$layout$PANEL)), 9L)
+  expect_identical(hstat_radar_theme(cote = TRUE)$legend.position, "none")
+  # Côte à côte, les noms longs reviennent à la ligne et le texte rapetisse.
+  l9 <- libelle(p9)
+  expect_true(any(grepl("\n", l9$data$label, fixed = TRUE)))
+  expect_lt(l9$aes_params$size, l6$aes_params$size)
+  # Le cadre interactif grandit avec le nombre de rangées.
+  h9 <- hstat_radar_hauteur(r9, largeur = 675)
+  expect_gt(h9, 600L)
+  r16 <- hstat_radar_donnees(jeu(16), params, "Variete")
+  expect_gt(hstat_radar_hauteur(r16, largeur = 675), h9)
+  expect_true(is.integer(hstat_radar_hauteur(r9, largeur = NA)))
+
+  # Aucune limite sur le nombre de variables.
+  v40 <- sprintf("P%02d", 1:40)
+  r40 <- hstat_radar_donnees(jeu(4, v40), v40, "Variete")
+  expect_identical(nlevels(r40$Variable), 40L)
+  invisible(ggplot2::ggplot_build(hstat_radar_plot(r40)))
+
+  # Le retour à la ligne coupe aux séparateurs et laisse un nom court intact.
+  expect_identical(.hstat_radar_coupe("Fibre_pct"), "Fibre_pct")
+  expect_true(grepl("\n", .hstat_radar_coupe("Longueur_fibre_mm"), fixed = TRUE))
+  expect_identical(gsub("\n", "", .hstat_radar_coupe("Longueur_fibre_mm")), "Longueur_fibre_mm")
+
+  # Le sélecteur des variables Y ne plafonne pas leur nombre.
+  d <- jeu(6)
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d,
+                                storedLevelLabels = list(), customXOrder = NULL)
+  shiny::testServer(mod_viz_server, args = list(values = vals), {
+    html <- as.character(output$vizYVarSelect$html)
+    expect_true(grepl("vizYVar", html, fixed = TRUE))
+    expect_false(grepl("maxItems", html, fixed = TRUE))
+  })
+})

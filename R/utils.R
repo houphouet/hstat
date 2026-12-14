@@ -15105,6 +15105,23 @@ hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucun
   rd
 }
 
+# Côte à côte, chaque radar est petit : un nom long revient à la ligne sur ses
+# séparateurs (« _ », espace, « . », « - »), qui restent écrits en fin de ligne.
+.hstat_radar_coupe <- function(x, largeur = 12L) {
+  vapply(as.character(x), function(lab) {
+    if (nchar(lab) <= largeur) return(lab)
+    mots <- regmatches(lab, gregexpr("[^_ .-]+[_ .-]*", lab))[[1]]
+    if (length(mots) < 2L) return(lab)
+    lignes <- character(0); cour <- ""
+    for (m in mots) {
+      if (nzchar(cour) && nchar(cour) + nchar(trimws(m)) > largeur) {
+        lignes <- c(lignes, trimws(cour)); cour <- m
+      } else cour <- paste0(cour, m)
+    }
+    paste(c(lignes, trimws(cour)), collapse = "\n")
+  }, character(1), USE.NAMES = FALSE)
+}
+
 # Les groupes prennent les noms et l'ordre choisis pour l'axe X dans l'onglet.
 hstat_radar_groupes <- function(rd, label_map = NULL, ordre = NULL) {
   g <- rd$Groupe
@@ -15171,16 +15188,22 @@ hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
   }))
   bout <- .hstat_radar_xy(1, seq_len(k), k)
   rayons <- data.frame(x = 0, y = 0, xend = bout$x, yend = bout$y)
+  cote <- identical(meta$disposition, "cote")
+  n_g <- nlevels(rd$Groupe)
+  # Côte à côte, le texte rétrécit avec le nombre de radars par ligne et
+  # d'axes, et les noms longs reviennent à la ligne.
+  ncol_f <- if (cote) ceiling(sqrt(n_g)) else 1L
+  reduc <- min(1, 2 / ncol_f) * min(1, sqrt(8 / k))
+  taille_var <- taille_texte * if (cote) max(reduc, 0.45) else min(1, sqrt(10 / k))
+  noms_axes <- if (cote) .hstat_radar_coupe(vars) else vars
   lab <- .hstat_radar_xy(1.13, seq_len(k), k)
-  etiquettes <- data.frame(x = lab$x, y = lab$y, label = vars,
+  etiquettes <- data.frame(x = lab$x, y = lab$y, label = noms_axes,
                            hjust = ifelse(abs(cos(lab$angle)) < 0.2, 0.5,
                                           ifelse(cos(lab$angle) > 0, 0, 1)))
   echelle <- .hstat_radar_xy(rayon(graduations), 1L, k)
   echelle <- data.frame(x = echelle$x + 0.02, y = echelle$y,
                         label = format(graduations, trim = TRUE, drop0trailing = TRUE))
 
-  cote <- identical(meta$disposition, "cote")
-  n_g <- nlevels(rd$Groupe)
   if (is.null(couleurs) || length(couleurs) < n_g) couleurs <- hstat_couleurs_series(n_g)
   couleurs <- stats::setNames(couleurs[seq_len(n_g)], levels(rd$Groupe))
 
@@ -15191,10 +15214,10 @@ hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
                                                       xend = .data$xend, yend = .data$yend),
                           colour = "grey80", linewidth = 0.35) +
     ggplot2::geom_text(data = echelle, ggplot2::aes(x = .data$x, y = .data$y, label = .data$label),
-                       hjust = 0, vjust = -0.3, size = taille_texte * 0.8, colour = "grey45") +
+                       hjust = 0, vjust = -0.3, size = taille_var * 0.8, colour = "grey45") +
     ggplot2::geom_text(data = etiquettes, ggplot2::aes(x = .data$x, y = .data$y, label = .data$label,
                                                        hjust = .data$hjust),
-                       size = taille_texte, fontface = "bold", colour = "grey20") +
+                       size = taille_var, fontface = "bold", colour = "grey20", lineheight = 0.9) +
     ggplot2::geom_polygon(data = poly, ggplot2::aes(x = .data$x, y = .data$y, group = .data$Groupe,
                                                     colour = .data$Groupe, fill = .data$Groupe),
                           alpha = alpha, linewidth = epaisseur) +
@@ -15202,7 +15225,7 @@ hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
     # points sous la même entrée de légende au lieu d'en ajouter une par groupe.
     ggplot2::geom_point(data = poly, ggplot2::aes(x = .data$x, y = .data$y, colour = .data$Groupe,
                                                   fill = .data$Groupe),
-                        shape = 21, size = taille_point) +
+                        shape = 21, size = taille_point * if (cote) max(reduc, 0.6) else 1) +
     ggplot2::scale_colour_manual(values = couleurs, name = meta$groupe %||% NULL, drop = FALSE) +
     ggplot2::scale_fill_manual(values = couleurs, name = meta$groupe %||% NULL, drop = FALSE) +
     ggplot2::coord_equal(xlim = c(-1.45, 1.45), ylim = c(-1.25, 1.25), clip = "off")
@@ -15210,11 +15233,25 @@ hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
     poly$etiquette <- formatC(poly$Brut, format = "f", digits = max(0L, as.integer(decimales)))
     p <- p + ggplot2::geom_text(data = poly, ggplot2::aes(x = .data$x * 1.06, y = .data$y * 1.06,
                                                           label = .data$etiquette, colour = .data$Groupe),
-                                size = taille_texte * 0.8, show.legend = FALSE)
+                                size = taille_var * 0.8, show.legend = FALSE)
   }
-  if (cote) p <- p + ggplot2::facet_wrap(~ Groupe)
+  if (cote) p <- p + ggplot2::facet_wrap(~ Groupe, ncol = ncol_f)
   attr(p, "radar") <- meta
   p
+}
+
+# Hauteur du cadre interactif : côte à côte, chaque rangée de radars prend la
+# place d'un radar carré de la largeur d'une colonne ; superposés, la hauteur
+# d'origine suffit.
+hstat_radar_hauteur <- function(rd, largeur = NULL, base = 600L) {
+  m <- attr(rd, "radar")
+  if (is.null(m) || !identical(m$disposition, "cote")) return(as.integer(base))
+  n_g <- nlevels(rd$Groupe)
+  ncol_f <- ceiling(sqrt(n_g))
+  rangees <- ceiling(n_g / ncol_f)
+  largeur <- suppressWarnings(as.numeric(largeur)[1])
+  par_rangee <- if (is.finite(largeur) && largeur > 0) largeur / ncol_f * 0.9 + 30 else 280
+  as.integer(max(base, min(rangees * max(220, par_rangee) + 60, 6000)))
 }
 
 # Habillage propre au radar : ni axes cartésiens ni grille, ils n'ont pas de
@@ -15226,7 +15263,9 @@ hstat_radar_theme <- function(cote = FALSE) {
     panel.grid = ggplot2::element_blank(), panel.border = ggplot2::element_blank(),
     # Un fond vide laisserait plotly poser son gris sous les anneaux.
     panel.background = ggplot2::element_rect(fill = "white", colour = NA))
-  if (isTRUE(cote)) t <- t + ggplot2::theme(legend.position = "none")
+  # Côte à côte, chaque radar garde un peu d'air autour de ses libellés.
+  if (isTRUE(cote)) t <- t + ggplot2::theme(legend.position = "none",
+                                             panel.spacing = ggplot2::unit(1.2, "lines"))
   t
 }
 

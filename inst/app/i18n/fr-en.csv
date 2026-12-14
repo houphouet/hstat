@@ -4330,7 +4330,7 @@
 "Importance non disponible pour ce modèle (SVM, kNN, Naïve Bayes n'en fournissent pas nativement).","Importance not available for this model (SVM, kNN, Naive Bayes do not provide it natively)."
 "Info : Personnalisez les étiquettes affichées dans la légende pour les variables Y sélectionnées.","Info: Customise the labels shown in the legend for the selected Y variables."
 "Présentation identique à la console R : directement citable dans un rapport ou vérifiable dans R.","Presentation identical to the R console: directly quotable in a report or verifiable in R."
-"Sélectionnez une ou plusieurs variables Y (jusqu'à 50) pour les superposer sur le même graphique.","Select one or more Y variables (up to 50) to overlay them on the same plot."
+"Sélectionnez une ou plusieurs variables Y, sans limite de nombre (le radar en prend une par axe).","Select one or more Y variables, with no limit on their number (the radar plot takes one per axis)."
 "Une correction de Haldane-Anscombe (+0,5) a été appliquée aux tableaux comportant une case nulle.","A Haldane-Anscombe correction (+0.5) has been applied to the tables containing a zero cell."
 "Volume à prélever dans la mère (Vi) = Vf × Cf ÷ Concentration mère = Volume final ÷ Coefficient^n","Volume to draw from the stock (Vi) = Vf × Cf ÷ Stock concentration = Final volume ÷ Factor^n"
 "Aucune variable concernée : toutes les variables numériques portent au moins une valeur non nulle.","No variable affected: every numeric variable carries at least one non-zero value."

@@ -1268,10 +1268,9 @@ mod_viz_server <- function(id, values) {
                      multiple = TRUE,
                      options = list(
                        placeholder = 'Sélectionnez une ou plusieurs variables...',
-                       maxItems = 50,
                        plugins = list('remove_button')
                      )),
-      shiny::helpText(shiny::icon("info-circle"), "Sélectionnez une ou plusieurs variables Y (jusqu'à 50) pour les superposer sur le même graphique.")
+      shiny::helpText(shiny::icon("info-circle"), "Sélectionnez une ou plusieurs variables Y, sans limite de nombre (le radar en prend une par axe).")
     )
   })
   
@@ -4529,6 +4528,14 @@ mod_viz_server <- function(id, values) {
       }
     )
     if (is.null(plotly_obj)) return(NULL)
+
+    # Côte à côte, le cadre grandit avec le nombre de rangées de radars.
+    hauteur <- if (identical(viz_type, "radar"))
+      tryCatch(hstat_radar_hauteur(radar_donnees(),
+        largeur = session$clientData[[paste0("output_", session$ns("interactivePlot"), "_width")]]), error = function(e) 600L) else 600L
+    shinyjs::runjs(sprintf("(function(){var e=document.getElementById('%s');if(e){e.style.height='%dpx';}})();",
+                           session$ns("interactivePlot"), hauteur))
+    if (hauteur != 600L) plotly_obj <- plotly::layout(plotly_obj, height = hauteur)
     
     # ggplotly convertit geom_boxplot en traces plotly natives SANS reporter le
     # "dodge" de ggplot.

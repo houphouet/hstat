@@ -13750,3 +13750,29 @@ côté opposé. `pretty()` encadre déjà les valeurs : le filtre est retiré. T
 mutations sont attrapées (standardisation par groupes ignorée, échelle ajustée
 ignorée, filtre remis), et une quatrième dans le module (réglage d'échelle non
 transmis).
+
+### Aucune limite de variables, au plus 7 groupes superposés (1.83.0)
+
+Demandé à l'écran, essai à 12 paramètres et 6 groupes à l'appui. Le nombre de
+variables (une par axe) n'a plus de plafond : le sélecteur des Y perd son
+`maxItems = 50`. Celui des groupes superposés reste à 7
+(`HSTAT_RADAR_SUPERPOSE_MAX`) ; au-delà, un radar par groupe, côte à côte, sur
+**une seule** figure (`facet_wrap(ncol = ceiling(sqrt(k)))`).
+
+Trois réglages rendent le côte à côte lisible, chacun testé :
+
+1. **Les noms longs reviennent à la ligne** (`.hstat_radar_coupe()`, sur `_`,
+   espace, point ou tiret) et **le texte rapetisse** avec le nombre de colonnes
+   et d'axes : à 9 radars, « Longueur_fibre_mm » chevauchait son voisin.
+2. **Les points rapetissent** dans la même proportion.
+3. **Le cadre interactif grandit avec les rangées.** `plotlyOutput` est fixé à
+   600 px : neuf radars y tenaient dans des cases de 150 px.
+   `hstat_radar_hauteur()` rend, côte à côte, une rangée par la largeur d'une
+   colonne (lue dans `session$clientData`), et le serveur pose cette hauteur sur
+   le conteneur (`shinyjs::runjs`) et sur la mise en page plotly. Superposés,
+   600 px.
+
+Vérifié au navigateur sur deux jeux d'essai : 12 paramètres × 6 groupes
+(superposés, une légende, 0 erreur) et 12 × 9 (neuf radars, trois rangées,
+0 erreur). Cinq mutations sont attrapées (retour à la ligne retiré, texte non
+réduit, hauteur fixe, une seule colonne, `maxItems` remis).
