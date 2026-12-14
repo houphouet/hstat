@@ -44,7 +44,7 @@ puis `--url http://127.0.0.1:4949/`.
 | Commande | Ce qu'elle fait |
 |---|---|
 | `tour [--tabs a,b] [--click]` | charge `essai.csv`, ouvre chaque onglet, compte erreurs, tableaux et figures, capture `<out>/<onglet>.png`. `--click` clique chaque bouton d'action visible (sauf ceux qui effacent) et rapporte `boutons_cliqués`. |
-| `analyses [--tabs tests,ml]` | analyses réelles : tests (normalité, ANOVA, Kruskal, Welch, ART), post-hoc, ACP, DL50, ML, seuils, diversité, sélection génétique. Capture `<out>/analyse-<onglet>.png`. |
+| `analyses [--tabs tests,ml]` | analyses réelles : tests (normalité, ANOVA, Kruskal, Welch, ART), post-hoc, radar (Visualisation), ACP, DL50, ML, seuils, diversité, sélection génétique. Capture `<out>/analyse-<onglet>.png`. |
 | `eval "<expr JS>"` | évalue une expression dans la page et l'imprime en JSON. |
 
 Options : `--data <csv>` ou `--data none`, `--out <dossier>` (défaut

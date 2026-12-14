@@ -97,6 +97,17 @@ const ANALYSES = {
     for (const b of ['testNormalityRaw', 'testANOVA', 'testKruskal', 'testANOVAWelch', 'testART']) { await clic(p, 'tests-' + b); r[b] = await etat(p, 'tests'); }
     return r;
   },
+  visualization: async p => {
+    // Radar : X = les groupes, au moins trois Y numériques (une par axe), standardisées.
+    await poser(p, 'visualization-vizType', 'radar'); await sleep(1000);
+    await poser(p, 'visualization-vizXVar', 'Traitement');
+    await poser(p, 'visualization-vizYVar', ['Rendement', 'Hauteur', 'Masse', 'Dose']);
+    await poser(p, 'visualization-radarStandard', 'minmax');
+    await sleep(1500); await idle(p);
+    const r = { radar: await etat(p, 'visualization') };
+    r.bilan = await p.evaluate(() => (document.getElementById('visualization-radarBilan') || {}).innerText || '');
+    return r;
+  },
   multiple: async p => {
     await poser(p, 'tests-multiResponse', ['Rendement']); await poser(p, 'tests-multiFactor', ['Traitement', 'Bloc']);
     await clic(p, 'tests-runMultiple'); return { runMultiple: await etat(p, 'multiple') };
@@ -150,7 +161,7 @@ const ANALYSES = {
       await menu(page, tab); await sleep(1000);
       let r; try { r = await ANALYSES[tab](page); } catch (e) { r = { exception: e.message.slice(0, 200) }; }
       await page.screenshot({ path: `${OUT}/analyse-${tab}.png`, fullPage: !!opt('full', false) });
-      const ko = r.exception || Object.values(r).some(enErreur);
+      const ko = r.exception || Object.values(r).some(v => v && v.err && enErreur(v));
       echec = echec || !!ko;
       console.log((ko ? 'ÉCHEC ' : 'ok    ') + tab, JSON.stringify(r).slice(0, 600));
       await viderNotifs(page);

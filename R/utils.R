@@ -14945,6 +14945,257 @@ hstat_volcan_plot <- function(vd, couleurs = c(hausse = "#d7301f",
   p
 }
 
+# Graphique en radar
+# Un polygone par groupe, un axe par variable. Superposés, les groupes se
+# comparent d'un coup d'œil tant qu'ils sont peu nombreux ; au-delà, un radar
+# par groupe, côte à côte.
+HSTAT_RADAR_SUPERPOSE_MAX <- 7L
+HSTAT_RADAR_VARIABLES_MIN <- 3L
+HSTAT_RADAR_GROUPES_MAX <- 50L
+
+HSTAT_RADAR_STANDARDISATIONS <- c(
+  "Aucune (unités d'origine)"              = "aucune",
+  "Min-max : de 0 à 1"                     = "minmax",
+  "Centrée réduite (score z)"              = "z",
+  "Pourcentage du maximum de la variable"  = "pmax"
+)
+
+HSTAT_RADAR_DISPOSITIONS <- c(
+  "Automatique : superposés jusqu'à 7 groupes, côte à côte au-delà" = "auto",
+  "Superposés, avec une légende"                                     = "superpose",
+  "Côte à côte, un radar par groupe"                                 = "cote"
+)
+
+HSTAT_RADAR_RESUMES <- c("Moyenne du groupe" = "moyenne",
+                         "Médiane du groupe" = "mediane")
+
+# Standardise une variable sur TOUTES ses observations, avant le résumé par
+# groupe : les groupes restent comparables entre eux sur une même échelle.
+.hstat_radar_std <- function(x, methode) {
+  v <- x[is.finite(x)]
+  if (!length(v)) return(list(x = x, constante = FALSE))
+  switch(methode,
+    minmax = {
+      r <- range(v)
+      if (r[2] - r[1] <= 0) list(x = ifelse(is.finite(x), 0.5, NA_real_), constante = TRUE)
+      else list(x = (x - r[1]) / (r[2] - r[1]), constante = FALSE)
+    },
+    z = {
+      s <- if (length(v) > 1L) stats::sd(v) else NA_real_
+      if (!is.finite(s) || s <= 0) list(x = ifelse(is.finite(x), 0, NA_real_), constante = TRUE)
+      else list(x = (x - mean(v)) / s, constante = FALSE)
+    },
+    pmax = {
+      m <- max(abs(v))
+      if (m <= 0) list(x = ifelse(is.finite(x), 0, NA_real_), constante = TRUE)
+      else list(x = 100 * x / m, constante = FALSE)
+    },
+    list(x = x, constante = FALSE))
+}
+
+# Résume les variables par groupe, après standardisation éventuelle.
+# Rend une ligne par groupe et par variable : Valeur (l'échelle tracée) et
+# Brut (le résumé en unités d'origine).
+hstat_radar_donnees <- function(d, vars, groupe = NULL, standardisation = "aucune",
+                                resume = "moyenne", disposition = "auto") {
+  vars <- unique(as.character(vars))
+  vars <- vars[vars %in% names(d)]
+  if (!is.null(groupe) && (!nzchar(groupe) || identical(groupe, "Aucun") ||
+                           !groupe %in% names(d))) groupe <- NULL
+  vars <- setdiff(vars, groupe)
+  if (length(vars) < HSTAT_RADAR_VARIABLES_MIN)
+    stop(hstat_refus(trf("Un radar demande au moins %d variables numériques (une par axe) : %d choisie(s).",
+                    HSTAT_RADAR_VARIABLES_MIN, length(vars))))
+  standardisation <- if (standardisation %in% HSTAT_RADAR_STANDARDISATIONS) standardisation else "aucune"
+  resume <- if (resume %in% HSTAT_RADAR_RESUMES) resume else "moyenne"
+  disposition <- if (disposition %in% HSTAT_RADAR_DISPOSITIONS) disposition else "auto"
+
+  num <- lapply(vars, function(v) hstat_reponse_numerique(d[[v]]))
+  names(num) <- vars
+  illisibles <- vars[vapply(num, function(x) !any(is.finite(x)), logical(1))]
+  if (length(illisibles))
+    stop(hstat_refus(trf("Variable(s) sans valeur numérique : %s. Un radar ne trace que des mesures.",
+                    paste(illisibles, collapse = ", "))))
+
+  g <- if (is.null(groupe)) rep(tr("Ensemble des observations"), nrow(d)) else d[[groupe]]
+  ecartees <- sum(is.na(g))
+  g <- droplevels(.hstat_synth_niveaux(g))
+  if (nlevels(g) > HSTAT_RADAR_GROUPES_MAX)
+    stop(hstat_refus(trf("« %s » compte %d modalités : un radar en compare au plus %d. Choisissez une variable de groupe moins détaillée.",
+                    groupe, nlevels(g), HSTAT_RADAR_GROUPES_MAX)))
+
+  constantes <- character(0)
+  std <- lapply(vars, function(v) {
+    s <- .hstat_radar_std(num[[v]], standardisation)
+    if (isTRUE(s$constante)) constantes <<- c(constantes, v)
+    s$x
+  })
+  names(std) <- vars
+  f <- if (identical(resume, "mediane"))
+    function(x) if (any(is.finite(x))) stats::median(x[is.finite(x)]) else NA_real_
+  else function(x) if (any(is.finite(x))) mean(x[is.finite(x)]) else NA_real_
+
+  lignes <- lapply(vars, function(v) {
+    ok <- !is.na(g)
+    data.frame(Groupe = levels(g), Variable = v,
+               Valeur = vapply(levels(g), function(k) f(std[[v]][ok & g == k]), numeric(1)),
+               Brut = vapply(levels(g), function(k) f(num[[v]][ok & g == k]), numeric(1)),
+               N = vapply(levels(g), function(k) sum(ok & g == k & is.finite(num[[v]])), numeric(1)),
+               stringsAsFactors = FALSE, row.names = NULL)
+  })
+  rd <- do.call(rbind, lignes)
+  rd$Groupe <- factor(rd$Groupe, levels = levels(g))
+  rd$Variable <- factor(rd$Variable, levels = vars)
+
+  n_g <- nlevels(g)
+  effective <- switch(disposition,
+    superpose = if (n_g > HSTAT_RADAR_SUPERPOSE_MAX) "cote" else "superpose",
+    cote = "cote",
+    if (n_g > HSTAT_RADAR_SUPERPOSE_MAX) "cote" else "superpose")
+
+  notes <- character(0)
+  if (identical(disposition, "superpose") && n_g > HSTAT_RADAR_SUPERPOSE_MAX)
+    notes <- c(notes, trf("%d groupes : au-delà de %d, les polygones superposés ne se lisent plus, ils sont tracés côte à côte.",
+                          n_g, HSTAT_RADAR_SUPERPOSE_MAX))
+  if (ecartees > 0)
+    notes <- c(notes, trf("%d ligne(s) sans groupe écartée(s).", ecartees))
+  if (length(constantes))
+    notes <- c(notes, trf("Variable(s) constante(s), sans écart à standardiser : %s.",
+                          paste(constantes, collapse = ", ")))
+  if (identical(standardisation, "aucune")) {
+    ordres <- vapply(vars, function(v) {
+      a <- abs(num[[v]][is.finite(num[[v]])])
+      a <- a[a > 0]
+      if (length(a)) log10(stats::median(a)) else NA_real_
+    }, numeric(1))
+    if (sum(is.finite(ordres)) >= 2 && diff(range(ordres, na.rm = TRUE)) >= 1)
+      notes <- c(notes, tr("Les variables n'ont pas le même ordre de grandeur : la plus grande écrase les autres sur un axe commun. Choisissez une standardisation."))
+  }
+  attr(rd, "radar") <- list(disposition = effective, standardisation = standardisation,
+                            resume = resume, n_groupes = n_g, groupe = groupe,
+                            notes = notes)
+  rd
+}
+
+# Les groupes prennent les noms et l'ordre choisis pour l'axe X dans l'onglet.
+hstat_radar_groupes <- function(rd, label_map = NULL, ordre = NULL) {
+  g <- rd$Groupe
+  niv <- levels(g)
+  lab <- niv
+  if (length(label_map)) {
+    m <- match(niv, names(label_map))
+    ok <- !is.na(m)
+    lab[ok] <- as.character(label_map[m[ok]])
+  }
+  # Deux groupes renommés pareil se confondraient en un seul polygone.
+  if (anyDuplicated(lab) || any(!nzchar(lab))) lab <- niv
+  levels(g) <- lab
+  o <- intersect(as.character(ordre), lab)
+  if (length(o)) g <- factor(g, levels = c(o, setdiff(lab, o)))
+  rd$Groupe <- g
+  rd
+}
+
+# Coordonnées cartésiennes : chaque variable est un axe partant du centre,
+# la première en haut, les suivantes dans le sens des aiguilles d'une montre.
+.hstat_radar_xy <- function(rayon, j, k) {
+  a <- pi / 2 - 2 * pi * (j - 1) / k
+  list(x = rayon * cos(a), y = rayon * sin(a), angle = a)
+}
+
+hstat_radar_plot <- function(rd, couleurs = NULL, alpha = 0.25, epaisseur = 0.8,
+                             taille_point = 2, taille_texte = 3.5,
+                             montrer_valeurs = FALSE, decimales = 2,
+                             n_graduations = 4) {
+  meta <- attr(rd, "radar")
+  vars <- levels(rd$Variable)
+  k <- length(vars)
+  valeurs <- rd$Valeur[is.finite(rd$Valeur)]
+  if (!length(valeurs))
+    stop(hstat_refus(tr("Aucune valeur calculable : les groupes n'ont aucune observation numérique.")))
+  bas <- if (min(valeurs) >= 0) 0 else min(valeurs)
+  haut <- max(valeurs)
+  # Une échelle standardisée a ses bornes : 0 à 1, ou jusqu'à 100 % du maximum.
+  if (identical(meta$standardisation, "minmax")) { bas <- 0; haut <- 1 }
+  if (identical(meta$standardisation, "pmax")) haut <- 100
+  if (haut <= bas) haut <- bas + 1
+  graduations <- pretty(c(bas, haut), n = n_graduations)
+  graduations <- graduations[graduations >= bas - 1e-12]
+  bas <- min(graduations); haut <- max(graduations)
+  rayon <- function(v) (v - bas) / (haut - bas)
+
+  j <- as.integer(rd$Variable)
+  xy <- .hstat_radar_xy(rayon(rd$Valeur), j, k)
+  pts <- data.frame(Groupe = rd$Groupe, Variable = rd$Variable,
+                    x = xy$x, y = xy$y, Valeur = rd$Valeur, Brut = rd$Brut)
+  pts <- pts[order(pts$Groupe, as.integer(pts$Variable)), , drop = FALSE]
+  poly <- pts[is.finite(pts$x), , drop = FALSE]
+
+  anneaux <- do.call(rbind, lapply(graduations, function(gv) {
+    p <- .hstat_radar_xy(rayon(gv), c(seq_len(k), 1L), k)
+    data.frame(x = p$x, y = p$y, anneau = gv)
+  }))
+  bout <- .hstat_radar_xy(1, seq_len(k), k)
+  rayons <- data.frame(x = 0, y = 0, xend = bout$x, yend = bout$y)
+  lab <- .hstat_radar_xy(1.13, seq_len(k), k)
+  etiquettes <- data.frame(x = lab$x, y = lab$y, label = vars,
+                           hjust = ifelse(abs(cos(lab$angle)) < 0.2, 0.5,
+                                          ifelse(cos(lab$angle) > 0, 0, 1)))
+  echelle <- .hstat_radar_xy(rayon(graduations), 1L, k)
+  echelle <- data.frame(x = echelle$x + 0.02, y = echelle$y,
+                        label = format(graduations, trim = TRUE, drop0trailing = TRUE))
+
+  cote <- identical(meta$disposition, "cote")
+  n_g <- nlevels(rd$Groupe)
+  if (is.null(couleurs) || length(couleurs) < n_g) couleurs <- hstat_couleurs_series(n_g)
+  couleurs <- stats::setNames(couleurs[seq_len(n_g)], levels(rd$Groupe))
+
+  p <- ggplot2::ggplot() +
+    ggplot2::geom_path(data = anneaux, ggplot2::aes(x = .data$x, y = .data$y, group = .data$anneau),
+                       colour = "grey80", linewidth = 0.35) +
+    ggplot2::geom_segment(data = rayons, ggplot2::aes(x = .data$x, y = .data$y,
+                                                      xend = .data$xend, yend = .data$yend),
+                          colour = "grey80", linewidth = 0.35) +
+    ggplot2::geom_text(data = echelle, ggplot2::aes(x = .data$x, y = .data$y, label = .data$label),
+                       hjust = 0, vjust = -0.3, size = taille_texte * 0.8, colour = "grey45") +
+    ggplot2::geom_text(data = etiquettes, ggplot2::aes(x = .data$x, y = .data$y, label = .data$label,
+                                                       hjust = .data$hjust),
+                       size = taille_texte, fontface = "bold", colour = "grey20") +
+    ggplot2::geom_polygon(data = poly, ggplot2::aes(x = .data$x, y = .data$y, group = .data$Groupe,
+                                                    colour = .data$Groupe, fill = .data$Groupe),
+                          alpha = alpha, linewidth = epaisseur) +
+    # Même couleur et même remplissage que le polygone : plotly range alors les
+    # points sous la même entrée de légende au lieu d'en ajouter une par groupe.
+    ggplot2::geom_point(data = poly, ggplot2::aes(x = .data$x, y = .data$y, colour = .data$Groupe,
+                                                  fill = .data$Groupe),
+                        shape = 21, size = taille_point) +
+    ggplot2::scale_colour_manual(values = couleurs, name = meta$groupe %||% NULL, drop = FALSE) +
+    ggplot2::scale_fill_manual(values = couleurs, name = meta$groupe %||% NULL, drop = FALSE) +
+    ggplot2::coord_equal(xlim = c(-1.45, 1.45), ylim = c(-1.25, 1.25), clip = "off")
+  if (isTRUE(montrer_valeurs)) {
+    poly$etiquette <- formatC(poly$Brut, format = "f", digits = max(0L, as.integer(decimales)))
+    p <- p + ggplot2::geom_text(data = poly, ggplot2::aes(x = .data$x * 1.06, y = .data$y * 1.06,
+                                                          label = .data$etiquette, colour = .data$Groupe),
+                                size = taille_texte * 0.8, show.legend = FALSE)
+  }
+  if (cote) p <- p + ggplot2::facet_wrap(~ Groupe)
+  attr(p, "radar") <- meta
+  p
+}
+
+# Habillage propre au radar : ni axes cartésiens ni grille, ils n'ont pas de
+# sens sur une figure polaire.
+hstat_radar_theme <- function(cote = FALSE) {
+  t <- ggplot2::theme(
+    axis.title = ggplot2::element_blank(), axis.text = ggplot2::element_blank(),
+    axis.ticks = ggplot2::element_blank(), axis.line = ggplot2::element_blank(),
+    panel.grid = ggplot2::element_blank(), panel.border = ggplot2::element_blank(),
+    # Un fond vide laisserait plotly poser son gris sous les anneaux.
+    panel.background = ggplot2::element_rect(fill = "white", colour = NA))
+  if (isTRUE(cote)) t <- t + ggplot2::theme(legend.position = "none")
+  t
+}
+
 # Numeros de lignes des valeurs identifiees (manquantes, aberrantes)
 # Le numero rendu est le NOM DE LIGNE du jeu de travail, celui qu'affiche
 # l'apercu des donnees nettoyees (`rownames = TRUE`).
