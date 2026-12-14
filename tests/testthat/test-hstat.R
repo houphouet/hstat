@@ -29233,3 +29233,258 @@ test_that("le module des tests porte la taille d'effet sur ses lignes", {
     expect_match(r$Mesure_effet[1], "Kruskal", fixed = TRUE)
   })
 })
+
+# ---------------------------------------------------------------------------
+# Graphique en radar : groupes superposés jusqu'à 7, côte à côte au-delà
+# ---------------------------------------------------------------------------
+test_that("le radar standardise, résume par groupe et bascule au-delà de 7 groupes", {
+  set.seed(11)
+  d <- data.frame(G = rep(c("A", "B", "C"), each = 10),
+                  masse = stats::rnorm(30, 2000, 300),
+                  taille = stats::rnorm(30, 1.5, 0.2),
+                  pct = stats::runif(30, 10, 90))
+  vars <- c("masse", "taille", "pct")
+
+  # Le résumé par groupe est la moyenne des valeurs standardisées, et Brut
+  # porte la moyenne en unités d'origine.
+  rd <- hstat_radar_donnees(d, vars, "G", standardisation = "minmax")
+  mm <- (d$masse - min(d$masse)) / diff(range(d$masse))
+  attendu <- tapply(mm, d$G, mean)
+  obtenu <- rd$Valeur[rd$Variable == "masse"]
+  expect_equal(unname(obtenu), unname(as.numeric(attendu)), tolerance = 1e-12)
+  expect_equal(unname(rd$Brut[rd$Variable == "masse"]),
+               unname(as.numeric(tapply(d$masse, d$G, mean))), tolerance = 1e-12)
+  expect_true(all(rd$Valeur >= 0 & rd$Valeur <= 1))
+  expect_identical(levels(rd$Variable), vars)
+
+  # Score z : centré sur toutes les observations ; pourcentage du maximum
+  # plafonné à 100.
+  rz <- hstat_radar_donnees(d, vars, NULL, standardisation = "z")
+  expect_equal(rz$Valeur, rep(0, 3), tolerance = 1e-12)
+  rp <- hstat_radar_donnees(d, vars, "G", standardisation = "pmax")
+  expect_true(all(rp$Valeur <= 100))
+  expect_equal(nlevels(rz$Groupe), 1L)
+
+  # Sans standardisation, des ordres de grandeur différents se disent.
+  ra <- hstat_radar_donnees(d, vars, "G", standardisation = "aucune")
+  expect_true(any(grepl("ordre de grandeur", attr(ra, "radar")$notes, fixed = TRUE)))
+  expect_false(any(grepl("ordre de grandeur", attr(rd, "radar")$notes, fixed = TRUE)))
+
+  # Sept groupes superposés, huit côte à côte : les deux côtés de la frontière.
+  mk <- function(k) data.frame(G = rep(paste0("g", seq_len(k)), each = 4),
+                               a = stats::rnorm(4 * k), b = stats::rnorm(4 * k),
+                               c = stats::rnorm(4 * k))
+  r7 <- hstat_radar_donnees(mk(7), c("a", "b", "c"), "G", "z")
+  r8 <- hstat_radar_donnees(mk(8), c("a", "b", "c"), "G", "z")
+  expect_identical(attr(r7, "radar")$disposition, "superpose")
+  expect_identical(attr(r8, "radar")$disposition, "cote")
+  # La superposition forcée au-delà de 7 retombe sur côte à côte, et le dit.
+  rf <- hstat_radar_donnees(mk(9), c("a", "b", "c"), "G", "z", disposition = "superpose")
+  expect_identical(attr(rf, "radar")$disposition, "cote")
+  expect_true(length(attr(rf, "radar")$notes) >= 1L)
+  # Côte à côte demandé reste côte à côte, même à trois groupes.
+  rc <- hstat_radar_donnees(d, vars, "G", "minmax", disposition = "cote")
+  expect_identical(attr(rc, "radar")$disposition, "cote")
+
+  # Moins de trois variables : refus nommé.
+  expect_error(hstat_radar_donnees(d, c("masse", "taille"), "G"), class = "hstat_refus")
+
+  # La figure se construit : polygones superposés avec légende, ou facettes.
+  p <- hstat_radar_plot(rd, echelle = "complete")
+  b <- ggplot2::ggplot_build(p)
+  expect_false(inherits(p$facet, "FacetWrap"))
+  expect_true(any(vapply(p$layers, function(l) inherits(l$geom, "GeomPolygon"), logical(1))))
+  p8 <- hstat_radar_plot(r8)
+  expect_true(inherits(p8$facet, "FacetWrap"))
+  invisible(ggplot2::ggplot_build(p8))
+  # L'échelle min-max va de 0 à 1, quelles que soient les données.
+  expect_identical(attr(p, "radar")$standardisation, "minmax")
+  anneaux <- p$layers[[1]]$data$anneau
+  expect_equal(range(anneaux), c(0, 1))
+  # Données groupées sous 0,5 : l'anneau extérieur reste 1, jamais 0,6.
+  petit <- rd; petit$Valeur <- petit$Valeur / 2
+  expect_equal(max(hstat_radar_plot(petit, echelle = "complete")$layers[[1]]$data$anneau), 1)
+
+  # Rendu interactif : une entrée de légende par groupe, pas une de plus pour
+  # les points.
+  if (requireNamespace("plotly", quietly = TRUE)) {
+    pl <- plotly::plotly_build(plotly::ggplotly(p + hstat_radar_theme()))
+    leg <- vapply(pl$x$data, function(tr) if (isTRUE(tr$showlegend)) tr$name %||% "" else NA_character_, "")
+    expect_setequal(stats::na.omit(leg), levels(rd$Groupe))
+  }
+
+  # Les noms et l'ordre choisis pour l'axe X s'appliquent aux groupes.
+  rg <- hstat_radar_groupes(rd, c(A = "Témoin", C = "Dose forte"), c("Dose forte", "B"))
+  expect_identical(levels(rg$Groupe), c("Dose forte", "B", "Témoin"))
+  # Deux noms identiques se confondraient : on garde ceux d'origine.
+  rx <- hstat_radar_groupes(rd, c(A = "X", B = "X"))
+  expect_identical(levels(rx$Groupe), c("A", "B", "C"))
+})
+
+test_that("l'onglet Visualisation trace un radar par groupe", {
+  d <- iris
+  d$Species <- as.character(d$Species)
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d,
+                                storedLevelLabels = list(), customXOrder = NULL)
+  shiny::testServer(mod_viz_server, args = list(values = vals), {
+    session$setInputs(vizXVar = "Species", xVarType = "auto", vizType = "radar",
+                      vizYVar = c("Sepal.Length", "Sepal.Width", "Petal.Length",
+                                  "Petal.Width"),
+                      radarStandard = "minmax", radarResume = "moyenne",
+                      radarDisposition = "auto", radarAlpha = 0.3)
+    p <- createPlot()
+    expect_s3_class(p, "ggplot")
+    expect_setequal(levels(radar_donnees()$Groupe), c("setosa", "versicolor", "virginica"))
+    expect_false(identical(p$theme$legend.position, "none"))
+    invisible(ggplot2::ggplot_build(p))
+    # L'échelle radiale choisie atteint la figure.
+    # En pourcentage du maximum, les trois variables de sépales et de pétales
+    # descendent à 21 % : l'échelle complète part de 0, l'ajustée de 20.
+    session$setInputs(vizYVar = c("Sepal.Length", "Sepal.Width", "Petal.Length"),
+                      radarStandard = "pmax", radarEchelle = "complete")
+    expect_equal(range(createPlot()$layers[[1]]$data$anneau), c(0, 100))
+    session$setInputs(radarEchelle = "ajustee")
+    expect_gt(min(createPlot()$layers[[1]]$data$anneau), 0)
+    session$setInputs(vizYVar = c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width"),
+                      radarStandard = "minmax")
+    # Le résumé par médiane change les valeurs tracées.
+    m1 <- radar_donnees()$Brut
+    session$setInputs(radarResume = "mediane")
+    expect_false(isTRUE(all.equal(m1, radar_donnees()$Brut)))
+    # Côte à côte : une facette par groupe, sans légende.
+    session$setInputs(radarDisposition = "cote")
+    p2 <- createPlot()
+    expect_true(inherits(p2$facet, "FacetWrap"))
+    expect_identical(p2$theme$legend.position, "none")
+    # Les noms et l'ordre choisis pour l'axe X valent pour les groupes.
+    values$storedLevelLabels <- list(Species = c(setosa = "Témoin"))
+    values$customXOrder <- c("virginica", "Témoin")
+    session$flushReact()
+    expect_identical(levels(radar_donnees()$Groupe), c("virginica", "Témoin", "versicolor"))
+    # Sans groupe, un seul polygone.
+    session$setInputs(radarSansGroupe = TRUE, radarDisposition = "auto")
+    expect_equal(nlevels(radar_donnees()$Groupe), 1L)
+  })
+})
+
+test_that("le radar adapté aux groupes épouse les données", {
+  set.seed(2)
+  d <- data.frame(G = rep(c("A", "B", "C", "D"), each = 25))
+  k <- as.integer(factor(d$G))
+  d$rendement <- stats::rnorm(100, 50 + c(0, 2, 4, 1)[k], 10)
+  d$hauteur <- stats::rnorm(100, 120 - c(0, 5, 2, 8)[k], 15)
+  d$masse <- stats::rnorm(100, 3 + c(0.2, 0, 0.4, 0.1)[k], 0.8)
+  vars <- c("rendement", "hauteur", "masse")
+
+  # Chaque axe va du groupe le plus bas (0) au plus haut (1), dans l'ordre des
+  # moyennes ; le résumé en unités d'origine ne change pas.
+  rg <- hstat_radar_donnees(d, vars, "G", "groupes")
+  for (v in vars) {
+    x <- rg$Valeur[rg$Variable == v]
+    m <- as.numeric(tapply(d[[v]], d$G, mean))
+    expect_equal(range(x), c(0, 1))
+    expect_equal(x, (m - min(m)) / diff(range(m)), tolerance = 1e-12)
+    expect_equal(rg$Brut[rg$Variable == v], m, tolerance = 1e-12)
+  }
+  expect_true(any(grepl("groupe le plus bas", attr(rg, "radar")$notes, fixed = TRUE)))
+  # Sur les observations, les moyennes se tassent au milieu : la forme ne
+  # couvrait qu'une partie de l'axe.
+  rm <- hstat_radar_donnees(d, vars, "G", "minmax")
+  expect_lt(diff(range(rm$Valeur[rm$Variable == "masse"])), 0.5)
+
+  # Une variable égale d'un groupe à l'autre se pose au milieu, et c'est dit.
+  d$cst <- 7
+  rc <- hstat_radar_donnees(d, c(vars, "cst"), "G", "groupes")
+  expect_equal(unique(rc$Valeur[rc$Variable == "cst"]), 0.5)
+  expect_true(any(grepl("cst", attr(rc, "radar")$notes, fixed = TRUE)))
+
+  # Un seul groupe n'a pas d'étendue entre groupes : retombe sur les
+  # observations, et le dit.
+  r1 <- hstat_radar_donnees(d, vars, NULL, "groupes")
+  expect_identical(attr(r1, "radar")$standardisation, "minmax")
+  expect_true(any(grepl("Un seul groupe", attr(r1, "radar")$notes, fixed = TRUE)))
+
+  # Échelle ajustée : le cadre encadre les valeurs tracées au lieu de 0 à 1 ;
+  # aucune valeur ne passe sous le centre ni au-delà du bord.
+  pa <- hstat_radar_plot(rm, echelle = "ajustee")
+  pc <- hstat_radar_plot(rm, echelle = "complete")
+  an <- range(pa$layers[[1]]$data$anneau)
+  expect_equal(range(pc$layers[[1]]$data$anneau), c(0, 1))
+  expect_gt(an[1], 0)
+  expect_true(all(rm$Valeur >= an[1] - 1e-12 & rm$Valeur <= an[2] + 1e-12))
+  # Des scores z négatifs restent au-dessus du centre.
+  rz <- hstat_radar_donnees(d, vars, "G", "z")
+  az <- range(hstat_radar_plot(rz)$layers[[1]]$data$anneau)
+  expect_true(all(rz$Valeur >= az[1] - 1e-12))
+})
+
+test_that("le radar porte autant de variables qu'on veut et superpose au plus 7 groupes", {
+  # 12 paramètres et 6 groupes : superposés, un axe par paramètre.
+  params <- c("Rendement_t_ha", "Hauteur_cm", "Biomasse_g", "Nb_capsules",
+              "Poids_capsule_g", "Fibre_pct", "Longueur_fibre_mm", "Micronaire",
+              "Tenacite_g_tex", "Jours_floraison", "Degats_pct", "Chlorophylle_SPAD")
+  jeu <- function(k, vars = params) {
+    set.seed(12)
+    d <- data.frame(Variete = rep(sprintf("Variete_%s", LETTERS[seq_len(k)]), each = 10))
+    for (v in vars) d[[v]] <- stats::rnorm(nrow(d), mean = seq_len(k)[as.integer(factor(d$Variete))] * 10 + nchar(v))
+    d
+  }
+  r6 <- hstat_radar_donnees(jeu(6), params, "Variete", standardisation = "groupes")
+  m6 <- attr(r6, "radar")
+  expect_identical(m6$disposition, "superpose")
+  expect_identical(nlevels(r6$Groupe), 6L)
+  expect_identical(levels(r6$Variable), params)
+  p6 <- hstat_radar_plot(r6)
+  expect_s3_class(p6$facet, "FacetNull")
+  invisible(ggplot2::ggplot_build(p6))
+  libelle <- function(p) {
+    for (l in p$layers) if ("label" %in% names(l$data) && all(params %in% gsub("\n", "", l$data$label)))
+      return(l)
+    NULL
+  }
+  l6 <- libelle(p6)
+  expect_false(is.null(l6))
+  expect_length(l6$data$label, 12L)
+  expect_identical(hstat_radar_hauteur(r6, largeur = 675), 600L)
+
+  # 9 groupes : un radar par groupe, côte à côte, sur une seule figure.
+  r9 <- hstat_radar_donnees(jeu(9), params, "Variete", standardisation = "groupes")
+  expect_identical(attr(r9, "radar")$disposition, "cote")
+  p9 <- hstat_radar_plot(r9)
+  expect_s3_class(p9$facet, "FacetWrap")
+  expect_identical(p9$facet$params$ncol, 3)
+  b9 <- ggplot2::ggplot_build(p9)
+  expect_identical(length(unique(b9$layout$layout$PANEL)), 9L)
+  expect_identical(hstat_radar_theme(cote = TRUE)$legend.position, "none")
+  # Côte à côte, les noms longs reviennent à la ligne et le texte rapetisse.
+  l9 <- libelle(p9)
+  expect_true(any(grepl("\n", l9$data$label, fixed = TRUE)))
+  expect_lt(l9$aes_params$size, l6$aes_params$size)
+  # Le cadre interactif grandit avec le nombre de rangées.
+  h9 <- hstat_radar_hauteur(r9, largeur = 675)
+  expect_gt(h9, 600L)
+  r16 <- hstat_radar_donnees(jeu(16), params, "Variete")
+  expect_gt(hstat_radar_hauteur(r16, largeur = 675), h9)
+  expect_true(is.integer(hstat_radar_hauteur(r9, largeur = NA)))
+
+  # Aucune limite sur le nombre de variables.
+  v40 <- sprintf("P%02d", 1:40)
+  r40 <- hstat_radar_donnees(jeu(4, v40), v40, "Variete")
+  expect_identical(nlevels(r40$Variable), 40L)
+  invisible(ggplot2::ggplot_build(hstat_radar_plot(r40)))
+
+  # Le retour à la ligne coupe aux séparateurs et laisse un nom court intact.
+  expect_identical(.hstat_radar_coupe("Fibre_pct"), "Fibre_pct")
+  expect_true(grepl("\n", .hstat_radar_coupe("Longueur_fibre_mm"), fixed = TRUE))
+  expect_identical(gsub("\n", "", .hstat_radar_coupe("Longueur_fibre_mm")), "Longueur_fibre_mm")
+
+  # Le sélecteur des variables Y ne plafonne pas leur nombre.
+  d <- jeu(6)
+  vals <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d,
+                                storedLevelLabels = list(), customXOrder = NULL)
+  shiny::testServer(mod_viz_server, args = list(values = vals), {
+    html <- as.character(output$vizYVarSelect$html)
+    expect_true(grepl("vizYVar", html, fixed = TRUE))
+    expect_false(grepl("maxItems", html, fixed = TRUE))
+  })
+})

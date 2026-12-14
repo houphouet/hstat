@@ -121,7 +121,8 @@ mod_viz_ui <- function(id) {
                         "Diagramme circulaire (Pie)" = "pie",
                         "Graphique en anneau (Donut)" = "donut",
                         "Carte proportionnelle (Treemap)" = "treemap",
-                        "Diagramme volcan (Volcano plot)" = "volcano"
+                        "Diagramme volcan (Volcano plot)" = "volcano",
+                        "Graphique en radar (Radar chart)" = "radar"
                       ),
                       selected = "scatter"
                     ),
@@ -161,6 +162,39 @@ mod_viz_ui <- function(id) {
                         shiny::uiOutput(ns("volcanBilan")))
                     ),
                     
+                    # RADAR : un polygone par modalite de X, un axe par
+                    # variable Y.
+                    shiny::conditionalPanel(
+                      ns = ns,
+                      condition = "input.vizType == 'radar'",
+                      shiny::div(
+                        style = "background:#fff;border:1px solid #7d3c98;border-radius:5px;padding:10px;margin-top:6px;",
+                        shiny::tags$small(style = "color:#555;display:block;margin-bottom:6px;",
+                          shiny::icon("info-circle"),
+                          " Variable X : le groupe, un polygone par modalité. Variables Y : au moins trois variables numériques, une par axe. Chaque groupe porte la moyenne (ou la médiane) de ses observations."),
+                        shiny::checkboxInput(ns("radarSansGroupe"),
+                          "Un seul polygone : l'ensemble des observations, sans groupe", value = FALSE),
+                        shiny::selectInput(ns("radarStandard"),
+                          "Standardisation des variables :",
+                          choices = HSTAT_RADAR_STANDARDISATIONS, selected = "groupes"),
+                        shiny::selectInput(ns("radarEchelle"), "Échelle radiale :",
+                          choices = HSTAT_RADAR_ECHELLES, selected = "ajustee"),
+                        shiny::helpText("Les variables exprimées dans des unités différentes ne se comparent sur un même axe qu'une fois standardisées. « Adaptée aux groupes » étire chaque axe du groupe le plus bas au groupe le plus haut, pour que la forme épouse les données ; les autres standardisations portent sur toutes les observations, avant le résumé par groupe."),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::selectInput(ns("radarResume"), "Résumé par groupe :",
+                            choices = HSTAT_RADAR_RESUMES, selected = "moyenne")),
+                          shiny::column(6, shiny::sliderInput(ns("radarAlpha"),
+                            "Opacité du remplissage :", min = 0, max = 1, value = 0.25, step = 0.05))),
+                        shiny::selectInput(ns("radarDisposition"), "Disposition des groupes :",
+                          choices = HSTAT_RADAR_DISPOSITIONS, selected = "auto"),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::checkboxInput(ns("radarValeurs"),
+                            "Écrire les valeurs (unités d'origine)", value = FALSE)),
+                          shiny::column(6, shiny::numericInput(ns("radarDecimales"),
+                            "Décimales :", value = 2, min = 0, max = 6, step = 1))),
+                        shiny::uiOutput(ns("radarBilan")))
+                    ),
+
                     shiny::conditionalPanel(
               ns = ns,
                       condition = "input.vizType == 'scatter' || input.vizType == 'line' || input.vizType == 'area' || input.vizType == 'bar' || input.vizType == 'seasonal_smooth' || input.vizType == 'seasonal_evolution'",
@@ -1234,10 +1268,9 @@ mod_viz_server <- function(id, values) {
                      multiple = TRUE,
                      options = list(
                        placeholder = 'Sélectionnez une ou plusieurs variables...',
-                       maxItems = 50,
                        plugins = list('remove_button')
                      )),
-      shiny::helpText(shiny::icon("info-circle"), "Sélectionnez une ou plusieurs variables Y (jusqu'à 50) pour les superposer sur le même graphique.")
+      shiny::helpText(shiny::icon("info-circle"), "Sélectionnez une ou plusieurs variables Y, sans limite de nombre (le radar en prend une par axe).")
     )
   })
   
@@ -3104,6 +3137,48 @@ mod_viz_server <- function(id, values) {
       lapply(msgs, function(m) shiny::div(shiny::icon("info-circle"), " ", m)))
   })
 
+  # RADAR : lu sur les donnees filtrees, comme le volcan ; la preparation du
+  # graphique pivote les Y et agregerait par abscisse.
+  radar_donnees <- shiny::reactive({
+    shiny::req(identical(input$vizType, "radar"), values$filteredData,
+               input$vizXVar, input$vizYVar,
+               hstat_cols_pretes(values$filteredData, c(input$vizXVar, input$vizYVar)))
+    groupe <- if (isTRUE(input$radarSansGroupe)) NULL else input$vizXVar
+    rd <- hstat_radar_donnees(values$filteredData, input$vizYVar, groupe,
+                              standardisation = input$radarStandard %||% "groupes",
+                              resume = input$radarResume %||% "moyenne",
+                              disposition = input$radarDisposition %||% "auto")
+    if (!is.null(groupe))
+      rd <- hstat_radar_groupes(rd, values$storedLevelLabels[[groupe]], values$customXOrder)
+    rd
+  })
+
+  create_radar_plot <- function() {
+    hstat_radar_plot(radar_donnees(),
+                     alpha = hstat_borne_client(input$radarAlpha, 0.25, 0, 1),
+                     epaisseur = input$lineWidth %||% 0.8,
+                     taille_point = input$pointSize %||% 2,
+                     montrer_valeurs = isTRUE(input$radarValeurs),
+                     decimales = hstat_borne_client(input$radarDecimales, 2, 0, 6),
+                     echelle = if (identical(input$radarEchelle, "complete")) "complete" else "ajustee")
+  }
+
+  # Ce que la figure a fait de la demande se dit sous les réglages.
+  output$radarBilan <- shiny::renderUI({
+    rd <- tryCatch(radar_donnees(), error = function(e) e)
+    if (inherits(rd, "error"))
+      return(shiny::tags$small(style = "color:#b03a2e;display:block;margin-top:4px;",
+                               shiny::icon("exclamation-triangle"), " ", hstat_err_fr(rd)))
+    m <- attr(rd, "radar")
+    msgs <- c(
+      if (identical(m$disposition, "cote"))
+        trf("%d groupe(s), un radar par groupe, côte à côte.", m$n_groupes)
+      else trf("%d groupe(s) superposé(s), avec une légende.", m$n_groupes),
+      m$notes)
+    shiny::tags$small(style = "color:#555;display:block;margin-top:4px;",
+      lapply(msgs, function(x) shiny::div(shiny::icon("info-circle"), " ", x)))
+  })
+
   createPlot <- shiny::reactive({
     shiny::req(values$plotData, input$vizXVar, input$vizYVar, input$vizType)
     
@@ -3212,6 +3287,7 @@ mod_viz_server <- function(id, values) {
     # Le volcan colore ses points par CLASSE ; la variable de couleur, et les
     # etiquettes de legende qui lui sont attachees, ne s'y appliquent pas.
     if (identical(viz_type, "volcano")) color_var <- NULL
+    if (identical(viz_type, "radar")) color_var <- NULL
 
     p <- tryCatch({
       switch(viz_type,
@@ -3230,6 +3306,7 @@ mod_viz_server <- function(id, values) {
              "donut" = create_donut_plot(data, x_var, y_var),
              "treemap" = create_treemap_plot(data, x_var, y_var),
              "volcano" = create_volcano_plot(),
+             "radar" = create_radar_plot(),
              {
                shiny::showNotification("Type de visualisation non reconnu", type = "error")
                return(NULL)
@@ -3242,6 +3319,24 @@ mod_viz_server <- function(id, values) {
     })
     
     if(is.null(p)) return(NULL)
+
+    # Le radar n'a pas d'axes cartesiens : thème, titre et légende seulement.
+    if (identical(viz_type, "radar")) {
+      cote <- identical(attr(p, "radar")$disposition, "cote")
+      p <- p + get_plot_theme(base_size = input$baseFontSize %||% 12) +
+        hstat_radar_theme(cote) +
+        ggplot2::theme(
+          plot.title = element_markdown(hjust = 0.5, face = "bold", size = input$titleSize %||% 14),
+          legend.position = if (cote) "none" else (input$legendPosition %||% "right"),
+          legend.title = element_markdown(size = input$legendTitleSize %||% 12, face = "bold"),
+          legend.text = ggplot2::element_text(size = input$legendTextSize %||% 12),
+          legend.key.size = ggplot2::unit(input$legendKeySize %||% 1, "lines"),
+          strip.text = ggplot2::element_text(face = "bold", size = input$legendTextSize %||% 12))
+      if (nzchar(input$plotTitle %||% "")) p <- p + ggplot2::ggtitle(input$plotTitle)
+      if (nzchar(input$legendTitle %||% ""))
+        p <- p + ggplot2::labs(colour = input$legendTitle, fill = input$legendTitle)
+      return(p)
+    }
 
     # Le volcan trace des valeurs TRANSFORMEES (log2, -log10).
     if (identical(viz_type, "volcano")) {
@@ -4021,7 +4116,8 @@ mod_viz_server <- function(id, values) {
         "pie" = "Camembert",
         "donut" = "Donut",
         "treemap" = "Treemap",
-        "volcano" = "Diagramme volcan"
+        "volcano" = "Diagramme volcan",
+        "radar" = "Radar"
       )
       
       viz_type_name <- viz_type_names[[input$vizType]] %||% "Type inconnu"
@@ -4432,6 +4528,14 @@ mod_viz_server <- function(id, values) {
       }
     )
     if (is.null(plotly_obj)) return(NULL)
+
+    # Côte à côte, le cadre grandit avec le nombre de rangées de radars.
+    hauteur <- if (identical(viz_type, "radar"))
+      tryCatch(hstat_radar_hauteur(radar_donnees(),
+        largeur = session$clientData[[paste0("output_", session$ns("interactivePlot"), "_width")]]), error = function(e) 600L) else 600L
+    shinyjs::runjs(sprintf("(function(){var e=document.getElementById('%s');if(e){e.style.height='%dpx';}})();",
+                           session$ns("interactivePlot"), hauteur))
+    if (hauteur != 600L) plotly_obj <- plotly::layout(plotly_obj, height = hauteur)
     
     # ggplotly convertit geom_boxplot en traces plotly natives SANS reporter le
     # "dodge" de ggplot.

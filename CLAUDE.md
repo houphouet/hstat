@@ -13673,3 +13673,106 @@ inversé) sont attrapées.
 Le test du module saute sans `car` (1.80.1) : le test t appelle
 `car::leveneTest`, et sans lui il rend sa ligne d'échec, sans taille d'effet.
 `R CMD check` ne l'installe pas.
+
+## Visualisation : le graphique en radar (1.81.0)
+
+Demandé à l'écran : un radar dans « Visualisation des données », les groupes
+superposés avec une légende pour une comparaison rapide jusqu'à 7, côte à côte
+au-delà, et une standardisation des variables quand elles ne sont pas dans la
+même unité. **« 7 au maximum » porte sur les groupes** (les polygones) : au-delà
+de sept, des polygones superposés ne se lisent plus. Le nombre de variables, lui,
+n'est pas plafonné ; il en faut trois au moins, une par axe.
+
+Le calcul vit dans le socle (`R/utils.R`), le module ne fait que lire :
+
+| Fonction | Rôle |
+|---|---|
+| `hstat_radar_donnees()` | standardise, résume par groupe (moyenne ou médiane), choisit la disposition, dit ce qu'il a fait (`attr(, "radar")$notes`) |
+| `hstat_radar_groupes()` | reprend les noms et l'ordre choisis pour l'axe X de l'onglet |
+| `hstat_radar_plot()` | construit le radar en coordonnées cartésiennes : anneaux, rayons, polygones, facettes côte à côte |
+| `hstat_radar_theme()` | retire axes, grille et fond, et la légende côte à côte |
+
+| Standardisation | Calcul | Échelle radiale |
+|---|---|---|
+| aucune | unités d'origine | celle des données |
+| min-max | (x − min) / (max − min) | **0 à 1, fixe** |
+| score z | (x − moyenne) / écart-type | celle des données |
+| % du maximum | 100 · x / max\|x\| | jusqu'à 100 |
+
+Quatre décisions, chacune testée :
+
+1. **La standardisation porte sur toutes les observations**, avant le résumé par
+   groupe : standardiser des moyennes de groupe effacerait la dispersion que les
+   groupes partagent. Une variable constante n'a pas d'écart à standardiser, et
+   c'est dit.
+2. **Sans standardisation, un écart d'ordre de grandeur se signale** (une décade
+   entre les médianes) : la plus grande variable écrase les autres sur un axe
+   commun.
+3. **La disposition automatique bascule à 8 groupes**, et une superposition
+   demandée au-delà de 7 retombe côte à côte en le disant. Côte à côte, chaque
+   radar a son titre de facette et la légende disparaît.
+4. **L'échelle min-max est fixe**, 0 à 1 : calée sur les données, un groupe
+   dominant à 0,6 aurait paru toucher le bord.
+
+Le radar lit les données **filtrées**, pas la préparation du graphique, qui
+pivote les Y. Il prend les noms et l'ordre de l'éditeur de l'axe X ; deux noms
+identiques gardent ceux d'origine, sinon deux groupes se fondraient en un
+polygone. « Écrire les valeurs » porte les résumés en unités d'origine, même sur
+un axe standardisé. Quatre mutations sont attrapées (frontière des 7 groupes,
+résumé ignoré, noms de l'axe X ignorés, échelle min-max calée sur les données).
+
+Piège rencontré : `hstat_refus()` construit la condition, il ne la lève pas —
+on écrit `stop(hstat_refus(...))`.
+
+### La forme épouse les données (1.82.0)
+
+Demandé à l'écran : que le radar « prenne toutes les formes selon les données ».
+Standardisées sur **toutes les observations**, les moyennes de groupe se tassent
+au milieu de l'axe — mesuré : sur un essai à quatre groupes proches, la masse
+ne couvrait que 0,1 de l'échelle 0-1 —, et tous les polygones avaient la même
+silhouette. Deux réglages, chacun testé :
+
+1. **« Adaptée aux groupes »** (`groupes`, standardisation par défaut) : chaque
+   axe va du groupe le plus bas (centre) au plus haut (bord), calculé **après**
+   le résumé par groupe. La forme compare les groupes sur chaque variable, pas
+   les variables entre elles, et la note le dit. Une variable égale d'un groupe
+   à l'autre se pose au milieu et est nommée ; un seul groupe retombe sur le
+   min-max des observations, et c'est dit. `Brut` garde les unités d'origine.
+2. **« Échelle radiale »** (`HSTAT_RADAR_ECHELLES`) : « ajustée » (défaut) fait
+   encadrer les valeurs tracées par les graduations de `pretty()`, si bien que
+   les polygones occupent tout le cadre ; « complète » garde l'échelle d'avant
+   (0 à 1, 0 à 100, ou à partir de zéro).
+
+Défaut trouvé en chemin, il existait avant : les graduations étaient filtrées
+sous la plus petite valeur (`graduations >= bas`), si bien que le centre
+pouvait passer **au-dessus** d'un score z négatif, et le point sortait vers le
+côté opposé. `pretty()` encadre déjà les valeurs : le filtre est retiré. Trois
+mutations sont attrapées (standardisation par groupes ignorée, échelle ajustée
+ignorée, filtre remis), et une quatrième dans le module (réglage d'échelle non
+transmis).
+
+### Aucune limite de variables, au plus 7 groupes superposés (1.83.0)
+
+Demandé à l'écran, essai à 12 paramètres et 6 groupes à l'appui. Le nombre de
+variables (une par axe) n'a plus de plafond : le sélecteur des Y perd son
+`maxItems = 50`. Celui des groupes superposés reste à 7
+(`HSTAT_RADAR_SUPERPOSE_MAX`) ; au-delà, un radar par groupe, côte à côte, sur
+**une seule** figure (`facet_wrap(ncol = ceiling(sqrt(k)))`).
+
+Trois réglages rendent le côte à côte lisible, chacun testé :
+
+1. **Les noms longs reviennent à la ligne** (`.hstat_radar_coupe()`, sur `_`,
+   espace, point ou tiret) et **le texte rapetisse** avec le nombre de colonnes
+   et d'axes : à 9 radars, « Longueur_fibre_mm » chevauchait son voisin.
+2. **Les points rapetissent** dans la même proportion.
+3. **Le cadre interactif grandit avec les rangées.** `plotlyOutput` est fixé à
+   600 px : neuf radars y tenaient dans des cases de 150 px.
+   `hstat_radar_hauteur()` rend, côte à côte, une rangée par la largeur d'une
+   colonne (lue dans `session$clientData`), et le serveur pose cette hauteur sur
+   le conteneur (`shinyjs::runjs`) et sur la mise en page plotly. Superposés,
+   600 px.
+
+Vérifié au navigateur sur deux jeux d'essai : 12 paramètres × 6 groupes
+(superposés, une légende, 0 erreur) et 12 × 9 (neuf radars, trois rangées,
+0 erreur). Cinq mutations sont attrapées (retour à la ligne retiré, texte non
+réduit, hauteur fixe, une seule colonne, `maxItems` remis).
