@@ -22615,6 +22615,8 @@ test_that("plan : la flèche du gradient garde sa direction quand on change le s
 
 test_that("plan : les clés de la légende portent la couleur pleine des traitements", {
   skip_if_not_installed("ggplot2")
+  # Fisher, carré latin et complètement randomisé sont tirés par agricolae.
+  skip_if_not_installed("agricolae")
   vals <- shiny::reactiveValues()
   shiny::testServer(mod_design_server, args = list(values = vals), {
     session$setInputs(dsgFName1 = "Traitement", dsgFLevels1 = "A0, A1, A2",

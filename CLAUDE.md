@@ -13848,3 +13848,8 @@ avec une séparation de 3 : clés réduites à un trait.
 correction n'est écrite qu'une fois. Le test lit la surcharge sur le panneau du
 plan, sous ggplot2 3.4 comme 4.0 (les guides y sont rangés différemment), pour
 Fisher, carré latin et complètement randomisé ; il échoue sans la correction.
+
+Le test exige agricolae (1.84.2) : Fisher, carré latin et complètement
+randomisé sont tirés par `agricolae::design.*`, et `R CMD check` ne
+l'installe pas. Sans `skip_if_not_installed("agricolae")`, le check échouait
+sur l'environnement, pas sur le code.
