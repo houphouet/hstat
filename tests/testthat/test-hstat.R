@@ -22645,6 +22645,66 @@ test_that("plan : les clés de la légende portent la couleur pleine des traitem
   })
 })
 
+test_that("strip-plot : une bande colorée par modalité du facteur 1, le facteur 2 en étiquettes", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("agricolae")
+  vals <- shiny::reactiveValues()
+  panneaux <- function(g) {
+    plots <- list()
+    ajoute <- function(x) {
+      if (inherits(x, "patchwork")) for (i in seq_along(x)) ajoute(x[[i]])
+      else if (inherits(x, "ggplot")) plots[[length(plots) + 1L]] <<- x
+    }
+    ajoute(g)
+    plots
+  }
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgNbFactors = 2, dsgFName1 = "gen", dsgFLevels1 = "G1, G2, G3, G4",
+                      dsgFName2 = "nitro", dsgFLevels2 = "0, 60, 120",
+                      dsgRep = 3, dsgSeed = 7, dsgShowText = TRUE, dsgShowF2Legend = TRUE,
+                      dsgFacetBlocks = TRUE, dsgGradient = "vertical_down", dsgType = "strip")
+    session$setInputs(dsgGenerate = 1)
+    plan <- Filter(function(p) inherits(p$facet, "FacetWrap"), panneaux(build_design_plot()))
+    # Facteurs renommés : le rendu en bandes par bloc est gardé.
+    expect_length(plan, 1L)
+    p <- plan[[1]]
+    gb <- ggplot2::ggplot_build(p)
+    tuiles <- gb$data[[which(vapply(p$layers, function(l) inherits(l$geom, "GeomTile"), logical(1)))]]
+    # Le remplissage suit gen seul, jamais la combinaison « G1 | 0 ».
+    expect_identical(levels(p$data$.fill), c("G1", "G2", "G3", "G4"))
+    expect_false(any(grepl("|", levels(p$data$.fill), fixed = TRUE)))
+    # Dans chaque bloc, une rangée = une modalité de gen, une colonne = une de nitro.
+    d <- p$data
+    for (bl in unique(d$block)) {
+      x <- d[d$block == bl, ]
+      expect_true(all(tapply(as.character(x$gen), x$.row, function(v) length(unique(v))) == 1))
+      expect_true(all(tapply(as.character(x$nitro), x$.col, function(v) length(unique(v))) == 1))
+      expect_identical(sort(unique(x$.row)), 1:4)
+      expect_identical(sort(unique(x$.col)), 1:3)
+    }
+    # Les étiquettes portent nitro, colorées par nitro, sous deux légendes nommées.
+    txt <- p$layers[[which(vapply(p$layers, function(l) inherits(l$geom, "GeomText"), logical(1)))]]
+    expect_identical(rlang::as_label(txt$mapping$colour), ".f2")
+    expect_setequal(unique(p$data$.lab), c("0", "60", "120"))
+    expect_identical(p$labels$fill, "gen")
+    expect_identical(p$labels$colour, "nitro")
+    expect_true(nrow(tuiles) == nrow(d))
+    # Les deux légendes sont natives : pas de pile de légendes dessinée à la main.
+    expect_length(panneaux(build_design_plot()), 2L)
+
+    # Split-plot aux facteurs renommés : rendu par bloc, et la case de légende
+    # dessinée à la main ne reçoit pas la légende des couleurs.
+    session$setInputs(dsgType = "split")
+    session$setInputs(dsgGenerate = 2)
+    pl <- panneaux(build_design_plot())
+    expect_true(any(vapply(pl, function(q) inherits(q$facet, "FacetGrid"), logical(1))))
+    legende <- Filter(function(q) any(vapply(q$layers, function(l)
+      inherits(l$geom, "GeomTile") && isFALSE(l$show.legend), logical(1))), pl)
+    expect_length(legende, 1L)
+    expect_true(is.null(.hstat_override_fill(legende[[1]])))
+  })
+})
+
 # Axe d'empilement des blocs lu sur la figure : facettes en rangees ou en
 # colonnes, sinon orientation des traits de separation des blocs.
 .hstat_dsg_axe_blocs <- function(g) {

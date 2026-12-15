@@ -452,17 +452,35 @@ HSTAT_DSG_SENS_BLOCS <- c(vertical_down = "top_down", vertical_up = "bottom_up",
 }
 
 # Applique `f` au(x) panneau(x) du PLAN d'une composition patchwork -- ceux qui
-# portent les parcelles (geom_tile) --, et a rien d'autre.
+# portent les parcelles (geom_tile) --, et a rien d'autre : une case de legende
+# dessinee a la main porte show.legend = FALSE et n'est pas une parcelle.
 .hstat_dsg_sur_plan <- function(g, f) {
   if (!inherits(g, "patchwork")) return(f(g))
   for (i in seq_along(g)) {
     p <- g[[i]]
     if (inherits(p, "patchwork")) { g[[i]] <- .hstat_dsg_sur_plan(p, f); next }
     if (inherits(p, "ggplot") &&
-        any(vapply(p$layers, function(l) inherits(l$geom, "GeomTile"), logical(1))))
+        any(vapply(p$layers, function(l) inherits(l$geom, "GeomTile") &&
+                     !isFALSE(l$show.legend), logical(1))))
       g[[i]] <- f(p)
   }
   g
+}
+
+# Noms des facteurs d'un plan a deux facteurs : ceux de l'interface (que
+# l'utilisateur peut renommer), sinon les noms par defaut.
+.hstat_dsg_noms_facteurs <- function(b, facteurs = NULL) {
+  fn <- as.character(facteurs)[as.character(facteurs) %in% names(b)]
+  if (length(fn) < 2) fn <- intersect(c("Facteur1", "Facteur2"), names(b))
+  fn
+}
+
+# Couleurs des etiquettes du Facteur 2 d'un plan en bandes : foncees, pour se
+# lire sur les teintes claires et vives des bandes du Facteur 1.
+.hstat_dsg_couleurs_texte <- function(n) {
+  base <- c("#000000", "#C0392B", "#1F4E9A", "#7D3C98", "#7E5109", "#196F3D",
+            "#B03A2E", "#1B2631", "#A04000", "#0E6655")
+  rep_len(base, max(1L, n))
 }
 
 # Les cles de la legende des traitements portent leur couleur pleine : le
@@ -1369,7 +1387,8 @@ hstat_design_analysis <- function(type, n_factors) {
                                   sub_line = 0.8, sub_color = NULL,
                                   band_fill = "#d6eaf8",
                                   leg_txt_size = 11, leg_ttl_size = 12,
-                                  leg_txt_bold = FALSE, leg_ttl_bold = FALSE) {
+                                  leg_txt_bold = FALSE, leg_ttl_bold = FALSE,
+                                  facteurs = NULL) {
   `%||%` <- function(x, y) if (is.null(x) || length(x) == 0) y else x
   if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
   # Ordre de la legende
@@ -1391,8 +1410,9 @@ hstat_design_analysis <- function(type, n_factors) {
 
   if (type == "split") {
     # Image 3 : un panneau par bloc (rangees).
-    f1 <- "Facteur1"; f2 <- "Facteur2"
-    if (!all(c(f1, f2, "block") %in% names(b))) return(NULL)
+    fn <- .hstat_dsg_noms_facteurs(b, facteurs)
+    if (length(fn) < 2 || !"block" %in% names(b)) return(NULL)
+    f1 <- fn[1]; f2 <- fn[2]
     nsub <- length(unique(b[[f2]]))
     main_levels <- unique(b[[f1]])
     # Reordonner : pour chaque bloc, regrouper les sous-parcelles SOUS leur
@@ -1580,35 +1600,54 @@ hstat_design_analysis <- function(type, n_factors) {
                      panel.spacing = ggplot2::unit(0.5, "lines"),
                      legend.position = legend_pos)
   } else if (type == "strip") {
-    # Image 4 : un panneau par bloc.
-    f1 <- "Facteur1"; f2 <- "Facteur2"
-    if (!all(c(f1, f2, "block") %in% names(b))) return(NULL)
-    b$.col <- as.integer(as.factor(b[[f1]]))
-    b$.row <- as.integer(as.factor(b[[f2]]))
-    b$.fill <- reorder_fill(b[[fill_col]])
-    b$.lab <- vapply(as.character(b[[fill_col]]), lab_of, character(1))
-    g <- ggplot2::ggplot(b, ggplot2::aes(factor(.col), factor(.row), fill = .fill)) +
-      ggplot2::geom_tile(color = "white", linewidth = cell_sep) +
-      { if (show_text) ggplot2::geom_text(ggplot2::aes(label = .lab), size = font_label, color = "black", fontface = if (bold) "bold" else "plain") } +
-      ggplot2::scale_x_discrete(expand = c(0, 0)) +
-      ggplot2::scale_y_discrete(expand = c(0, 0)) +
+    # Bandes croisees : une rangee par modalite du Facteur 1 (couleur), une
+    # colonne par modalite du Facteur 2 (etiquette coloree), un panneau par bloc.
+    fn <- .hstat_dsg_noms_facteurs(b, facteurs)
+    if (length(fn) < 2 || !"block" %in% names(b)) return(NULL)
+    f1 <- fn[1]; f2 <- fn[2]
+    # L'ordre d'apparition dans le bloc donne l'ordre tire des bandes.
+    rang <- function(v) stats::ave(seq_len(nrow(b)), b$block, FUN = function(ix) {
+      x <- as.character(v[ix]); match(x, unique(x))
+    })
+    b$.row <- rang(b[[f1]]); b$.col <- rang(b[[f2]])
+    b$.fill <- reorder_fill(b[[f1]])
+    b$.f2 <- reorder_fill(b[[f2]])
+    b$.lab <- vapply(as.character(b[[f2]]), lab_of, character(1))
+    n_r <- max(b$.row); n_c <- max(b$.col)
+    sous_col <- if (is.null(sub_color) || !nzchar(sub_color)) "black" else sub_color
+    g <- ggplot2::ggplot(b, ggplot2::aes(.col, .row)) +
+      ggplot2::geom_tile(ggplot2::aes(fill = .fill), colour = NA) +
+      { if (n_r > 1) ggplot2::geom_hline(yintercept = seq_len(n_r - 1) + 0.5,
+                                         colour = blk_color, linewidth = blk_line) } +
+      { if (n_c > 1) ggplot2::geom_vline(xintercept = seq_len(n_c - 1) + 0.5,
+                                         colour = sous_col, linewidth = sub_line) } +
+      { if (show_text) ggplot2::geom_text(ggplot2::aes(label = .lab, colour = .f2),
+                                          size = font_label,
+                                          fontface = if (bold) "bold" else "plain") } +
+      ggplot2::scale_colour_manual(values = .hstat_dsg_couleurs_texte(nlevels(b$.f2)),
+                                   drop = FALSE) +
+      ggplot2::scale_x_continuous(expand = c(0, 0), breaks = NULL) +
+      ggplot2::scale_y_reverse(expand = c(0, 0), breaks = NULL) +
       { if (blocks_axis == "horizontal")
           ggplot2::facet_wrap(~ block, ncol = 1, labeller = ggplot2::labeller(block = blk_facet_labeller))
         else
           ggplot2::facet_wrap(~ block, nrow = 1, labeller = ggplot2::labeller(block = blk_facet_labeller)) } +
       fill_scale +
       ggplot2::labs(title = ttl,
-                    subtitle = "Bandes du Facteur 1 (colonnes) croisées avec les bandes du Facteur 2 (rangées)",
-                    x = "Bandes du Facteur 1", y = "Bandes du Facteur 2",
-                    fill = lt %||% "Traitement") +
+                    subtitle = trf("Bandes horizontales : %s (couleur) ; bandes verticales : %s (étiquettes)", f1, f2),
+                    x = NULL, y = NULL,
+                    fill = lt %||% f1, colour = f2) +
       (theme_gg %||% ggplot2::theme_minimal(base_size = font_axis)) +
       ggplot2::theme(panel.grid = ggplot2::element_blank(),
-                     plot.title = ggplot2::element_text(face = "bold"),
-                     plot.subtitle = ggplot2::element_text(size = font_axis - 2, color = "#5d6d7e"),
-                     axis.title = ggplot2::element_text(face = "bold", color = "#34495e"),
+                     axis.text = ggplot2::element_blank(),
+                     axis.ticks = ggplot2::element_blank(),
+                     plot.title = ggplot2::element_text(face = "bold", hjust = 0.5),
+                     plot.subtitle = ggplot2::element_text(size = font_axis - 2, color = "#5d6d7e", hjust = 0.5),
                      strip.text = ggplot2::element_text(face = "bold", color = "#2c3e50"),
-                     strip.background = ggplot2::element_rect(fill = "#eaf2f8", color = "#d4e6f1"),
-                     panel.spacing = ggplot2::unit(0.9, "lines"),
+                     strip.background = ggplot2::element_rect(fill = "#d9d9d9", color = NA),
+                     panel.border = ggplot2::element_rect(fill = NA, colour = blk_color,
+                                                          linewidth = max(0.5, blk_line / 2)),
+                     panel.spacing = ggplot2::unit(0.6, "lines"),
                      legend.position = legend_pos)
   } else if (type == "alpha") {
     # Image 5 cible : repliques ALIGNEES sur la meme ligne (cote a cote),
@@ -1704,11 +1743,12 @@ hstat_design_analysis <- function(type, n_factors) {
            hjust = 0.5, size = grad_size * 3, face = "bold", color = "#2980b9"))
   }
 
-  # Legende SEPAREE pour le Facteur 2 (split, strip) via sous-graphique
+  # Legende SEPAREE pour le Facteur 2 (split) via sous-graphique
   # combine.
   sec_factors <- character(0)
-  if (type %in% c("split", "strip") && "Facteur2" %in% names(b)) {
-    sec_factors <- "Facteur2"
+  fn_split <- if (type == "split") .hstat_dsg_noms_facteurs(b, facteurs) else character(0)
+  if (length(fn_split) >= 2) {
+    sec_factors <- fn_split[2]
   } else if (type == "splitsplit") {
     tech <- c("plots", "block", "mainplot", "subplot", "subsubplot", "Traitement",
               ".x", ".y", ".fill", ".lab", ".blocklab", ".blockord")
@@ -1750,13 +1790,14 @@ hstat_design_analysis <- function(type, n_factors) {
     }
     f1_name <- if (nzchar(legend_title)) legend_title else {
       if (type == "splitsplit") setdiff(names(b), c("plots","block","mainplot","subplot","subsubplot","Traitement",".x",".y",".fill",".lab",".blocklab",".blockord"))[1]
+      else if (length(fn_split)) fn_split[1]
       else "Facteur 1"
     }
     # Panneau F1 : cases colorees + niveaux.
     f1df <- data.frame(.y = factor(fill_levels, levels = rev(fill_levels)),
                        .x = 1, lab = fill_levels, stringsAsFactors = FALSE)
     f1_panel <- ggplot2::ggplot(f1df, ggplot2::aes(.x, .y, fill = lab)) +
-      ggplot2::geom_tile(color = "white", width = 0.6) +
+      ggplot2::geom_tile(color = "white", width = 0.6, show.legend = FALSE) +
       ggplot2::geom_text(ggplot2::aes(label = lab), size = leg_txt_mm, fontface = txt_face) +
       ggplot2::scale_fill_manual(values = col_map, guide = "none") +
       ggplot2::labs(title = f1_name) +
@@ -3065,7 +3106,8 @@ mod_design_server <- function(id, values) {
                                     leg_txt_size = input$dsgLegendTextSize %||% 11,
                                     leg_ttl_size = input$dsgLegendTitleSize %||% 12,
                                     leg_txt_bold = isTRUE(input$dsgLegendTextBold),
-                                    leg_ttl_bold = isTRUE(input$dsgLegendTitleBold))
+                                    leg_ttl_bold = isTRUE(input$dsgLegendTitleBold),
+                                    facteurs = names(get_factors()))
         if (!is.null(gf)) return(.finir_plan(.add_terrain_constraints(gf)))
       }
 

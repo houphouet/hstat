@@ -13853,3 +13853,49 @@ Le test exige agricolae (1.84.2) : Fisher, carré latin et complètement
 randomisé sont tirés par `agricolae::design.*`, et `R CMD check` ne
 l'installe pas. Sans `skip_if_not_installed("agricolae")`, le check échouait
 sur l'environnement, pas sur le code.
+
+## Strip-plot : une bande colorée par modalité, le second facteur en étiquettes (1.84.3)
+
+Demandé à l'écran, figure de référence à l'appui (« Criss cross design ») : le
+plan en bandes croisées colorait chaque parcelle par sa **combinaison**
+(« G1 | N0 »), avec une légende de dix-huit entrées et une seconde pile de
+légendes dessinée à la main qui répétait les mêmes combinaisons. Il prend
+désormais la forme de référence, dans chaque bloc :
+
+- **une rangée par modalité du Facteur 1**, remplie de sa couleur — la bande
+  horizontale ; des traits épais (couleur et épaisseur des séparateurs de
+  blocs) entre les rangées ;
+- **une colonne par modalité du Facteur 2**, séparée par un trait fin (réglage
+  « couleur des sous-parcelles ») — la bande verticale ;
+- **l'étiquette porte la modalité du Facteur 2**, colorée par elle, en teintes
+  foncées (`.hstat_dsg_couleurs_texte()`) lisibles sur les bandes vives ;
+- **deux légendes natives** nommées par les facteurs : le remplissage pour le
+  premier, la couleur du texte (clé « a ») pour le second. La pile dessinée à
+  la main ne sert plus qu'au split-plot.
+
+L'ordre des bandes dans un bloc est l'ordre d'apparition tiré par la
+randomisation : chaque bloc a son propre ordre de rangées et de colonnes.
+
+### Les facteurs renommés ne font plus perdre le rendu par bloc
+
+Les branches split-plot et strip-plot cherchaient des colonnes nommées
+`Facteur1` et `Facteur2` en dur. Renommer les facteurs (« gen », « nitro »)
+faisait retomber les deux plans sur le rendu générique, sans un mot.
+`.hstat_dsg_noms_facteurs()` prend les noms de l'interface (`facteurs`, passé
+par le module), et les noms par défaut à défaut.
+
+### La correction 1.84.1 ajoutait une légende fantôme
+
+`.hstat_dsg_sur_plan()` applique le kit et les clés pleines à tout panneau
+portant un `geom_tile`. La case colorée de la pile de légendes du split-plot en
+porte un : elle recevait `guides(fill = guide_legend())`, qui l'emportait sur
+son `guide = "none"`, et une légende « lab » s'ajoutait à droite de la figure.
+La case porte désormais `show.legend = FALSE`, et l'aide ne traite comme plan
+que les tuiles qui vont à la légende.
+
+Le test pose des facteurs renommés et lit la figure : remplissage par le
+Facteur 1 seul (aucun « | »), une modalité par rangée et par colonne dans
+chaque bloc, étiquettes colorées par le Facteur 2, titres des deux légendes,
+pas de pile dessinée ; puis le split-plot rendu par bloc, sans légende sur la
+case de la pile. Trois mutations le font échouer (remplissage par la
+combinaison, `show.legend` retiré, noms des facteurs non transmis).
