@@ -1034,7 +1034,8 @@ HSTAT_PLOTLY_POINTS_MAX <- 20000L
 }
 
 # PAQUET ABSENT : LE DIRE, ET PROPOSER UNE VOIE DE REPLI
-# « Package 'klaR' indisponible.
+# « Package 'klaR' indisponible » est une impasse : on donne la commande
+# d'installation et une analyse de repli déjà disponible.
 
 HSTAT_PKG_REPLI <- list(
   klaR = paste("En attendant, une ACM sur les mêmes variables suivie d'une CAH",
@@ -2071,7 +2072,8 @@ HSTAT_MOIS_ABR <- list(
          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"))
 
 # Les noms de mois que les lecteurs reconnaissent, deplies d'accents et en
-# minuscules, DU PLUS LONG AU PLUS COURT : « juillet » avant « juil.
+# minuscules, DU PLUS LONG AU PLUS COURT : « juillet » avant « juil. »,
+# sans quoi le préfixe mordrait d'abord.
 .hstat_mois_variantes <- function() {
   noms <- c(HSTAT_MOIS[["fr"]], HSTAT_MOIS[["en"]],
             HSTAT_MOIS_ABR[["fr"]], HSTAT_MOIS_ABR[["en"]],
@@ -8451,7 +8453,7 @@ HSTAT_CIT_FORMES <- c("nom_prenom", "prenom_nom", "nom_initiales",
 }
 
 # BibTeX REORDONNE les noms qu'il croit composes : « Claude Code » ressortirait
-# « Code, C.
+# « Code, C. ». Un nom d'un seul tenant est donc accolade.
 .hstat_auteur_bibtex <- function(p) {
   fam <- paste(p$family, collapse = " ")
   giv <- paste(p$given,  collapse = " ")
@@ -13219,8 +13221,8 @@ hstat_epi_dlnm_lags <- function(res, at = NULL, prob = 0.90) {
     exposition = unname(p$predvar[i]))
 }
 
-# LE TEST GLOBAL SE FAIT SUR LES COEFFICIENTS, PAS PAR UN REAJUSTEMENT
-# `lmtest::waldtest(fit, .
+# LE TEST GLOBAL SE FAIT SUR LES COEFFICIENTS, PAS PAR UN REAJUSTEMENT :
+# `lmtest::waldtest()` reestimerait theta d'une binomiale negative.
 hstat_epi_dlnm_wald <- function(res, exposition = NULL) {
   if (!isTRUE(res$ok)) return(NULL)
   b <- stats::coef(res$model)

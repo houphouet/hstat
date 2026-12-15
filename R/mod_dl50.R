@@ -1705,7 +1705,7 @@ hstat_dl50_liste_ecrire <- function(valeurs, chemin) {
 }
 
 # « Si l'element existe deja dans la liste, il ne sera pas ajoute afin d'eviter
-# les doublons.
+# les doublons » (manuel) : le doublon est refuse casse comprise.
 hstat_dl50_liste_ajouter <- function(liste, valeur) {
   v <- trimws(as.character(valeur))
   v <- v[!is.na(v) & nzchar(v)]

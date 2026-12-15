@@ -1281,7 +1281,7 @@ hstat_design_analysis <- function(type, n_factors) {
   # Deux axes INDEPENDANTS : - block_stack : disposition des blocs (pilotee par
   # le gradient) "vertical" -> blocs empiles de haut en bas.
   blocks_side_by_side <- (block_stack == "horizontal")
-  # cols/rows = vars(.blocklab) : equivaut a ".
+  # Une facette par bloc, en colonnes ou en lignes selon le sens des blocs.
   facet_layer <- if (blocks_side_by_side)
                    ggplot2::facet_grid(cols = ggplot2::vars(.blocklab))
                  else
@@ -1411,7 +1411,6 @@ hstat_design_analysis <- function(type, n_factors) {
       { if (show_text) ggplot2::geom_text(ggplot2::aes(label = .lab), size = font_label, color = "black", fontface = if (bold) "bold" else "plain") } +
       ggplot2::geom_vline(xintercept = main_breaks, color = blk_color, linewidth = blk_line) +
       { if (blocks_axis == "horizontal")
-          # cols = vars(block) equivaut a ".
           ggplot2::facet_grid(cols = ggplot2::vars(block), labeller = ggplot2::labeller(block = blk_facet_labeller))
         else
           ggplot2::facet_grid(rows = ggplot2::vars(block), switch = "y", labeller = ggplot2::labeller(block = blk_facet_labeller)) } +
@@ -3086,9 +3085,8 @@ mod_design_server <- function(id, values) {
         labs_map <- .block_labeller(b$block, input$dsgBlockPrefix %||% "Bloc",
                                     input$dsgBlockNames %||% "", input$dsgBlockStart %||% "1")
         b$.blocklab <- labs_map[as.character(b$block)]
-        # Deux reglages INDEPENDANTS : 1) Le GRADIENT pilote la
-        # disposition des blocs (empiles vs cote a cote) et leur sens de
-        # numerotation.
+        # Le GRADIENT pilote la disposition des blocs (empiles ou cote a
+        # cote) et leur sens de numerotation.
         ug <- input$dsgGradient %||% "auto"
 
         orient <- input$dsgBlockOrient %||% "top_down"

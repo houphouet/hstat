@@ -446,7 +446,7 @@ hstat_code_counts <- function(codebook, segments) {
     n_doc[i] <- if (is.null(s) || nrow(s) == 0) 0L else length(unique(s$doc_id))
   }
   # Effectifs CUMULES sur la branche : « combien de segments parlent du prix,
-  # tous sous-codes confondus ?
+  # tous sous-codes confondus ? ».
   cb <- hstat_code_migrate_codebook(codebook)
   cum_seg <- integer(nrow(cb)); cum_doc <- integer(nrow(cb))
   for (i in seq_len(nrow(cb))) {
@@ -1144,7 +1144,7 @@ hstat_ai_parse_autocode <- function(parsed, docs, codebook) {
 
 # 12. REQUETE DE CODAGE COMBINEE
 # MAXQDA appelle cela « Complex Coding Query » : croiser deux ensembles de
-# codes pour repondre a « qui dit A ET B ?
+# codes pour repondre a « qui dit A ET B ? ».
 hstat_code_query <- function(segments, codebook, docs, codes_a, codes_b = NULL,
                              operateur = c("et", "ou", "sauf"),
                              portee = c("document", "overlap", "proximite"),

@@ -52,6 +52,7 @@ body.hstat-light {
   --danger:    #b42318;
   --danger-soft: #f3e0de;
   --danger-line: #f4c7c1;
+  --info:      #0b6a8a;
   --info-soft: #dce9ef;
   --info-line: #c4dfec;
   --hero:      #161a20;
@@ -98,6 +99,7 @@ body.hstat-dark {
   --danger:    #f19a8f;
   --danger-soft: #2e1a1a;
   --danger-line: #5c2a26;
+  --info:      #6fc2df;
   --info-soft: #172a33;
   --info-line: #24485a;
   --hero:      #1e2b3f;
@@ -240,13 +242,13 @@ body.hstat-dark .hstat-logo svg rect { fill: #262e39; }
 @media (max-width: 1500px){
   .hstat-recherche-champ { width: 220px; }
   .hstat-recherche-champ kbd { display: none; }
-  .hstat-header-tools .hstat-seed label { display:none; }
 }
 @media (max-width: 1380px){
   .hstat-jeu-li { display: none !important; }
 }
 @media (max-width: 1180px){
   .hstat-recherche-champ { width: 170px; }
+  .hstat-header-tools .hstat-seed label { display:none; }
 }
 @media (max-width: 1080px){
   .hstat-recherche-li { display: none !important; }
@@ -313,7 +315,7 @@ body.hstat-dark .hstat-logo svg rect { fill: #262e39; }
 .box-header .box-title { font-weight: 600; font-size: 15.5px; letter-spacing: -0.01em; color: var(--ink); }
 .box-header > .box-title > i:first-child, .box-header > .box-title > svg:first-child { margin-right: 4px; }
 .box.box-primary > .box-header > .box-title > i:first-child { color: var(--accent); }
-.box.box-info    > .box-header > .box-title > i:first-child { color: #0b6a8a; }
+.box.box-info    > .box-header > .box-title > i:first-child { color: var(--info); }
 .box.box-success > .box-header > .box-title > i:first-child { color: var(--ok); }
 .box.box-warning > .box-header > .box-title > i:first-child { color: var(--warn); }
 .box.box-danger  > .box-header > .box-title > i:first-child { color: var(--danger); }
@@ -322,18 +324,20 @@ body.hstat-dark .hstat-logo svg rect { fill: #262e39; }
 .box .btn-box-tool { color: var(--ink3); }
 .box .btn-box-tool:hover { color: var(--ink); }
 
-/* En-têtes pleins : texte blanc, contraste WCAG AA (4,5:1). */
-.box.box-solid.box-primary > .box-header { background: #2556ab !important; color: #fff !important; }
-.box.box-solid.box-info    > .box-header { background: #0b6a8a !important; color: #fff !important; }
-.box.box-solid.box-success > .box-header { background: #17774f !important; color: #fff !important; }
-.box.box-solid.box-warning > .box-header { background: #8a520c !important; color: #fff !important; }
-.box.box-solid.box-danger  > .box-header { background: #b42318 !important; color: #fff !important; }
-.box.box-solid > .box-header,
-.box.box-solid > .box-header > .fa, .box.box-solid > .box-header > .fas,
+/* En-têtes pleins : fond neutre, filet et icône de la couleur du statut, texte encre (contraste AA dans les deux thèmes). */
+.box.box-solid.box-primary > .box-header { background: var(--panel) !important; --hstat-statut: var(--accent-text); }
+.box.box-solid.box-info    > .box-header { background: var(--panel) !important; --hstat-statut: var(--info); }
+.box.box-solid.box-success > .box-header { background: var(--panel) !important; --hstat-statut: var(--ok); }
+.box.box-solid.box-warning > .box-header { background: var(--panel) !important; --hstat-statut: var(--warn); }
+.box.box-solid.box-danger  > .box-header { background: var(--panel) !important; --hstat-statut: var(--danger); }
+.box.box-solid > .box-header { color: var(--ink) !important; box-shadow: inset 0 3px 0 var(--hstat-statut, var(--line2)); border-bottom: 1px solid var(--line); }
 .box.box-solid > .box-header .box-title,
+.box.box-solid > .box-header a { color: var(--ink) !important; }
+.box.box-solid > .box-header > .fa, .box.box-solid > .box-header > .fas,
 .box.box-solid > .box-header .box-title > i:first-child,
-.box.box-solid > .box-header a,
-.box.box-solid > .box-header .btn-box-tool { color: #fff !important; }
+.box.box-solid > .box-header .box-title > svg:first-child { color: var(--hstat-statut, var(--ink3)) !important; }
+.box.box-solid > .box-header .btn-box-tool { color: var(--ink3) !important; }
+.box.box-solid > .box-header .btn-box-tool:hover { color: var(--ink) !important; }
 .box.box-solid.box-primary, .box.box-solid.box-info, .box.box-solid.box-success,
 .box.box-solid.box-warning, .box.box-solid.box-danger { border: 1px solid var(--line); }
 

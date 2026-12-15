@@ -25583,13 +25583,28 @@ test_that("Accessibilité : contrastes AA, script commun et rôle de bouton du m
   root <- .hstat_repo_root()
   css <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-theme.css"),
                          warn = FALSE), collapse = "\n")
-  # Le texte blanc des en-têtes de boîte pleins atteint 4,5:1.
-  for (cl in c("primary", "info", "success", "warning", "danger")) {
-    m <- regmatches(css, regexpr(sprintf("\\.box\\.box-solid\\.box-%s\\s*> \\.box-header \\{ background: (#[0-9a-f]{6})", cl), css))
-    expect_length(m, 1L)
-    fond <- sub(".*background: ", "", m)
-    expect_gte(hstat_contraste("#ffffff", fond), 4.5, label = cl)
+  # Les en-têtes de boîte pleins : teinte douce, texte encre et icône de statut
+  # à 4,5:1 au moins, dans le thème clair comme dans le sombre.
+  bloc <- function(sel) {
+    d <- regexpr(paste0("(^|\\n)", sel, "[^{]*\\{"), css)
+    sub("\\}.*", "", substring(css, d))
   }
+  jetons <- function(b) {
+    m <- regmatches(b, gregexpr("--[a-z0-9-]+: *#[0-9a-f]{6}", b))[[1]]
+    stats::setNames(sub(".*: *", "", m), sub(":.*", "", m))
+  }
+  clair <- jetons(bloc(":root")); sombre <- jetons(bloc("body\\.hstat-dark"))
+  for (cl in c("primary", "info", "success", "warning", "danger")) {
+    m <- regmatches(css, regexpr(sprintf(
+      "\\.box\\.box-solid\\.box-%s\\s*> \\.box-header \\{ background: var\\((--[a-z-]+)\\) !important; --hstat-statut: var\\((--[a-z-]+)\\)", cl), css))
+    expect_length(m, 1L)
+    v <- regmatches(m, gregexpr("--[a-z-]+(?=\\))", m, perl = TRUE))[[1]]
+    for (t in list(clair, sombre)) {
+      expect_gte(hstat_contraste(t[["--ink"]], t[[v[1]]]), 4.5, label = cl)
+      expect_gte(hstat_contraste(t[[v[2]]], t[[v[1]]]), 4.5, label = cl)
+    }
+  }
+  expect_false(grepl("box-solid[^{]*\\{[^}]*background: #", css))
   # Le focus clavier n'est jamais effacé sans remplaçant.
   expect_true(grepl(":focus-visible { outline: 3px solid", css, fixed = TRUE))
   expect_false(grepl("li.header[data-hstat-repli]:focus-visible", css, fixed = TRUE))

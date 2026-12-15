@@ -13795,3 +13795,39 @@ voisin d'un échappement `\u`, et signale une faute qui n'existe pas.
 
 Au passage, la recherche Ctrl K (`hstat-ui.js`) ne bâtit plus de sélecteur
 jQuery par concaténation : elle compare l'attribut `data-value` exactement.
+
+## En-têtes de boîte sur fond neutre, bandeau lisible à toute largeur (1.84.0)
+
+Demandé à l'écran : un design le plus professionnel possible. Les 158 boîtes à
+en-tête plein (`solidHeader = TRUE`) portaient un aplat saturé à texte blanc :
+une boîte de réglages `danger` se lisait comme une alarme rouge, et cinq
+couleurs pleines se disputaient chaque page. L'en-tête prend désormais le **fond
+neutre** des panneaux (`--panel`), un **filet de 3 px** de la couleur du statut
+en haut, le titre à l'encre (`--ink`) et l'icône de la couleur du statut. Une
+teinte douce par statut a été essayée d'abord : le rose de `--danger-soft`
+gardait l'air d'une alarme sur une simple boîte de réglages. Tout
+passe par les jetons : le thème sombre suit sans une règle de plus, et
+`--info` rejoint les jetons (il était écrit en dur, sans équivalent sombre).
+
+Le test de contraste lit les jetons des deux thèmes et exige 4,5:1 pour le
+titre **et** pour l'icône sur le fond de l'en-tête ; il refuse un fond hexadécimal
+écrit en dur sur un en-tête plein. Une mutation (fond `--danger` au lieu de
+`--panel`) le fait échouer.
+
+Le bandeau, mesuré à 1440 px de large :
+
+- l'invite de la recherche était coupée (« Chercher un module : ANC… ») : elle
+  dit « Chercher un module », la clé du dictionnaire déjà présente ; l'entrée
+  orpheline des exemples est retirée ;
+- le libellé « Graine » disparaissait sous 1500 px, laissant « 123 » seul : il
+  ne se masque plus que sous 1180 px, et le bloc porte une infobulle
+  « Graine (reproductibilité) ».
+
+### Liste d'autorisations : aucune règle ajoutée
+
+L'analyse des transcripts (une session) ne laisse aucune commande en lecture
+seule qui demande une règle : `grep`, `sed`, `head`, `tail`, `cat`, `git
+log/diff/status` et `gh api` en lecture sont déjà autorisés d'office ;
+`python3`, `Rscript`, `node` et `bash` exécutent du code arbitraire, et `cp`,
+`git commit`, `git fetch` écrivent. `.claude/settings.json` ne porte donc que
+le hook.

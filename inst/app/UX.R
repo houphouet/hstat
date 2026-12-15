@@ -132,7 +132,7 @@ ui <- shinydashboard::dashboardPage(
           shiny::tags$input(id = "hstatRecherche", type = "search", autocomplete = "off",
             role = "combobox", `aria-expanded` = "false", `aria-controls` = "hstatRechercheListe",
             `aria-autocomplete` = "list",
-            placeholder = "Chercher un module : ANOVA, ACP, DL50…",
+            placeholder = "Chercher un module",
             `aria-label` = "Chercher un module"),
           shiny::tags$kbd("Ctrl K")),
         shiny::tags$ul(id = "hstatRechercheListe", class = "hstat-recherche-liste",
@@ -141,7 +141,7 @@ ui <- shinydashboard::dashboardPage(
                          "Aucun module ne correspond."))),
     # Outils du bandeau : graine aleatoire, Aide, Reinitialiser.
     shiny::tags$li(class = "dropdown hstat-header-tools",
-      shiny::div(class = "hstat-seed",
+      shiny::div(class = "hstat-seed", title = "Graine (reproductibilité)",
         shiny::tags$label(`for` = "globalSeed", "Graine"),
         shiny::numericInput("globalSeed", label = NULL, value = 123, min = 1, max = 1e9, step = 1, width = "78px")),
       shiny::actionButton("helpBtn", "Aide", icon = shiny::icon("question-circle"), class = "hstat-hdr-btn"),

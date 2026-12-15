@@ -279,7 +279,7 @@ hstat_fmt_complet <- function(x) {
 
 # 1 et 2. Dose <-> grammage
 # `sens` dit ce que l'utilisateur CONNAIT : "dose" -- il connait la dose
-# homologuee, il cherche le grammage ; "grammage".
+# homologuee, il cherche le grammage ; "grammage" -- l'inverse.
 hstat_dose_bilan <- function(sens = c("dose", "grammage"),
                              valeur, unite_valeur,
                              concentration, unite_concentration,
