@@ -13922,3 +13922,17 @@ Le test exige l'écart minimal sur la nouvelle palette **et** son absence sur
 celle de ggplot2 (sans quoi il ne distinguerait pas les deux), puis lit les
 couleurs du plan Alpha construit ; la mutation qui remet ggplot2 par défaut le
 fait échouer.
+
+## Un champ numérique vidé ne fait pas tomber le plan (1.85.1)
+
+Signalé à l'écran, sur un split-split plot : « Error in if : valeur manquante
+là où TRUE / FALSE est requis », dans `build_design_plot`. Un `numericInput`
+vidé envoie `NA`, que `%||%` laisse passer : avec « Échantillons par parcelle
+élémentaire (n) » vide, `if (nplot > 1)` levait. Reproduit en balayant chaque
+entrée du module à `NA` sous `testServer()` ; c'était la seule.
+
+`n_ech()` lit n une fois (entier ≥ 1, sinon 1) pour ses quatre lecteurs ; les
+répétitions passent par `hstat_borne_client(input$dsgRep, 3, 1, 1000)`, les
+bornes du champ, et la graine par `hstat_graine()`. Un n fractionnaire ne fait
+plus lever `sprintf("%d")`. Le test vide les trois champs sur un split-split
+plot ; la mutation qui remet l'ancienne lecture de n le fait échouer.

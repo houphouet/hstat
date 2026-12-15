@@ -2809,6 +2809,13 @@ mod_design_server <- function(id, values) {
       }
     })
 
+    # Un champ numérique vidé vaut NA : n retombe sur 1 au lieu de faire
+    # tomber le plan sur « valeur manquante là où TRUE / FALSE est requis ».
+    n_ech <- function() {
+      v <- suppressWarnings(as.integer(input$dsgN)[1])
+      if (length(v) == 0 || is.na(v) || v < 1L) 1L else v
+    }
+
     get_factors <- shiny::reactive({
       t <- input$dsgType %||% "crd"
       mh <- hstat_malherbo_catalog()[[t]]
@@ -2855,8 +2862,8 @@ mod_design_server <- function(id, values) {
           }
         }
       }
-      b <- tryCatch(hstat_agri_design(type = t, factors = fl, r = input$dsgRep %||% 3,
-          seed = input$dsgSeed %||% 123, k = kk, base_design = input$dsgBase %||% "rcbd",
+      b <- tryCatch(hstat_agri_design(type = t, factors = fl, r = hstat_borne_client(input$dsgRep, 3, 1, 1000),
+          seed = hstat_graine(input$dsgSeed), k = kk, base_design = input$dsgBase %||% "rcbd",
           k_mode = k_mode),
         error = function(e) {
           shiny::validate(shiny::need(FALSE, hstat_err_fr(e)))
@@ -2864,15 +2871,15 @@ mod_design_server <- function(id, values) {
       # Message si alpha-lattice generalise (blocs incomplets inegaux)
       if (!is.null(attr(b, "alpha_generalized")))
         shiny::showNotification(attr(b, "alpha_generalized"), type = "message", duration = 8)
-      b$n_echantillon <- input$dsgN %||% 1
+      b$n_echantillon <- n_ech()
       attr(b, "used_k") <- kk
       b
     })
 
     output$dsgAnalysisInfo <- shiny::renderUI({
       fl <- get_factors(); info <- hstat_design_analysis(input$dsgType %||% "crd", length(fl))
-      alloc <- hstat_sample_allocation(fl, input$dsgRep %||% 3)
-      nplot <- input$dsgN %||% 1
+      alloc <- hstat_sample_allocation(fl, hstat_borne_client(input$dsgRep, 3, 1, 1000))
+      nplot <- n_ech()
       shiny::div(shiny::h4(info$nom, style = "color:#2c3e50;margin-top:0;"),
         shiny::tags$p(shiny::tags$b("Modèle suggère : "), shiny::tags$code(info$modele)),
         shiny::div(class = "callout callout-info", shiny::icon("lightbulb"), " ", info$analyse),
@@ -2890,7 +2897,7 @@ mod_design_server <- function(id, values) {
     })
 
     output$dsgTreatSummary <- DT::renderDT({
-      b <- design_book(); nplot <- input$dsgN %||% 1
+      b <- design_book(); nplot <- n_ech()
       tcol <- if ("Traitement" %in% names(b)) "Traitement" else names(get_factors())[1]
       tab <- as.data.frame(table(b[[tcol]]), stringsAsFactors = FALSE)
       names(tab) <- c("Modalité / combinaison", "Parcelles (répétitions)")
@@ -3039,10 +3046,10 @@ mod_design_server <- function(id, values) {
                                  familles = c("axe", "cles", "marges")))
       }
       fill_col <- if ("Traitement" %in% names(b)) "Traitement" else names(get_factors())[1]
-      nplot <- input$dsgN %||% 1
+      nplot <- n_ech()
 
       # Placement spatial selon le dispositif (CRD : minimise voisins identiques)
-      b <- hstat_place_design(b, t, fill_col, seed = input$dsgSeed %||% 123,
+      b <- hstat_place_design(b, t, fill_col, seed = hstat_graine(input$dsgSeed),
                               tries = hstat_borne_client(input$dsgRandTries, 200, 1, 2000))
       b$.fill <- as.character(b[[fill_col]])
       mode <- input$dsgLabelMode %||% "both"
@@ -3055,7 +3062,7 @@ mod_design_server <- function(id, values) {
       ylab <- if (nzchar(input$dsgYlab %||% "")) input$dsgYlab else attr(b, "ylab") %||% "Rangee"
       ttl  <- if (nzchar(input$dsgPlotTitle %||% "")) input$dsgPlotTitle
               else sprintf("Plan %s - randomisation (graine %s) - n=%d/parcelle",
-                           toupper(t), input$dsgSeed %||% 123, nplot)
+                           toupper(t), hstat_graine(input$dsgSeed), nplot)
 
       pal  <- input$dsgPalette %||% unname(HSTAT_PALETTE_DISTINCTE)
       if (identical(pal, "default")) pal <- unname(HSTAT_PALETTE_DISTINCTE)

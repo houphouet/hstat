@@ -22645,6 +22645,29 @@ test_that("plan : les clés de la légende portent la couleur pleine des traitem
   })
 })
 
+test_that("un champ numérique vidé ne fait pas tomber le plan expérimental", {
+  # Signalé sur un split-split plot : le champ « Échantillons par parcelle » vidé
+  # vaut NA, et `if (nplot > 1)` levait « valeur manquante là où TRUE / FALSE
+  # est requis ». n retombe sur 1, les répétitions sur 3, la graine sur 123.
+  skip_if_not_installed("ggplot2")
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "splitsplit", dsgFName1 = "A", dsgFLevels1 = "A1, A2",
+                      dsgFName2 = "B", dsgFLevels2 = "B1, B2", dsgFName3 = "C",
+                      dsgFLevels3 = "C1, C2", dsgRep = NA, dsgSeed = NA, dsgN = NA,
+                      dsgLabelMode = "both", dsgFacetBlocks = TRUE, dsgShowText = TRUE)
+    session$setInputs(dsgGenerate = 1)
+    g <- build_design_plot()
+    expect_true(inherits(g, "ggplot"))
+    b <- design_book()
+    expect_equal(length(unique(b$block)), 3L)
+    expect_true(all(b$n_echantillon == 1L))
+    # Un n fractionnaire passé par un message forgé ne fait pas lever sprintf("%d").
+    session$setInputs(dsgN = 2.5, dsgGenerate = 2)
+    expect_true(inherits(build_design_plot(), "ggplot"))
+  })
+})
+
 test_that("les plans colorent chaque traitement d'une couleur distincte", {
   # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
   # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est
