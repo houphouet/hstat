@@ -22679,6 +22679,8 @@ test_that("les modalités d'un facteur se saisissent en lettres seules, sans êt
   expect_identical(hstat_dsg_modalites(NA), character(0))
 
   skip_if_not_installed("ggplot2")
+  # Le split-plot est tiré par agricolae, que R CMD check n'installe pas.
+  skip_if_not_installed("agricolae")
   vals <- shiny::reactiveValues()
   envoyes <- list()
   shiny::testServer(mod_design_server, args = list(values = vals), {

@@ -13963,3 +13963,7 @@ envoyée en saisie libre ni au réglage du générateur d'un autre facteur, que 
 plan porte IR, NR, SS, CA et C, S, L, et que le générateur reste actif sur le
 facteur qu'on règle. Deux mutations (signature retirée, mode libre ignoré)
 le font échouer.
+
+Le test exige agricolae (1.86.1) : le split-plot est tiré par
+`agricolae::design.split`, et `R CMD check` ne l'installe pas — la même garde
+que les tests de 1.84.2.
