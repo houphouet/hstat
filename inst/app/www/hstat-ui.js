@@ -54,7 +54,10 @@
   // ALLER À UN ONGLET : <a data-hstat-aller="tests"> clique l'entrée du menu.
   function allerA(onglet) {
     if (!window.jQuery) return;
-    var $a = jQuery(".sidebar-menu a[data-value='" + String(onglet).replace(/'/g, "") + "']");
+    var cible = String(onglet);
+    var $a = jQuery(".sidebar-menu a[data-value]").filter(function () {
+      return this.getAttribute("data-value") === cible;
+    });
     if ($a.length) { $a.trigger("click"); window.scrollTo(0, 0); }
   }
   window.hstatAller = allerA;

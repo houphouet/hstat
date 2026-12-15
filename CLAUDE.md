@@ -13776,3 +13776,22 @@ Vérifié au navigateur sur deux jeux d'essai : 12 paramètres × 6 groupes
 (superposés, une légende, 0 erreur) et 12 × 9 (neuf radars, trois rangées,
 0 erreur). Cinq mutations sont attrapées (retour à la ligne retiré, texte non
 réduit, hauteur fixe, une seule colonne, `maxItems` remis).
+
+## Session dans le nuage : un hook installe R une fois (1.83.1)
+
+`.claude/hooks/session-start.sh`, déclaré dans `.claude/settings.json`, lance
+`install-deps.sh` (le skill `run-hstat`) au démarrage d'une session Claude Code
+dans le nuage, et seulement là (`CLAUDE_CODE_REMOTE`). Il est synchrone : la
+session attend que R et les paquets soient en place.
+
+Il ne refait rien tant que le hook, `install-deps.sh` et `DESCRIPTION` n'ont pas
+changé : leurs empreintes sont gardées dans la bibliothèque R elle-même
+(`/usr/local/lib/R/site-library/.hstat-session-start.sha256`), qui disparaît
+avec les paquets. Mesuré : 51 s quand tout est déjà installé, 0,004 s ensuite.
+`install-deps.sh` n'échoue pas sur un paquet du miroir manquant ; le hook exige
+donc `testthat`, `shiny` et `shinydashboard`, sans lesquels la suite ne démarre
+pas. Il pose aussi `LANG=C.UTF-8` : en locale C, `parse()` décode mal un accent
+voisin d'un échappement `\u`, et signale une faute qui n'existe pas.
+
+Au passage, la recherche Ctrl K (`hstat-ui.js`) ne bâtit plus de sélecteur
+jQuery par concaténation : elle compare l'attribut `data-value` exactement.

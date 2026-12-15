@@ -120,6 +120,9 @@ consistency check, then the full suite.
 │   │   ├── hstat-performance.md
 │   │   ├── hstat-securite.md
 │   │   └── hstat-telechargements.md
+│   ├── hooks
+│   │   └── session-start.sh        # cloud sessions: installs R and the packages once
+│   ├── settings.json               # registers the session-start hook
 │   └── skills
 │       └── run-hstat               # agent skill: install, launch and drive the app
 │           ├── SKILL.md
@@ -235,7 +238,7 @@ citation("HStat")
 Or use one of the following:
 
 **Text**
-> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.83.0. https://github.com/houphouet/hstat
+> KOUADIO, Houphouet & Claude Code (2026). HStat: Application Shiny interactive pour l'analyse statistique. Version 1.83.1. https://github.com/houphouet/hstat
 
 **BibTeX**
 ```bibtex
@@ -243,7 +246,7 @@ Or use one of the following:
   title  = {HStat: Application Shiny interactive pour l'analyse statistique},
   author = {Houphouet KOUADIO and {Claude Code}},
   year   = {2026},
-  note   = {Version 1.83.0},
+  note   = {Version 1.83.1},
   url    = {https://github.com/houphouet/hstat},
 }
 ```
