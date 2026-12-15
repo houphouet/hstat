@@ -13776,3 +13776,80 @@ Vérifié au navigateur sur deux jeux d'essai : 12 paramètres × 6 groupes
 (superposés, une légende, 0 erreur) et 12 × 9 (neuf radars, trois rangées,
 0 erreur). Cinq mutations sont attrapées (retour à la ligne retiré, texte non
 réduit, hauteur fixe, une seule colonne, `maxItems` remis).
+
+## Session dans le nuage : un hook installe R une fois (1.83.1)
+
+`.claude/hooks/session-start.sh`, déclaré dans `.claude/settings.json`, lance
+`install-deps.sh` (le skill `run-hstat`) au démarrage d'une session Claude Code
+dans le nuage, et seulement là (`CLAUDE_CODE_REMOTE`). Il est synchrone : la
+session attend que R et les paquets soient en place.
+
+Il ne refait rien tant que le hook, `install-deps.sh` et `DESCRIPTION` n'ont pas
+changé : leurs empreintes sont gardées dans la bibliothèque R elle-même
+(`/usr/local/lib/R/site-library/.hstat-session-start.sha256`), qui disparaît
+avec les paquets. Mesuré : 51 s quand tout est déjà installé, 0,004 s ensuite.
+`install-deps.sh` n'échoue pas sur un paquet du miroir manquant ; le hook exige
+donc `testthat`, `shiny` et `shinydashboard`, sans lesquels la suite ne démarre
+pas. Il pose aussi `LANG=C.UTF-8` : en locale C, `parse()` décode mal un accent
+voisin d'un échappement `\u`, et signale une faute qui n'existe pas.
+
+Au passage, la recherche Ctrl K (`hstat-ui.js`) ne bâtit plus de sélecteur
+jQuery par concaténation : elle compare l'attribut `data-value` exactement.
+
+## En-têtes de boîte sur fond neutre, bandeau lisible à toute largeur (1.84.0)
+
+Demandé à l'écran : un design le plus professionnel possible. Les 158 boîtes à
+en-tête plein (`solidHeader = TRUE`) portaient un aplat saturé à texte blanc :
+une boîte de réglages `danger` se lisait comme une alarme rouge, et cinq
+couleurs pleines se disputaient chaque page. L'en-tête prend désormais le **fond
+neutre** des panneaux (`--panel`), un **filet de 3 px** de la couleur du statut
+en haut, le titre à l'encre (`--ink`) et l'icône de la couleur du statut. Une
+teinte douce par statut a été essayée d'abord : le rose de `--danger-soft`
+gardait l'air d'une alarme sur une simple boîte de réglages. Tout
+passe par les jetons : le thème sombre suit sans une règle de plus, et
+`--info` rejoint les jetons (il était écrit en dur, sans équivalent sombre).
+
+Le test de contraste lit les jetons des deux thèmes et exige 4,5:1 pour le
+titre **et** pour l'icône sur le fond de l'en-tête ; il refuse un fond hexadécimal
+écrit en dur sur un en-tête plein. Une mutation (fond `--danger` au lieu de
+`--panel`) le fait échouer.
+
+Le bandeau, mesuré à 1440 px de large :
+
+- l'invite de la recherche était coupée (« Chercher un module : ANC… ») : elle
+  dit « Chercher un module », la clé du dictionnaire déjà présente ; l'entrée
+  orpheline des exemples est retirée ;
+- le libellé « Graine » disparaissait sous 1500 px, laissant « 123 » seul : il
+  ne se masque plus que sous 1180 px, et le bloc porte une infobulle
+  « Graine (reproductibilité) ».
+
+### Liste d'autorisations : aucune règle ajoutée
+
+L'analyse des transcripts (une session) ne laisse aucune commande en lecture
+seule qui demande une règle : `grep`, `sed`, `head`, `tail`, `cat`, `git
+log/diff/status` et `gh api` en lecture sont déjà autorisés d'office ;
+`python3`, `Rscript`, `node` et `bash` exécutent du code arbitraire, et `cp`,
+`git commit`, `git fetch` écrivent. `.claude/settings.json` ne porte donc que
+le hook.
+
+## Plan & Puissance : les clés de la légende portent la couleur des traitements (1.84.1)
+
+Signalé à l'écran, captures à l'appui : la légende des plans (Fisher, factoriel,
+carré latin, complètement randomisé) n'affichait que les noms des traitements,
+sans leur couleur. Les parcelles sont des `geom_tile(colour = "white",
+linewidth = <séparation>)` : le liseré blanc qui les sépare se reporte sur la
+clé de la légende, et la recouvre dès que la séparation s'épaissit ou que le
+tracé se fait à plus haute résolution (Windows). Reproduit sous ggplot2 4.0.5
+avec une séparation de 3 : clés réduites à un trait.
+
+`.hstat_dsg_cles_pleines()` (`R/mod_design.R`) pose
+`guide_legend(override.aes = list(colour = NA, linewidth = 0))` sur la légende
+`fill`, dans `.finir_kit()` : tous les plans passent par `.finir_plan()`, la
+correction n'est écrite qu'une fois. Le test lit la surcharge sur le panneau du
+plan, sous ggplot2 3.4 comme 4.0 (les guides y sont rangés différemment), pour
+Fisher, carré latin et complètement randomisé ; il échoue sans la correction.
+
+Le test exige agricolae (1.84.2) : Fisher, carré latin et complètement
+randomisé sont tirés par `agricolae::design.*`, et `R CMD check` ne
+l'installe pas. Sans `skip_if_not_installed("agricolae")`, le check échouait
+sur l'environnement, pas sur le code.

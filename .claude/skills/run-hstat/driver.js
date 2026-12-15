@@ -170,6 +170,7 @@ const ANALYSES = {
     const rapport = [];
     for (const tab of String(opt('tabs', TOUS)).split(',')) {
       const r = { tab, boutons: [], cliques: 0 };
+      await viderNotifs(page);  // une notification de l'onglet précédent n'est pas un défaut de celui-ci
       try { await menu(page, tab); } catch (e) { r.ouverture = { exception: e.message }; echec = true; rapport.push(r); continue; }
       await sleep(800);
       r.ouverture = await etat(page, tab);

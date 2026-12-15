@@ -516,8 +516,7 @@ mod_timeseries_server <- function(id, values) {
       has_pi <- !is.null(fc$lower) && length(fc$lower) > 0
       if (has_pi) {
         # `as.matrix()` sur les intervalles de `forecast` NE RETIRE PAS la
-        # classe `ts` des colonnes extraites : `class(lo[, 1])` vaut bien « ts
-        # ».
+        # classe `ts` des colonnes extraites : `class(lo[, 1])` vaut bien « ts ».
         lo <- as.matrix(fc$lower); up <- as.matrix(fc$upper)
         fdf$lo80 <- as.numeric(lo[, 1]); fdf$hi80 <- as.numeric(up[, 1])
         fdf$lo95 <- as.numeric(lo[, ncol(lo)])

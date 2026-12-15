@@ -22604,6 +22604,47 @@ test_that("plan : la flèche du gradient garde sa direction quand on change le s
   })
 })
 
+# Surcharges posées sur la légende `fill` d'un graphique, quelle que soit la
+# version de ggplot2 (liste avant 3.5, objets Guide ensuite).
+.hstat_override_fill <- function(p) {
+  gd <- p$guides
+  ov <- tryCatch(gd$guides$fill$params$override.aes, error = function(e) NULL)
+  if (is.null(ov)) ov <- tryCatch(gd$fill$override.aes, error = function(e) NULL)
+  ov
+}
+
+test_that("plan : les clés de la légende portent la couleur pleine des traitements", {
+  skip_if_not_installed("ggplot2")
+  # Fisher, carré latin et complètement randomisé sont tirés par agricolae.
+  skip_if_not_installed("agricolae")
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgFName1 = "Traitement", dsgFLevels1 = "A0, A1, A2",
+                      dsgRep = 3, dsgSeed = 1, dsgCellSep = 3, dsgShowText = TRUE,
+                      dsgFacetBlocks = TRUE, dsgGradient = "vertical_down")
+    for (ty in c("fisher", "lsd", "crd")) {
+      session$setInputs(dsgType = ty)
+      session$setInputs(dsgGenerate = which(c("fisher", "lsd", "crd") == ty))
+      g <- build_design_plot()
+      plots <- list()
+      ajoute <- function(x) {
+        if (inherits(x, "patchwork")) for (i in seq_along(x)) ajoute(x[[i]])
+        else if (inherits(x, "ggplot")) plots[[length(plots) + 1L]] <<- x
+      }
+      ajoute(g)
+      plan <- Filter(function(p) any(vapply(p$layers, function(l)
+        inherits(l$geom, "GeomTile"), logical(1))), plots)
+      expect_true(length(plan) >= 1L, label = ty)
+      for (p in plan) {
+        ov <- .hstat_override_fill(p)
+        # Le liseré blanc des parcelles (linewidth = 3) ne se reporte pas sur la clé.
+        expect_true(is.na(ov$colour), label = ty)
+        expect_identical(ov$linewidth, 0)
+      }
+    }
+  })
+})
+
 # Axe d'empilement des blocs lu sur la figure : facettes en rangees ou en
 # colonnes, sinon orientation des traits de separation des blocs.
 .hstat_dsg_axe_blocs <- function(g) {
@@ -25583,13 +25624,28 @@ test_that("Accessibilité : contrastes AA, script commun et rôle de bouton du m
   root <- .hstat_repo_root()
   css <- paste(readLines(file.path(root, "inst", "app", "www", "hstat-theme.css"),
                          warn = FALSE), collapse = "\n")
-  # Le texte blanc des en-têtes de boîte pleins atteint 4,5:1.
-  for (cl in c("primary", "info", "success", "warning", "danger")) {
-    m <- regmatches(css, regexpr(sprintf("\\.box\\.box-solid\\.box-%s\\s*> \\.box-header \\{ background: (#[0-9a-f]{6})", cl), css))
-    expect_length(m, 1L)
-    fond <- sub(".*background: ", "", m)
-    expect_gte(hstat_contraste("#ffffff", fond), 4.5, label = cl)
+  # Les en-têtes de boîte pleins : teinte douce, texte encre et icône de statut
+  # à 4,5:1 au moins, dans le thème clair comme dans le sombre.
+  bloc <- function(sel) {
+    d <- regexpr(paste0("(^|\\n)", sel, "[^{]*\\{"), css)
+    sub("\\}.*", "", substring(css, d))
   }
+  jetons <- function(b) {
+    m <- regmatches(b, gregexpr("--[a-z0-9-]+: *#[0-9a-f]{6}", b))[[1]]
+    stats::setNames(sub(".*: *", "", m), sub(":.*", "", m))
+  }
+  clair <- jetons(bloc(":root")); sombre <- jetons(bloc("body\\.hstat-dark"))
+  for (cl in c("primary", "info", "success", "warning", "danger")) {
+    m <- regmatches(css, regexpr(sprintf(
+      "\\.box\\.box-solid\\.box-%s\\s*> \\.box-header \\{ background: var\\((--[a-z-]+)\\) !important; --hstat-statut: var\\((--[a-z-]+)\\)", cl), css))
+    expect_length(m, 1L)
+    v <- regmatches(m, gregexpr("--[a-z-]+(?=\\))", m, perl = TRUE))[[1]]
+    for (t in list(clair, sombre)) {
+      expect_gte(hstat_contraste(t[["--ink"]], t[[v[1]]]), 4.5, label = cl)
+      expect_gte(hstat_contraste(t[[v[2]]], t[[v[1]]]), 4.5, label = cl)
+    }
+  }
+  expect_false(grepl("box-solid[^{]*\\{[^}]*background: #", css))
   # Le focus clavier n'est jamais effacé sans remplaçant.
   expect_true(grepl(":focus-visible { outline: 3px solid", css, fixed = TRUE))
   expect_false(grepl("li.header[data-hstat-repli]:focus-visible", css, fixed = TRUE))
