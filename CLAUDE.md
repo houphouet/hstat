@@ -13936,3 +13936,30 @@ répétitions passent par `hstat_borne_client(input$dsgRep, 3, 1, 1000)`, les
 bornes du champ, et la graine par `hstat_graine()`. Un n fractionnaire ne fait
 plus lever `sprintf("%d")`. Le test vide les trois champs sur un split-split
 plot ; la mutation qui remet l'ancienne lecture de n le fait échouer.
+
+## Plans : les modalités se saisissent aussi en lettres seules (1.86.0)
+
+Demandé à l'écran : définir des modalités comme Irrigation (IR, NR, SS, CA)
+et Stockage (C, S, L). Le calcul les acceptait déjà sur tous les plans ;
+c'était l'interface qui les empêchait. Le générateur « Lettre + Début / Fin »
+réécrivait le champ des modalités de **tous** les facteurs dès qu'un réglage
+d'un seul bougeait, et la reconstruction des champs (changement de plan ou du
+nombre de facteurs) les remettait à leurs valeurs par défaut.
+
+- **Chaque facteur choisit son mode** (`dsgFMode<i>`,
+  `HSTAT_DSG_MODES_MODALITES`) : « Lettre + numéros (A0, A1…) », le défaut,
+  ou « Saisie libre (IR, NR, SS…) », qui retire le générateur et laisse le
+  champ à l'utilisateur.
+- **Le générateur ne réécrit qu'un facteur dont il a vu changer les
+  réglages** (lettre, début, fin) : sa signature est retenue par facteur.
+- **Une saisie survit à la reconstruction des champs** (`isolate(input)`).
+- **`hstat_dsg_modalites()`** lit les modalités séparées par virgule ou
+  point-virgule, retire les espaces et les vides, et garde un doublon une fois.
+- L'import depuis « Puissance statistique » remet le générateur en accord avec
+  les modalités qu'il pose, sans quoi il les réécrirait au prochain réglage.
+
+Le test vérifie, sous `testServer()`, qu'aucune mise à jour du champ n'est
+envoyée en saisie libre ni au réglage du générateur d'un autre facteur, que le
+plan porte IR, NR, SS, CA et C, S, L, et que le générateur reste actif sur le
+facteur qu'on règle. Deux mutations (signature retirée, mode libre ignoré)
+le font échouer.

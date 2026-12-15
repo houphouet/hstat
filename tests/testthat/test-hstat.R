@@ -22668,6 +22668,52 @@ test_that("un champ numérique vidé ne fait pas tomber le plan expérimental", 
   })
 })
 
+test_that("les modalités d'un facteur se saisissent en lettres seules, sans être réécrites", {
+  # Demandé à l'écran : Irrigation (IR, NR, SS, CA) et Stockage (C, S, L). Le
+  # générateur « lettre + début..fin » réécrivait le champ des modalités dès
+  # qu'un réglage d'un autre facteur bougeait.
+  expect_identical(hstat_dsg_modalites("IR, NR ,SS, CA"), c("IR", "NR", "SS", "CA"))
+  expect_identical(hstat_dsg_modalites("C; S; L"), c("C", "S", "L"))
+  expect_identical(hstat_dsg_modalites("C, S, , C"), c("C", "S"))
+  expect_identical(hstat_dsg_modalites(NULL), character(0))
+  expect_identical(hstat_dsg_modalites(NA), character(0))
+
+  skip_if_not_installed("ggplot2")
+  vals <- shiny::reactiveValues()
+  envoyes <- list()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    racine <- session$rootScope()
+    racine$sendInputMessage <- function(inputId, message)
+      envoyes[[length(envoyes) + 1L]] <<- list(id = sub("^.*-", "", inputId), msg = message)
+    session$setInputs(dsgType = "split", dsgRep = 3, dsgSeed = 1, dsgN = 1,
+                      dsgFName1 = "Irrigation", dsgFMode1 = "suite", dsgFLetter1 = "A",
+                      dsgFStart1 = 0, dsgFEnd1 = 2,
+                      dsgFName2 = "Stockage", dsgFMode2 = "libre", dsgFLetter2 = "B",
+                      dsgFStart2 = 0, dsgFEnd2 = 1)
+    # Facteur 2 en saisie libre : le générateur ne l'écrit jamais.
+    expect_false(any(vapply(envoyes, function(e) e$id == "dsgFLevels2", logical(1))))
+    envoyes <<- list()
+    # L'utilisateur tape ses lettres dans le facteur 1, puis règle le
+    # générateur du facteur 2 : le facteur 1 n'est pas réécrit.
+    session$setInputs(dsgFLevels1 = "IR, NR, SS, CA", dsgFLevels2 = "C, S, L")
+    session$setInputs(dsgFLetter2 = "Z", dsgFEnd2 = 4)
+    expect_false(any(vapply(envoyes, function(e) e$id %in% c("dsgFLevels1", "dsgFLevels2"),
+                            logical(1))))
+    expect_identical(get_factors(), list(Irrigation = c("IR", "NR", "SS", "CA"),
+                                         Stockage = c("C", "S", "L")))
+    session$setInputs(dsgGenerate = 1)
+    b <- design_book()
+    expect_setequal(unique(as.character(b$Irrigation)), c("IR", "NR", "SS", "CA"))
+    expect_setequal(unique(as.character(b$Stockage)), c("C", "S", "L"))
+    expect_true(inherits(build_design_plot(), "ggplot"))
+    # Le générateur reste actif sur le facteur dont on règle les champs.
+    envoyes <<- list()
+    session$setInputs(dsgFEnd1 = 3)
+    m <- Filter(function(e) e$id == "dsgFLevels1", envoyes)
+    expect_identical(m[[length(m)]]$msg$value, "A0, A1, A2, A3")
+  })
+})
+
 test_that("les plans colorent chaque traitement d'une couleur distincte", {
   # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
   # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est

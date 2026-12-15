@@ -429,6 +429,21 @@ hstat_power_poisson <- function(analysis = "apriori", base_rate = 1, RR = 1.3,
 }
 
 # Sens du gradient d'heterogeneite : un reglage AUTONOME.
+# Deux façons de définir les modalités d'un facteur : la suite générée
+# (lettre + numéros, A0, A1, A2) ou une saisie libre (IR, NR, SS, CA ; C, S, L).
+HSTAT_DSG_MODES_MODALITES <- c(suite = "Lettre + numéros (A0, A1…)",
+                               libre = "Saisie libre (IR, NR, SS…)")
+
+# Modalités saisies : séparées par virgule ou point-virgule, espaces retirés,
+# vides écartés. Un doublon est gardé une fois : deux parcelles du même nom
+# seraient le même traitement compté deux fois.
+hstat_dsg_modalites <- function(x) {
+  x <- if (is.null(x) || length(x) == 0) "" else as.character(x[1])
+  if (is.na(x)) x <- ""
+  v <- trimws(strsplit(x, "[,;]")[[1]])
+  unique(v[nzchar(v)])
+}
+
 HSTAT_DSG_GRAD_DIRECTIONS <- c("vertical_down", "vertical_up",
                                "horizontal_right", "horizontal_left")
 
@@ -2720,6 +2735,12 @@ mod_design_server <- function(id, values) {
       # Pre-remplir noms + modalites generees (F1_M1, F1_M2, ...)
       for (i in seq_along(levs)) {
         shiny::updateTextInput(session, paste0("dsgFName", i), value = LETTERS[i])
+        # Le generateur suit les modalites importees : sans cela il les
+        # reecrirait a son prochain reglage.
+        shiny::updateRadioButtons(session, paste0("dsgFMode", i), selected = "suite")
+        shiny::updateTextInput(session, paste0("dsgFLetter", i), value = LETTERS[i])
+        shiny::updateNumericInput(session, paste0("dsgFStart", i), value = 1)
+        shiny::updateNumericInput(session, paste0("dsgFEnd", i), value = levs[i])
         mods <- paste0(LETTERS[i], seq_len(levs[i]))
         shiny::updateTextInput(session, paste0("dsgFLevels", i),
                         value = paste(mods, collapse = ", "))
@@ -2748,6 +2769,12 @@ mod_design_server <- function(id, values) {
       mh <- hstat_malherbo_catalog()[[t]]
       nf <- if (!is.null(mh)) length(mh$facteurs)
             else if (t == "splitsplit") 3 else if (t %in% c("split", "strip")) 2 else if (t == "factorial") max(2, input$dsgNFactors %||% 2) else 1
+      # Ce qui est déjà saisi survit à la reconstruction (changement de plan ou
+      # du nombre de facteurs) : la relire en dépendance ferait boucler le rendu.
+      deja <- function(id, defaut) {
+        v <- shiny::isolate(input[[paste0(id)]])
+        if (is.null(v) || length(v) == 0 || (length(v) == 1 && is.na(v))) defaut else v
+      }
       lapply(seq_len(nf), function(i) {
         default_letter <- LETTERS[i]              # A, B, C...
         default_levels <- if (i == 1) "A0, A1, A2" else paste0(default_letter, 0:1, collapse = ", ")
@@ -2762,25 +2789,40 @@ mod_design_server <- function(id, values) {
                       value = paste(mh$facteurs[[i]], collapse = ", "))))
         }
         shiny::div(style = "border-left:3px solid #3c8dbc;padding-left:8px;margin-bottom:8px;",
-          shiny::textInput(ns(paste0("dsgFName", i)), trf("Nom du facteur %s", i), value = paste0("Facteur", i)),
-          # Generateur automatique de modalites : lettre + chiffre de debut +
-          # chiffre de fin.
-          shiny::fluidRow(
-            shiny::column(4, shiny::textInput(ns(paste0("dsgFLetter", i)),
-                                shiny::tagList(shiny::icon("font"), " Lettre"), value = default_letter)),
-            shiny::column(4, shiny::numericInput(ns(paste0("dsgFStart", i)),
-                                   shiny::tagList(shiny::icon("play"), " Début"), value = 0, min = 0, step = 1)),
-            shiny::column(4, shiny::numericInput(ns(paste0("dsgFEnd", i)),
-                                   shiny::tagList(shiny::icon("stop"), " Fin"), value = if (i == 1) 2 else 1, min = 0, step = 1))
-          ),
+          shiny::textInput(ns(paste0("dsgFName", i)), trf("Nom du facteur %s", i),
+                           value = deja(paste0("dsgFName", i), paste0("Facteur", i))),
+          shiny::radioButtons(ns(paste0("dsgFMode", i)), NULL, inline = TRUE,
+            choices = stats::setNames(names(HSTAT_DSG_MODES_MODALITES),
+                                      vapply(HSTAT_DSG_MODES_MODALITES, tr, character(1))),
+            selected = deja(paste0("dsgFMode", i), "suite")),
+          # Generateur : lettre + numero de debut + numero de fin. En saisie
+          # libre il disparait, et les modalites s'ecrivent telles quelles.
+          shiny::conditionalPanel(ns = ns,
+            condition = sprintf("input.dsgFMode%d != 'libre'", i),
+            shiny::fluidRow(
+              shiny::column(4, shiny::textInput(ns(paste0("dsgFLetter", i)),
+                                  shiny::tagList(shiny::icon("font"), " Lettre"),
+                                  value = deja(paste0("dsgFLetter", i), default_letter))),
+              shiny::column(4, shiny::numericInput(ns(paste0("dsgFStart", i)),
+                                     shiny::tagList(shiny::icon("play"), " Début"),
+                                     value = deja(paste0("dsgFStart", i), 0), min = 0, step = 1)),
+              shiny::column(4, shiny::numericInput(ns(paste0("dsgFEnd", i)),
+                                     shiny::tagList(shiny::icon("stop"), " Fin"),
+                                     value = deja(paste0("dsgFEnd", i), if (i == 1) 2 else 1),
+                                     min = 0, step = 1))
+            )),
           shiny::textInput(ns(paste0("dsgFLevels", i)),
                     trf("Modalités du facteur %s (séparées par virgule)", i),
-                    value = default_levels))
+                    value = deja(paste0("dsgFLevels", i), default_levels),
+                    placeholder = "IR, NR, SS, CA"))
       })
     })
 
     # Generation automatique de la suite de modalites (lettre + debut..fin) qui
-    # remplit le champ "separees par virgule".
+    # remplit le champ "separees par virgule". Un facteur n'est reecrit que si
+    # SES reglages du generateur ont change : regler le facteur 2 ne doit pas
+    # effacer les modalites saisies a la main pour le facteur 1.
+    gen_vu <- new.env(parent = emptyenv())
     shiny::observe({
       t <- input$dsgType %||% "crd"
       # Un dispositif de malherbologie porte ses propres modalites (doses,
@@ -2788,9 +2830,13 @@ mod_design_server <- function(id, values) {
       if (!is.null(hstat_malherbo_catalog()[[t]])) return()
       nf <- if (t == "splitsplit") 3 else if (t %in% c("split", "strip")) 2 else if (t == "factorial") max(2, input$dsgNFactors %||% 2) else 1
       for (i in seq_len(nf)) {
+        mode       <- input[[paste0("dsgFMode", i)]] %||% "suite"
         raw_letter <- input[[paste0("dsgFLetter", i)]]
         raw_start  <- input[[paste0("dsgFStart", i)]]
         raw_end    <- input[[paste0("dsgFEnd", i)]]
+        cle <- paste0("f", i)
+        # Saisie libre : le champ des modalites appartient a l'utilisateur.
+        if (identical(mode, "libre")) { gen_vu[[cle]] <- NULL; next }
         # Les controles sont crees dynamiquement (renderUI) : au premier
         # passage de cet observateur ils peuvent encore etre NULL / integer(0).
         if (is.null(raw_start) || is.null(raw_end) ||
@@ -2799,6 +2845,9 @@ mod_design_server <- function(id, values) {
         start  <- suppressWarnings(as.integer(raw_start))
         end    <- suppressWarnings(as.integer(raw_end))
         if (length(start) == 0 || length(end) == 0 || is.na(start) || is.na(end)) next
+        sig <- paste(letter, start, end, sep = "|")
+        if (identical(gen_vu[[cle]], sig)) next
+        gen_vu[[cle]] <- sig
         # Bornes coherentes : debut >= 0 et fin >= debut.
         start <- max(0L, start)
         if (end < start) end <- start
@@ -2824,8 +2873,7 @@ mod_design_server <- function(id, values) {
       fl <- list()
       for (i in seq_len(nf)) {
         nm <- input[[paste0("dsgFName", i)]] %||% paste0("Facteur", i)
-        lvl <- trimws(strsplit(input[[paste0("dsgFLevels", i)]] %||% "", ",")[[1]])
-        lvl <- lvl[nzchar(lvl)]
+        lvl <- hstat_dsg_modalites(input[[paste0("dsgFLevels", i)]])
         if (length(lvl) >= 1) fl[[nm]] <- lvl
       }
       fl
