@@ -13853,3 +13853,137 @@ Le test exige agricolae (1.84.2) : Fisher, carré latin et complètement
 randomisé sont tirés par `agricolae::design.*`, et `R CMD check` ne
 l'installe pas. Sans `skip_if_not_installed("agricolae")`, le check échouait
 sur l'environnement, pas sur le code.
+
+## Strip-plot : une bande colorée par modalité, le second facteur en étiquettes (1.84.3)
+
+Demandé à l'écran, figure de référence à l'appui (« Criss cross design ») : le
+plan en bandes croisées colorait chaque parcelle par sa **combinaison**
+(« G1 | N0 »), avec une légende de dix-huit entrées et une seconde pile de
+légendes dessinée à la main qui répétait les mêmes combinaisons. Il prend
+désormais la forme de référence, dans chaque bloc :
+
+- **une rangée par modalité du Facteur 1**, remplie de sa couleur — la bande
+  horizontale ; des traits épais (couleur et épaisseur des séparateurs de
+  blocs) entre les rangées ;
+- **une colonne par modalité du Facteur 2**, séparée par un trait fin (réglage
+  « couleur des sous-parcelles ») — la bande verticale ;
+- **l'étiquette porte la modalité du Facteur 2**, colorée par elle, en teintes
+  foncées (`.hstat_dsg_couleurs_texte()`) lisibles sur les bandes vives ;
+- **deux légendes natives** nommées par les facteurs : le remplissage pour le
+  premier, la couleur du texte (clé « a ») pour le second. La pile dessinée à
+  la main ne sert plus qu'au split-plot.
+
+L'ordre des bandes dans un bloc est l'ordre d'apparition tiré par la
+randomisation : chaque bloc a son propre ordre de rangées et de colonnes.
+
+### Les facteurs renommés ne font plus perdre le rendu par bloc
+
+Les branches split-plot et strip-plot cherchaient des colonnes nommées
+`Facteur1` et `Facteur2` en dur. Renommer les facteurs (« gen », « nitro »)
+faisait retomber les deux plans sur le rendu générique, sans un mot.
+`.hstat_dsg_noms_facteurs()` prend les noms de l'interface (`facteurs`, passé
+par le module), et les noms par défaut à défaut.
+
+### La correction 1.84.1 ajoutait une légende fantôme
+
+`.hstat_dsg_sur_plan()` applique le kit et les clés pleines à tout panneau
+portant un `geom_tile`. La case colorée de la pile de légendes du split-plot en
+porte un : elle recevait `guides(fill = guide_legend())`, qui l'emportait sur
+son `guide = "none"`, et une légende « lab » s'ajoutait à droite de la figure.
+La case porte désormais `show.legend = FALSE`, et l'aide ne traite comme plan
+que les tuiles qui vont à la légende.
+
+Le test pose des facteurs renommés et lit la figure : remplissage par le
+Facteur 1 seul (aucun « | »), une modalité par rangée et par colonne dans
+chaque bloc, étiquettes colorées par le Facteur 2, titres des deux légendes,
+pas de pile dessinée ; puis le split-plot rendu par bloc, sans légende sur la
+case de la pile. Trois mutations le font échouer (remplissage par la
+combinaison, `show.legend` retiré, noms des facteurs non transmis).
+
+## Plans : une couleur distincte par traitement (1.85.0)
+
+Signalé à l'écran, sur un plan Alpha lattice à 17 traitements : des modalités
+portaient la même couleur. La palette de ggplot2 répartit ses teintes sur le
+cercle HCL à luminance égale ; à 17 niveaux, deux voisines ne s'écartent plus
+que de quelques degrés, et le cercle se referme (A0 et A16 sont deux roses).
+Mesuré en Lab : écart minimal de moins de 20 entre deux de ses 17 couleurs.
+
+`hstat_couleurs_distinctes(n)` (`R/utils.R`) choisit, dans une grille HCL
+claire à moyenne (luminance ≥ 58, le texte noir des cases reste lisible),
+chaque couleur la plus éloignée en Lab de celles déjà retenues. Écart minimal
+mesuré : 41 à 8 couleurs, 30 à 17, 21 à 30. Elle entre au catalogue
+(`HSTAT_PALETTE_DISTINCTE`, « Couleurs toutes distinctes (nombreuses
+modalités) », dans le groupe des palettes par défaut, après celle de ggplot2)
+et devient le **défaut du module Plan & Puissance** — pour tous les plans, pas
+le seul Alpha. Les autres modules gardent la palette de ggplot2 par défaut, et
+celle-ci reste offerte dans les plans.
+
+Le test exige l'écart minimal sur la nouvelle palette **et** son absence sur
+celle de ggplot2 (sans quoi il ne distinguerait pas les deux), puis lit les
+couleurs du plan Alpha construit ; la mutation qui remet ggplot2 par défaut le
+fait échouer.
+
+## Un champ numérique vidé ne fait pas tomber le plan (1.85.1)
+
+Signalé à l'écran, sur un split-split plot : « Error in if : valeur manquante
+là où TRUE / FALSE est requis », dans `build_design_plot`. Un `numericInput`
+vidé envoie `NA`, que `%||%` laisse passer : avec « Échantillons par parcelle
+élémentaire (n) » vide, `if (nplot > 1)` levait. Reproduit en balayant chaque
+entrée du module à `NA` sous `testServer()` ; c'était la seule.
+
+`n_ech()` lit n une fois (entier ≥ 1, sinon 1) pour ses quatre lecteurs ; les
+répétitions passent par `hstat_borne_client(input$dsgRep, 3, 1, 1000)`, les
+bornes du champ, et la graine par `hstat_graine()`. Un n fractionnaire ne fait
+plus lever `sprintf("%d")`. Le test vide les trois champs sur un split-split
+plot ; la mutation qui remet l'ancienne lecture de n le fait échouer.
+
+## Plans : les modalités se saisissent aussi en lettres seules (1.86.0)
+
+Demandé à l'écran : définir des modalités comme Irrigation (IR, NR, SS, CA)
+et Stockage (C, S, L). Le calcul les acceptait déjà sur tous les plans ;
+c'était l'interface qui les empêchait. Le générateur « Lettre + Début / Fin »
+réécrivait le champ des modalités de **tous** les facteurs dès qu'un réglage
+d'un seul bougeait, et la reconstruction des champs (changement de plan ou du
+nombre de facteurs) les remettait à leurs valeurs par défaut.
+
+- **Chaque facteur choisit son mode** (`dsgFMode<i>`,
+  `HSTAT_DSG_MODES_MODALITES`) : « Lettre + numéros (A0, A1…) », le défaut,
+  ou « Saisie libre (IR, NR, SS…) », qui retire le générateur et laisse le
+  champ à l'utilisateur.
+- **Le générateur ne réécrit qu'un facteur dont il a vu changer les
+  réglages** (lettre, début, fin) : sa signature est retenue par facteur.
+- **Une saisie survit à la reconstruction des champs** (`isolate(input)`).
+- **`hstat_dsg_modalites()`** lit les modalités séparées par virgule ou
+  point-virgule, retire les espaces et les vides, et garde un doublon une fois.
+- L'import depuis « Puissance statistique » remet le générateur en accord avec
+  les modalités qu'il pose, sans quoi il les réécrirait au prochain réglage.
+
+Le test vérifie, sous `testServer()`, qu'aucune mise à jour du champ n'est
+envoyée en saisie libre ni au réglage du générateur d'un autre facteur, que le
+plan porte IR, NR, SS, CA et C, S, L, et que le générateur reste actif sur le
+facteur qu'on règle. Deux mutations (signature retirée, mode libre ignoré)
+le font échouer.
+
+Le test exige agricolae (1.86.1) : le split-plot est tiré par
+`agricolae::design.split`, et `R CMD check` ne l'installe pas — la même garde
+que les tests de 1.84.2.
+
+## Le carré latin porte toujours ses deux gradients (1.86.2)
+
+Signalé à l'écran, capture à l'appui : sur le carré latin, seul le gradient des
+colonnes s'affichait. Dès que « Sens du gradient » portait une direction, le
+plan à deux gradients n'en dessinait qu'une ; et « Orientation du 2e gradient »,
+offert pour ce plan, n'était lu nulle part sur son chemin de rendu — un réglage
+que l'image ignorait.
+
+`hstat_dsg_deux_gradients()` (`R/mod_design.R`) rend les deux directions : la
+1re suit « Sens du gradient » (vertical par défaut, celui des lignes), la 2e
+« Orientation du 2e gradient », ramenée sur l'axe orthogonal si elle a été
+posée sur le même — deux flèches sur un axe se superposeraient. « Aucun » sur
+le 1er retire les deux, sur le 2e le 2e seul. Tout plan dont la structure porte
+deux gradients (`attr(b, "gradient") == "both"`) passe par elle.
+
+Le texte « Gradient » de chaque flèche touchait les graduations des axes : le
+cadre s'étend au-delà du texte (`expand_limits`). Le test lit les flèches de la
+figure construite, un sens choisi pour le 1er gradient puis pour le 2e ; il
+échoue sur l'ancienne condition.

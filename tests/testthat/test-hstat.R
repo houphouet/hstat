@@ -22645,6 +22645,232 @@ test_that("plan : les clés de la légende portent la couleur pleine des traitem
   })
 })
 
+test_that("un champ numérique vidé ne fait pas tomber le plan expérimental", {
+  # Signalé sur un split-split plot : le champ « Échantillons par parcelle » vidé
+  # vaut NA, et `if (nplot > 1)` levait « valeur manquante là où TRUE / FALSE
+  # est requis ». n retombe sur 1, les répétitions sur 3, la graine sur 123.
+  skip_if_not_installed("ggplot2")
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "splitsplit", dsgFName1 = "A", dsgFLevels1 = "A1, A2",
+                      dsgFName2 = "B", dsgFLevels2 = "B1, B2", dsgFName3 = "C",
+                      dsgFLevels3 = "C1, C2", dsgRep = NA, dsgSeed = NA, dsgN = NA,
+                      dsgLabelMode = "both", dsgFacetBlocks = TRUE, dsgShowText = TRUE)
+    session$setInputs(dsgGenerate = 1)
+    g <- build_design_plot()
+    expect_true(inherits(g, "ggplot"))
+    b <- design_book()
+    expect_equal(length(unique(b$block)), 3L)
+    expect_true(all(b$n_echantillon == 1L))
+    # Un n fractionnaire passé par un message forgé ne fait pas lever sprintf("%d").
+    session$setInputs(dsgN = 2.5, dsgGenerate = 2)
+    expect_true(inherits(build_design_plot(), "ggplot"))
+  })
+})
+
+test_that("les modalités d'un facteur se saisissent en lettres seules, sans être réécrites", {
+  # Demandé à l'écran : Irrigation (IR, NR, SS, CA) et Stockage (C, S, L). Le
+  # générateur « lettre + début..fin » réécrivait le champ des modalités dès
+  # qu'un réglage d'un autre facteur bougeait.
+  expect_identical(hstat_dsg_modalites("IR, NR ,SS, CA"), c("IR", "NR", "SS", "CA"))
+  expect_identical(hstat_dsg_modalites("C; S; L"), c("C", "S", "L"))
+  expect_identical(hstat_dsg_modalites("C, S, , C"), c("C", "S"))
+  expect_identical(hstat_dsg_modalites(NULL), character(0))
+  expect_identical(hstat_dsg_modalites(NA), character(0))
+
+  skip_if_not_installed("ggplot2")
+  # Le split-plot est tiré par agricolae, que R CMD check n'installe pas.
+  skip_if_not_installed("agricolae")
+  vals <- shiny::reactiveValues()
+  envoyes <- list()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    racine <- session$rootScope()
+    racine$sendInputMessage <- function(inputId, message)
+      envoyes[[length(envoyes) + 1L]] <<- list(id = sub("^.*-", "", inputId), msg = message)
+    session$setInputs(dsgType = "split", dsgRep = 3, dsgSeed = 1, dsgN = 1,
+                      dsgFName1 = "Irrigation", dsgFMode1 = "suite", dsgFLetter1 = "A",
+                      dsgFStart1 = 0, dsgFEnd1 = 2,
+                      dsgFName2 = "Stockage", dsgFMode2 = "libre", dsgFLetter2 = "B",
+                      dsgFStart2 = 0, dsgFEnd2 = 1)
+    # Facteur 2 en saisie libre : le générateur ne l'écrit jamais.
+    expect_false(any(vapply(envoyes, function(e) e$id == "dsgFLevels2", logical(1))))
+    envoyes <<- list()
+    # L'utilisateur tape ses lettres dans le facteur 1, puis règle le
+    # générateur du facteur 2 : le facteur 1 n'est pas réécrit.
+    session$setInputs(dsgFLevels1 = "IR, NR, SS, CA", dsgFLevels2 = "C, S, L")
+    session$setInputs(dsgFLetter2 = "Z", dsgFEnd2 = 4)
+    expect_false(any(vapply(envoyes, function(e) e$id %in% c("dsgFLevels1", "dsgFLevels2"),
+                            logical(1))))
+    expect_identical(get_factors(), list(Irrigation = c("IR", "NR", "SS", "CA"),
+                                         Stockage = c("C", "S", "L")))
+    session$setInputs(dsgGenerate = 1)
+    b <- design_book()
+    expect_setequal(unique(as.character(b$Irrigation)), c("IR", "NR", "SS", "CA"))
+    expect_setequal(unique(as.character(b$Stockage)), c("C", "S", "L"))
+    expect_true(inherits(build_design_plot(), "ggplot"))
+    # Le générateur reste actif sur le facteur dont on règle les champs.
+    envoyes <<- list()
+    session$setInputs(dsgFEnd1 = 3)
+    m <- Filter(function(e) e$id == "dsgFLevels1", envoyes)
+    expect_identical(m[[length(m)]]$msg$value, "A0, A1, A2, A3")
+  })
+})
+
+test_that("le carré latin dessine ses deux gradients, quel que soit le premier choisi", {
+  # Signalé à l'écran : sens du gradient réglé sur une direction, le carré
+  # latin ne portait plus qu'une flèche, et « Orientation du 2e gradient »
+  # n'était lu nulle part pour ce plan.
+  expect_identical(hstat_dsg_deux_gradients("auto", "auto"),
+                   c("vertical_down", "horizontal_right"))
+  expect_identical(hstat_dsg_deux_gradients("horizontal_right", "auto"),
+                   c("horizontal_right", "vertical_down"))
+  expect_identical(hstat_dsg_deux_gradients("vertical_up", "horizontal_left"),
+                   c("vertical_up", "horizontal_left"))
+  # Le 2e posé sur l'axe du 1er est ramené sur l'autre axe, sens gardé.
+  expect_identical(hstat_dsg_deux_gradients("vertical_down", "vertical_up"),
+                   c("vertical_down", "horizontal_left"))
+  expect_identical(hstat_dsg_deux_gradients("auto", "none"), "vertical_down")
+  expect_identical(hstat_dsg_deux_gradients("none", "auto"), character(0))
+
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("agricolae")
+  fleches <- function(g) {
+    b <- ggplot2::ggplot_build(g)
+    do.call(rbind, lapply(seq_along(g$layers), function(i) {
+      if (!inherits(g$layers[[i]]$geom, "GeomSegment") ||
+          is.null(g$layers[[i]]$geom_params$arrow)) return(NULL)
+      b$data[[i]][, c("x", "xend", "y", "yend")]
+    }))
+  }
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "lsd", dsgFName1 = "A", dsgFLevels1 = "A1, A2, A3, A4, A5",
+                      dsgRep = 5, dsgSeed = 123, dsgN = 1, dsgShowText = TRUE,
+                      dsgLabelMode = "both", dsgGradient = "horizontal_right")
+    session$setInputs(dsgGenerate = 1)
+    f <- fleches(build_design_plot())
+    expect_equal(nrow(f), 2L)
+    expect_true(any(f$x == f$xend))      # une verticale
+    expect_true(any(f$y == f$yend))      # une horizontale
+    expect_true(all(f$xend[f$y == f$yend] > f$x[f$y == f$yend]))
+    # Le 2e gradient se règle : droite -> gauche.
+    session$setInputs(dsgGradient = "auto", dsgGradient2 = "horizontal_left")
+    f <- fleches(build_design_plot())
+    expect_equal(nrow(f), 2L)
+    h <- f[f$y == f$yend, ]
+    expect_true(all(h$xend < h$x))
+    v <- f[f$x == f$xend, ]
+    expect_true(all(v$yend < v$y))       # le 1er reste haut -> bas
+    session$setInputs(dsgGradient2 = "none")
+    expect_equal(nrow(fleches(build_design_plot())), 1L)
+  })
+})
+
+test_that("les plans colorent chaque traitement d'une couleur distincte", {
+  # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
+  # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est
+  # une palette dont chaque couleur est la plus eloignee des precedentes.
+  for (n in c(8L, 17L, 30L)) {
+    cols <- hstat_couleurs_distinctes(n)
+    expect_length(cols, n)
+    expect_equal(length(unique(cols)), n)
+    lab <- grDevices::convertColor(t(grDevices::col2rgb(cols)) / 255,
+                                   from = "sRGB", to = "Lab")
+    m <- as.matrix(stats::dist(lab)); diag(m) <- Inf
+    expect_gt(min(m), 20, label = paste("ecart minimal a", n, "couleurs"))
+    # Le texte noir des cases reste lisible : pas de couleur sombre.
+    expect_gt(min(lab[, 1]), 50)
+  }
+  # La palette de ggplot2 n'atteint pas cet ecart : sans quoi le test ne
+  # distinguerait pas les deux.
+  hue <- grDevices::convertColor(t(grDevices::col2rgb(scales::hue_pal()(17))) / 255,
+                                 from = "sRGB", to = "Lab")
+  mh <- as.matrix(stats::dist(hue)); diag(mh) <- Inf
+  expect_lt(min(mh), 20)
+  expect_identical(hstat_palette_couleurs("distinctes", 17), hstat_couleurs_distinctes(17))
+  expect_length(hstat_scales_palette("distinctes", colour = FALSE), 1L)
+  expect_true("distinctes" %in% unlist(hstat_palettes_choix()))
+
+  skip_if_not_installed("ggplot2")
+  ui <- as.character(mod_design_ui("design"))
+  expect_true(grepl('<option value="distinctes" selected>', ui, fixed = TRUE))
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "alpha", dsgFName1 = "Traitement",
+                      dsgFLevels1 = paste0("A", 0:16, collapse = ", "),
+                      dsgNbFactors = 1, dsgK = 3, dsgRep = 3, dsgSeed = 123,
+                      dsgFacetBlocks = TRUE, dsgShowText = TRUE)
+    session$setInputs(dsgGenerate = 1)
+    g <- build_design_plot()
+    p <- if (inherits(g, "patchwork")) g[[length(g)]] else g
+    d <- suppressWarnings(ggplot2::ggplot_build(p))$data
+    tuiles <- Filter(function(x) all(c("fill", "label") %in% names(x)) || "fill" %in% names(x), d)
+    f <- unique(unlist(lapply(tuiles, function(x) x$fill)))
+    f <- f[!is.na(f) & f != "white"]
+    expect_setequal(f, hstat_couleurs_distinctes(17))
+  })
+})
+
+test_that("strip-plot : une bande colorée par modalité du facteur 1, le facteur 2 en étiquettes", {
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("agricolae")
+  vals <- shiny::reactiveValues()
+  panneaux <- function(g) {
+    plots <- list()
+    ajoute <- function(x) {
+      if (inherits(x, "patchwork")) for (i in seq_along(x)) ajoute(x[[i]])
+      else if (inherits(x, "ggplot")) plots[[length(plots) + 1L]] <<- x
+    }
+    ajoute(g)
+    plots
+  }
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgNbFactors = 2, dsgFName1 = "gen", dsgFLevels1 = "G1, G2, G3, G4",
+                      dsgFName2 = "nitro", dsgFLevels2 = "0, 60, 120",
+                      dsgRep = 3, dsgSeed = 7, dsgShowText = TRUE, dsgShowF2Legend = TRUE,
+                      dsgFacetBlocks = TRUE, dsgGradient = "vertical_down", dsgType = "strip")
+    session$setInputs(dsgGenerate = 1)
+    plan <- Filter(function(p) inherits(p$facet, "FacetWrap"), panneaux(build_design_plot()))
+    # Facteurs renommés : le rendu en bandes par bloc est gardé.
+    expect_length(plan, 1L)
+    p <- plan[[1]]
+    gb <- ggplot2::ggplot_build(p)
+    tuiles <- gb$data[[which(vapply(p$layers, function(l) inherits(l$geom, "GeomTile"), logical(1)))]]
+    # Le remplissage suit gen seul, jamais la combinaison « G1 | 0 ».
+    expect_identical(levels(p$data$.fill), c("G1", "G2", "G3", "G4"))
+    expect_false(any(grepl("|", levels(p$data$.fill), fixed = TRUE)))
+    # Dans chaque bloc, une rangée = une modalité de gen, une colonne = une de nitro.
+    d <- p$data
+    for (bl in unique(d$block)) {
+      x <- d[d$block == bl, ]
+      expect_true(all(tapply(as.character(x$gen), x$.row, function(v) length(unique(v))) == 1))
+      expect_true(all(tapply(as.character(x$nitro), x$.col, function(v) length(unique(v))) == 1))
+      expect_identical(sort(unique(x$.row)), 1:4)
+      expect_identical(sort(unique(x$.col)), 1:3)
+    }
+    # Les étiquettes portent nitro, colorées par nitro, sous deux légendes nommées.
+    txt <- p$layers[[which(vapply(p$layers, function(l) inherits(l$geom, "GeomText"), logical(1)))]]
+    expect_identical(rlang::as_label(txt$mapping$colour), ".f2")
+    expect_setequal(unique(p$data$.lab), c("0", "60", "120"))
+    expect_identical(p$labels$fill, "gen")
+    expect_identical(p$labels$colour, "nitro")
+    expect_true(nrow(tuiles) == nrow(d))
+    # Les deux légendes sont natives : pas de pile de légendes dessinée à la main.
+    expect_length(panneaux(build_design_plot()), 2L)
+
+    # Split-plot aux facteurs renommés : rendu par bloc, et la case de légende
+    # dessinée à la main ne reçoit pas la légende des couleurs.
+    session$setInputs(dsgType = "split")
+    session$setInputs(dsgGenerate = 2)
+    pl <- panneaux(build_design_plot())
+    expect_true(any(vapply(pl, function(q) inherits(q$facet, "FacetGrid"), logical(1))))
+    legende <- Filter(function(q) any(vapply(q$layers, function(l)
+      inherits(l$geom, "GeomTile") && isFALSE(l$show.legend), logical(1))), pl)
+    expect_length(legende, 1L)
+    expect_true(is.null(.hstat_override_fill(legende[[1]])))
+  })
+})
+
 # Axe d'empilement des blocs lu sur la figure : facettes en rangees ou en
 # colonnes, sinon orientation des traits de separation des blocs.
 .hstat_dsg_axe_blocs <- function(g) {

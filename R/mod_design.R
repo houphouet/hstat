@@ -429,6 +429,21 @@ hstat_power_poisson <- function(analysis = "apriori", base_rate = 1, RR = 1.3,
 }
 
 # Sens du gradient d'heterogeneite : un reglage AUTONOME.
+# Deux façons de définir les modalités d'un facteur : la suite générée
+# (lettre + numéros, A0, A1, A2) ou une saisie libre (IR, NR, SS, CA ; C, S, L).
+HSTAT_DSG_MODES_MODALITES <- c(suite = "Lettre + numéros (A0, A1…)",
+                               libre = "Saisie libre (IR, NR, SS…)")
+
+# Modalités saisies : séparées par virgule ou point-virgule, espaces retirés,
+# vides écartés. Un doublon est gardé une fois : deux parcelles du même nom
+# seraient le même traitement compté deux fois.
+hstat_dsg_modalites <- function(x) {
+  x <- if (is.null(x) || length(x) == 0) "" else as.character(x[1])
+  if (is.na(x)) x <- ""
+  v <- trimws(strsplit(x, "[,;]")[[1]])
+  unique(v[nzchar(v)])
+}
+
 HSTAT_DSG_GRAD_DIRECTIONS <- c("vertical_down", "vertical_up",
                                "horizontal_right", "horizontal_left")
 
@@ -437,6 +452,27 @@ hstat_dsg_gradient <- function(choix, axe_blocs = "vertical") {
   if (identical(choix, "none")) return("none")
   if (choix %in% HSTAT_DSG_GRAD_DIRECTIONS) return(choix)
   if (identical(axe_blocs, "horizontal")) "horizontal_right" else "vertical_down"
+}
+
+# Un plan a deux gradients (carre latin) porte toujours DEUX fleches, sur deux
+# axes orthogonaux : le 1er suit « Sens du gradient » (vertical par defaut, celui
+# des lignes), le 2e « Orientation du 2e gradient », ramene sur l'autre axe s'il
+# a ete pose sur le meme -- deux fleches sur un axe n'en feraient lire qu'une.
+# « Aucun » sur le 1er retire les deux ; sur le 2e, le 2e seul.
+hstat_dsg_deux_gradients <- function(g1, g2) {
+  g1 <- hstat_dsg_gradient(g1, "vertical")
+  if (identical(g1, "none")) return(character(0))
+  g2 <- if (length(g2) == 1L && !is.na(g2)) as.character(g2) else "auto"
+  if (identical(g2, "none")) return(g1)
+  axe1 <- .hstat_dsg_axe_grad(g1)
+  inverse <- g2 %in% c("vertical_up", "horizontal_left")
+  if (!(g2 %in% HSTAT_DSG_GRAD_DIRECTIONS) || identical(.hstat_dsg_axe_grad(g2), axe1))
+    g2 <- if (identical(axe1, "vertical")) {
+      if (inverse) "horizontal_left" else "horizontal_right"
+    } else {
+      if (inverse) "vertical_up" else "vertical_down"
+    }
+  c(g1, g2)
 }
 
 # Sens des blocs qui accompagne une direction de gradient : le bloc 1 en tete
@@ -452,17 +488,35 @@ HSTAT_DSG_SENS_BLOCS <- c(vertical_down = "top_down", vertical_up = "bottom_up",
 }
 
 # Applique `f` au(x) panneau(x) du PLAN d'une composition patchwork -- ceux qui
-# portent les parcelles (geom_tile) --, et a rien d'autre.
+# portent les parcelles (geom_tile) --, et a rien d'autre : une case de legende
+# dessinee a la main porte show.legend = FALSE et n'est pas une parcelle.
 .hstat_dsg_sur_plan <- function(g, f) {
   if (!inherits(g, "patchwork")) return(f(g))
   for (i in seq_along(g)) {
     p <- g[[i]]
     if (inherits(p, "patchwork")) { g[[i]] <- .hstat_dsg_sur_plan(p, f); next }
     if (inherits(p, "ggplot") &&
-        any(vapply(p$layers, function(l) inherits(l$geom, "GeomTile"), logical(1))))
+        any(vapply(p$layers, function(l) inherits(l$geom, "GeomTile") &&
+                     !isFALSE(l$show.legend), logical(1))))
       g[[i]] <- f(p)
   }
   g
+}
+
+# Noms des facteurs d'un plan a deux facteurs : ceux de l'interface (que
+# l'utilisateur peut renommer), sinon les noms par defaut.
+.hstat_dsg_noms_facteurs <- function(b, facteurs = NULL) {
+  fn <- as.character(facteurs)[as.character(facteurs) %in% names(b)]
+  if (length(fn) < 2) fn <- intersect(c("Facteur1", "Facteur2"), names(b))
+  fn
+}
+
+# Couleurs des etiquettes du Facteur 2 d'un plan en bandes : foncees, pour se
+# lire sur les teintes claires et vives des bandes du Facteur 1.
+.hstat_dsg_couleurs_texte <- function(n) {
+  base <- c("#000000", "#C0392B", "#1F4E9A", "#7D3C98", "#7E5109", "#196F3D",
+            "#B03A2E", "#1B2631", "#A04000", "#0E6655")
+  rep_len(base, max(1L, n))
 }
 
 # Les cles de la legende des traitements portent leur couleur pleine : le
@@ -1369,7 +1423,8 @@ hstat_design_analysis <- function(type, n_factors) {
                                   sub_line = 0.8, sub_color = NULL,
                                   band_fill = "#d6eaf8",
                                   leg_txt_size = 11, leg_ttl_size = 12,
-                                  leg_txt_bold = FALSE, leg_ttl_bold = FALSE) {
+                                  leg_txt_bold = FALSE, leg_ttl_bold = FALSE,
+                                  facteurs = NULL) {
   `%||%` <- function(x, y) if (is.null(x) || length(x) == 0) y else x
   if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
   # Ordre de la legende
@@ -1391,8 +1446,9 @@ hstat_design_analysis <- function(type, n_factors) {
 
   if (type == "split") {
     # Image 3 : un panneau par bloc (rangees).
-    f1 <- "Facteur1"; f2 <- "Facteur2"
-    if (!all(c(f1, f2, "block") %in% names(b))) return(NULL)
+    fn <- .hstat_dsg_noms_facteurs(b, facteurs)
+    if (length(fn) < 2 || !"block" %in% names(b)) return(NULL)
+    f1 <- fn[1]; f2 <- fn[2]
     nsub <- length(unique(b[[f2]]))
     main_levels <- unique(b[[f1]])
     # Reordonner : pour chaque bloc, regrouper les sous-parcelles SOUS leur
@@ -1580,35 +1636,54 @@ hstat_design_analysis <- function(type, n_factors) {
                      panel.spacing = ggplot2::unit(0.5, "lines"),
                      legend.position = legend_pos)
   } else if (type == "strip") {
-    # Image 4 : un panneau par bloc.
-    f1 <- "Facteur1"; f2 <- "Facteur2"
-    if (!all(c(f1, f2, "block") %in% names(b))) return(NULL)
-    b$.col <- as.integer(as.factor(b[[f1]]))
-    b$.row <- as.integer(as.factor(b[[f2]]))
-    b$.fill <- reorder_fill(b[[fill_col]])
-    b$.lab <- vapply(as.character(b[[fill_col]]), lab_of, character(1))
-    g <- ggplot2::ggplot(b, ggplot2::aes(factor(.col), factor(.row), fill = .fill)) +
-      ggplot2::geom_tile(color = "white", linewidth = cell_sep) +
-      { if (show_text) ggplot2::geom_text(ggplot2::aes(label = .lab), size = font_label, color = "black", fontface = if (bold) "bold" else "plain") } +
-      ggplot2::scale_x_discrete(expand = c(0, 0)) +
-      ggplot2::scale_y_discrete(expand = c(0, 0)) +
+    # Bandes croisees : une rangee par modalite du Facteur 1 (couleur), une
+    # colonne par modalite du Facteur 2 (etiquette coloree), un panneau par bloc.
+    fn <- .hstat_dsg_noms_facteurs(b, facteurs)
+    if (length(fn) < 2 || !"block" %in% names(b)) return(NULL)
+    f1 <- fn[1]; f2 <- fn[2]
+    # L'ordre d'apparition dans le bloc donne l'ordre tire des bandes.
+    rang <- function(v) stats::ave(seq_len(nrow(b)), b$block, FUN = function(ix) {
+      x <- as.character(v[ix]); match(x, unique(x))
+    })
+    b$.row <- rang(b[[f1]]); b$.col <- rang(b[[f2]])
+    b$.fill <- reorder_fill(b[[f1]])
+    b$.f2 <- reorder_fill(b[[f2]])
+    b$.lab <- vapply(as.character(b[[f2]]), lab_of, character(1))
+    n_r <- max(b$.row); n_c <- max(b$.col)
+    sous_col <- if (is.null(sub_color) || !nzchar(sub_color)) "black" else sub_color
+    g <- ggplot2::ggplot(b, ggplot2::aes(.col, .row)) +
+      ggplot2::geom_tile(ggplot2::aes(fill = .fill), colour = NA) +
+      { if (n_r > 1) ggplot2::geom_hline(yintercept = seq_len(n_r - 1) + 0.5,
+                                         colour = blk_color, linewidth = blk_line) } +
+      { if (n_c > 1) ggplot2::geom_vline(xintercept = seq_len(n_c - 1) + 0.5,
+                                         colour = sous_col, linewidth = sub_line) } +
+      { if (show_text) ggplot2::geom_text(ggplot2::aes(label = .lab, colour = .f2),
+                                          size = font_label,
+                                          fontface = if (bold) "bold" else "plain") } +
+      ggplot2::scale_colour_manual(values = .hstat_dsg_couleurs_texte(nlevels(b$.f2)),
+                                   drop = FALSE) +
+      ggplot2::scale_x_continuous(expand = c(0, 0), breaks = NULL) +
+      ggplot2::scale_y_reverse(expand = c(0, 0), breaks = NULL) +
       { if (blocks_axis == "horizontal")
           ggplot2::facet_wrap(~ block, ncol = 1, labeller = ggplot2::labeller(block = blk_facet_labeller))
         else
           ggplot2::facet_wrap(~ block, nrow = 1, labeller = ggplot2::labeller(block = blk_facet_labeller)) } +
       fill_scale +
       ggplot2::labs(title = ttl,
-                    subtitle = "Bandes du Facteur 1 (colonnes) croisées avec les bandes du Facteur 2 (rangées)",
-                    x = "Bandes du Facteur 1", y = "Bandes du Facteur 2",
-                    fill = lt %||% "Traitement") +
+                    subtitle = trf("Bandes horizontales : %s (couleur) ; bandes verticales : %s (étiquettes)", f1, f2),
+                    x = NULL, y = NULL,
+                    fill = lt %||% f1, colour = f2) +
       (theme_gg %||% ggplot2::theme_minimal(base_size = font_axis)) +
       ggplot2::theme(panel.grid = ggplot2::element_blank(),
-                     plot.title = ggplot2::element_text(face = "bold"),
-                     plot.subtitle = ggplot2::element_text(size = font_axis - 2, color = "#5d6d7e"),
-                     axis.title = ggplot2::element_text(face = "bold", color = "#34495e"),
+                     axis.text = ggplot2::element_blank(),
+                     axis.ticks = ggplot2::element_blank(),
+                     plot.title = ggplot2::element_text(face = "bold", hjust = 0.5),
+                     plot.subtitle = ggplot2::element_text(size = font_axis - 2, color = "#5d6d7e", hjust = 0.5),
                      strip.text = ggplot2::element_text(face = "bold", color = "#2c3e50"),
-                     strip.background = ggplot2::element_rect(fill = "#eaf2f8", color = "#d4e6f1"),
-                     panel.spacing = ggplot2::unit(0.9, "lines"),
+                     strip.background = ggplot2::element_rect(fill = "#d9d9d9", color = NA),
+                     panel.border = ggplot2::element_rect(fill = NA, colour = blk_color,
+                                                          linewidth = max(0.5, blk_line / 2)),
+                     panel.spacing = ggplot2::unit(0.6, "lines"),
                      legend.position = legend_pos)
   } else if (type == "alpha") {
     # Image 5 cible : repliques ALIGNEES sur la meme ligne (cote a cote),
@@ -1704,11 +1779,12 @@ hstat_design_analysis <- function(type, n_factors) {
            hjust = 0.5, size = grad_size * 3, face = "bold", color = "#2980b9"))
   }
 
-  # Legende SEPAREE pour le Facteur 2 (split, strip) via sous-graphique
+  # Legende SEPAREE pour le Facteur 2 (split) via sous-graphique
   # combine.
   sec_factors <- character(0)
-  if (type %in% c("split", "strip") && "Facteur2" %in% names(b)) {
-    sec_factors <- "Facteur2"
+  fn_split <- if (type == "split") .hstat_dsg_noms_facteurs(b, facteurs) else character(0)
+  if (length(fn_split) >= 2) {
+    sec_factors <- fn_split[2]
   } else if (type == "splitsplit") {
     tech <- c("plots", "block", "mainplot", "subplot", "subsubplot", "Traitement",
               ".x", ".y", ".fill", ".lab", ".blocklab", ".blockord")
@@ -1750,13 +1826,14 @@ hstat_design_analysis <- function(type, n_factors) {
     }
     f1_name <- if (nzchar(legend_title)) legend_title else {
       if (type == "splitsplit") setdiff(names(b), c("plots","block","mainplot","subplot","subsubplot","Traitement",".x",".y",".fill",".lab",".blocklab",".blockord"))[1]
+      else if (length(fn_split)) fn_split[1]
       else "Facteur 1"
     }
     # Panneau F1 : cases colorees + niveaux.
     f1df <- data.frame(.y = factor(fill_levels, levels = rev(fill_levels)),
                        .x = 1, lab = fill_levels, stringsAsFactors = FALSE)
     f1_panel <- ggplot2::ggplot(f1df, ggplot2::aes(.x, .y, fill = lab)) +
-      ggplot2::geom_tile(color = "white", width = 0.6) +
+      ggplot2::geom_tile(color = "white", width = 0.6, show.legend = FALSE) +
       ggplot2::geom_text(ggplot2::aes(label = lab), size = leg_txt_mm, fontface = txt_face) +
       ggplot2::scale_fill_manual(values = col_map, guide = "none") +
       ggplot2::labs(title = f1_name) +
@@ -2029,7 +2106,8 @@ mod_design_ui <- function(id) {
               .sect("palette", "Couleurs"),
               shiny::fluidRow(
                 shiny::column(6, shiny::selectInput(ns("dsgPalette"), "Palette de couleurs",
-                  choices = hstat_palettes_choix(), selected = "ggplot2"))
+                  choices = hstat_palettes_choix(),
+                  selected = unname(HSTAT_PALETTE_DISTINCTE)))
               ),
 
               # LÉGENDE
@@ -2678,6 +2756,12 @@ mod_design_server <- function(id, values) {
       # Pre-remplir noms + modalites generees (F1_M1, F1_M2, ...)
       for (i in seq_along(levs)) {
         shiny::updateTextInput(session, paste0("dsgFName", i), value = LETTERS[i])
+        # Le generateur suit les modalites importees : sans cela il les
+        # reecrirait a son prochain reglage.
+        shiny::updateRadioButtons(session, paste0("dsgFMode", i), selected = "suite")
+        shiny::updateTextInput(session, paste0("dsgFLetter", i), value = LETTERS[i])
+        shiny::updateNumericInput(session, paste0("dsgFStart", i), value = 1)
+        shiny::updateNumericInput(session, paste0("dsgFEnd", i), value = levs[i])
         mods <- paste0(LETTERS[i], seq_len(levs[i]))
         shiny::updateTextInput(session, paste0("dsgFLevels", i),
                         value = paste(mods, collapse = ", "))
@@ -2706,6 +2790,12 @@ mod_design_server <- function(id, values) {
       mh <- hstat_malherbo_catalog()[[t]]
       nf <- if (!is.null(mh)) length(mh$facteurs)
             else if (t == "splitsplit") 3 else if (t %in% c("split", "strip")) 2 else if (t == "factorial") max(2, input$dsgNFactors %||% 2) else 1
+      # Ce qui est déjà saisi survit à la reconstruction (changement de plan ou
+      # du nombre de facteurs) : la relire en dépendance ferait boucler le rendu.
+      deja <- function(id, defaut) {
+        v <- shiny::isolate(input[[paste0(id)]])
+        if (is.null(v) || length(v) == 0 || (length(v) == 1 && is.na(v))) defaut else v
+      }
       lapply(seq_len(nf), function(i) {
         default_letter <- LETTERS[i]              # A, B, C...
         default_levels <- if (i == 1) "A0, A1, A2" else paste0(default_letter, 0:1, collapse = ", ")
@@ -2720,25 +2810,40 @@ mod_design_server <- function(id, values) {
                       value = paste(mh$facteurs[[i]], collapse = ", "))))
         }
         shiny::div(style = "border-left:3px solid #3c8dbc;padding-left:8px;margin-bottom:8px;",
-          shiny::textInput(ns(paste0("dsgFName", i)), trf("Nom du facteur %s", i), value = paste0("Facteur", i)),
-          # Generateur automatique de modalites : lettre + chiffre de debut +
-          # chiffre de fin.
-          shiny::fluidRow(
-            shiny::column(4, shiny::textInput(ns(paste0("dsgFLetter", i)),
-                                shiny::tagList(shiny::icon("font"), " Lettre"), value = default_letter)),
-            shiny::column(4, shiny::numericInput(ns(paste0("dsgFStart", i)),
-                                   shiny::tagList(shiny::icon("play"), " Début"), value = 0, min = 0, step = 1)),
-            shiny::column(4, shiny::numericInput(ns(paste0("dsgFEnd", i)),
-                                   shiny::tagList(shiny::icon("stop"), " Fin"), value = if (i == 1) 2 else 1, min = 0, step = 1))
-          ),
+          shiny::textInput(ns(paste0("dsgFName", i)), trf("Nom du facteur %s", i),
+                           value = deja(paste0("dsgFName", i), paste0("Facteur", i))),
+          shiny::radioButtons(ns(paste0("dsgFMode", i)), NULL, inline = TRUE,
+            choices = stats::setNames(names(HSTAT_DSG_MODES_MODALITES),
+                                      vapply(HSTAT_DSG_MODES_MODALITES, tr, character(1))),
+            selected = deja(paste0("dsgFMode", i), "suite")),
+          # Generateur : lettre + numero de debut + numero de fin. En saisie
+          # libre il disparait, et les modalites s'ecrivent telles quelles.
+          shiny::conditionalPanel(ns = ns,
+            condition = sprintf("input.dsgFMode%d != 'libre'", i),
+            shiny::fluidRow(
+              shiny::column(4, shiny::textInput(ns(paste0("dsgFLetter", i)),
+                                  shiny::tagList(shiny::icon("font"), " Lettre"),
+                                  value = deja(paste0("dsgFLetter", i), default_letter))),
+              shiny::column(4, shiny::numericInput(ns(paste0("dsgFStart", i)),
+                                     shiny::tagList(shiny::icon("play"), " Début"),
+                                     value = deja(paste0("dsgFStart", i), 0), min = 0, step = 1)),
+              shiny::column(4, shiny::numericInput(ns(paste0("dsgFEnd", i)),
+                                     shiny::tagList(shiny::icon("stop"), " Fin"),
+                                     value = deja(paste0("dsgFEnd", i), if (i == 1) 2 else 1),
+                                     min = 0, step = 1))
+            )),
           shiny::textInput(ns(paste0("dsgFLevels", i)),
                     trf("Modalités du facteur %s (séparées par virgule)", i),
-                    value = default_levels))
+                    value = deja(paste0("dsgFLevels", i), default_levels),
+                    placeholder = "IR, NR, SS, CA"))
       })
     })
 
     # Generation automatique de la suite de modalites (lettre + debut..fin) qui
-    # remplit le champ "separees par virgule".
+    # remplit le champ "separees par virgule". Un facteur n'est reecrit que si
+    # SES reglages du generateur ont change : regler le facteur 2 ne doit pas
+    # effacer les modalites saisies a la main pour le facteur 1.
+    gen_vu <- new.env(parent = emptyenv())
     shiny::observe({
       t <- input$dsgType %||% "crd"
       # Un dispositif de malherbologie porte ses propres modalites (doses,
@@ -2746,9 +2851,13 @@ mod_design_server <- function(id, values) {
       if (!is.null(hstat_malherbo_catalog()[[t]])) return()
       nf <- if (t == "splitsplit") 3 else if (t %in% c("split", "strip")) 2 else if (t == "factorial") max(2, input$dsgNFactors %||% 2) else 1
       for (i in seq_len(nf)) {
+        mode       <- input[[paste0("dsgFMode", i)]] %||% "suite"
         raw_letter <- input[[paste0("dsgFLetter", i)]]
         raw_start  <- input[[paste0("dsgFStart", i)]]
         raw_end    <- input[[paste0("dsgFEnd", i)]]
+        cle <- paste0("f", i)
+        # Saisie libre : le champ des modalites appartient a l'utilisateur.
+        if (identical(mode, "libre")) { gen_vu[[cle]] <- NULL; next }
         # Les controles sont crees dynamiquement (renderUI) : au premier
         # passage de cet observateur ils peuvent encore etre NULL / integer(0).
         if (is.null(raw_start) || is.null(raw_end) ||
@@ -2757,6 +2866,9 @@ mod_design_server <- function(id, values) {
         start  <- suppressWarnings(as.integer(raw_start))
         end    <- suppressWarnings(as.integer(raw_end))
         if (length(start) == 0 || length(end) == 0 || is.na(start) || is.na(end)) next
+        sig <- paste(letter, start, end, sep = "|")
+        if (identical(gen_vu[[cle]], sig)) next
+        gen_vu[[cle]] <- sig
         # Bornes coherentes : debut >= 0 et fin >= debut.
         start <- max(0L, start)
         if (end < start) end <- start
@@ -2767,6 +2879,13 @@ mod_design_server <- function(id, values) {
       }
     })
 
+    # Un champ numérique vidé vaut NA : n retombe sur 1 au lieu de faire
+    # tomber le plan sur « valeur manquante là où TRUE / FALSE est requis ».
+    n_ech <- function() {
+      v <- suppressWarnings(as.integer(input$dsgN)[1])
+      if (length(v) == 0 || is.na(v) || v < 1L) 1L else v
+    }
+
     get_factors <- shiny::reactive({
       t <- input$dsgType %||% "crd"
       mh <- hstat_malherbo_catalog()[[t]]
@@ -2775,8 +2894,7 @@ mod_design_server <- function(id, values) {
       fl <- list()
       for (i in seq_len(nf)) {
         nm <- input[[paste0("dsgFName", i)]] %||% paste0("Facteur", i)
-        lvl <- trimws(strsplit(input[[paste0("dsgFLevels", i)]] %||% "", ",")[[1]])
-        lvl <- lvl[nzchar(lvl)]
+        lvl <- hstat_dsg_modalites(input[[paste0("dsgFLevels", i)]])
         if (length(lvl) >= 1) fl[[nm]] <- lvl
       }
       fl
@@ -2813,8 +2931,8 @@ mod_design_server <- function(id, values) {
           }
         }
       }
-      b <- tryCatch(hstat_agri_design(type = t, factors = fl, r = input$dsgRep %||% 3,
-          seed = input$dsgSeed %||% 123, k = kk, base_design = input$dsgBase %||% "rcbd",
+      b <- tryCatch(hstat_agri_design(type = t, factors = fl, r = hstat_borne_client(input$dsgRep, 3, 1, 1000),
+          seed = hstat_graine(input$dsgSeed), k = kk, base_design = input$dsgBase %||% "rcbd",
           k_mode = k_mode),
         error = function(e) {
           shiny::validate(shiny::need(FALSE, hstat_err_fr(e)))
@@ -2822,15 +2940,15 @@ mod_design_server <- function(id, values) {
       # Message si alpha-lattice generalise (blocs incomplets inegaux)
       if (!is.null(attr(b, "alpha_generalized")))
         shiny::showNotification(attr(b, "alpha_generalized"), type = "message", duration = 8)
-      b$n_echantillon <- input$dsgN %||% 1
+      b$n_echantillon <- n_ech()
       attr(b, "used_k") <- kk
       b
     })
 
     output$dsgAnalysisInfo <- shiny::renderUI({
       fl <- get_factors(); info <- hstat_design_analysis(input$dsgType %||% "crd", length(fl))
-      alloc <- hstat_sample_allocation(fl, input$dsgRep %||% 3)
-      nplot <- input$dsgN %||% 1
+      alloc <- hstat_sample_allocation(fl, hstat_borne_client(input$dsgRep, 3, 1, 1000))
+      nplot <- n_ech()
       shiny::div(shiny::h4(info$nom, style = "color:#2c3e50;margin-top:0;"),
         shiny::tags$p(shiny::tags$b("Modèle suggère : "), shiny::tags$code(info$modele)),
         shiny::div(class = "callout callout-info", shiny::icon("lightbulb"), " ", info$analyse),
@@ -2848,7 +2966,7 @@ mod_design_server <- function(id, values) {
     })
 
     output$dsgTreatSummary <- DT::renderDT({
-      b <- design_book(); nplot <- input$dsgN %||% 1
+      b <- design_book(); nplot <- n_ech()
       tcol <- if ("Traitement" %in% names(b)) "Traitement" else names(get_factors())[1]
       tab <- as.data.frame(table(b[[tcol]]), stringsAsFactors = FALSE)
       names(tab) <- c("Modalité / combinaison", "Parcelles (répétitions)")
@@ -2997,10 +3115,10 @@ mod_design_server <- function(id, values) {
                                  familles = c("axe", "cles", "marges")))
       }
       fill_col <- if ("Traitement" %in% names(b)) "Traitement" else names(get_factors())[1]
-      nplot <- input$dsgN %||% 1
+      nplot <- n_ech()
 
       # Placement spatial selon le dispositif (CRD : minimise voisins identiques)
-      b <- hstat_place_design(b, t, fill_col, seed = input$dsgSeed %||% 123,
+      b <- hstat_place_design(b, t, fill_col, seed = hstat_graine(input$dsgSeed),
                               tries = hstat_borne_client(input$dsgRandTries, 200, 1, 2000))
       b$.fill <- as.character(b[[fill_col]])
       mode <- input$dsgLabelMode %||% "both"
@@ -3013,10 +3131,10 @@ mod_design_server <- function(id, values) {
       ylab <- if (nzchar(input$dsgYlab %||% "")) input$dsgYlab else attr(b, "ylab") %||% "Rangee"
       ttl  <- if (nzchar(input$dsgPlotTitle %||% "")) input$dsgPlotTitle
               else sprintf("Plan %s - randomisation (graine %s) - n=%d/parcelle",
-                           toupper(t), input$dsgSeed %||% 123, nplot)
+                           toupper(t), hstat_graine(input$dsgSeed), nplot)
 
-      pal  <- input$dsgPalette %||% "ggplot2"
-      if (identical(pal, "default")) pal <- "ggplot2"
+      pal  <- input$dsgPalette %||% unname(HSTAT_PALETTE_DISTINCTE)
+      if (identical(pal, "default")) pal <- unname(HSTAT_PALETTE_DISTINCTE)
       fill_scale <- hstat_scales_palette(pal, fill = TRUE, colour = FALSE)[[1]]
 
       # Rendu FACETTE pour split-plot, strip-plot et alpha (un panneau par
@@ -3065,7 +3183,8 @@ mod_design_server <- function(id, values) {
                                     leg_txt_size = input$dsgLegendTextSize %||% 11,
                                     leg_ttl_size = input$dsgLegendTitleSize %||% 12,
                                     leg_txt_bold = isTRUE(input$dsgLegendTextBold),
-                                    leg_ttl_bold = isTRUE(input$dsgLegendTitleBold))
+                                    leg_ttl_bold = isTRUE(input$dsgLegendTitleBold),
+                                    facteurs = names(get_factors()))
         if (!is.null(gf)) return(.finir_plan(.add_terrain_constraints(gf)))
       }
 
@@ -3238,8 +3357,10 @@ mod_design_server <- function(id, values) {
 
       if (user_grad == "none" || identical(grad_struct, "none")) {
         grad <- "none"
-      } else if (grad_struct %in% c("both", "diagonal") && user_grad == "auto") {
-        # Plans a 2 gradients (carre latin) ou diagonale assumee : on conserve.
+      } else if (identical(grad_struct, "both")) {
+        # Plan a 2 gradients : les deux fleches, quel que soit le 1er choisi.
+        grad <- "both"
+      } else if (identical(grad_struct, "diagonal") && user_grad == "auto") {
         grad <- grad_struct
       } else {
         # Direction explicite : rendue telle quelle ; "auto" : perpendiculaire
@@ -3255,7 +3376,9 @@ mod_design_server <- function(id, values) {
               arrow = ggplot2::arrow(length = ggplot2::unit(0.3, "cm"), ends = "last", type = "closed"),
               color = gcol_v, linewidth = 1.1) +
           ggplot2::annotate("text", x = 0.08, y = (ny + 1) / 2,
-              label = glab, angle = 90, color = gcol_v, size = gsz, fontface = "bold")
+              label = glab, angle = 90, color = gcol_v, size = gsz, fontface = "bold") +
+          # Le cadre s'etend au-dela du texte : il ne touche pas les graduations.
+          ggplot2::expand_limits(x = -0.15)
       }
       draw_harrow <- function(g, right = TRUE) {
         # axe horizontal place en bas ; right = gauche->droite
@@ -3265,7 +3388,8 @@ mod_design_server <- function(id, values) {
               arrow = ggplot2::arrow(length = ggplot2::unit(0.3, "cm"), ends = "last", type = "closed"),
               color = gcol_h, linewidth = 1.1) +
           ggplot2::annotate("text", x = (nx + 1) / 2, y = -0.78,
-              label = glab, color = gcol_h, size = gsz, fontface = "bold")
+              label = glab, color = gcol_h, size = gsz, fontface = "bold") +
+          ggplot2::expand_limits(y = -1.05)
       }
       if (grad == "vertical_down") g <- draw_varrow(g, down = TRUE)
       else if (grad == "vertical_up") g <- draw_varrow(g, down = FALSE)
@@ -3278,7 +3402,13 @@ mod_design_server <- function(id, values) {
           ggplot2::annotate("text", x = (nx + 1) / 2 + 0.7, y = (ny + 1) / 2 + 0.7,
               label = glab, color = gcol_v, size = gsz, fontface = "bold", angle = -35)
       } else if (grad == "both") {
-        g <- draw_varrow(g, down = TRUE); g <- draw_harrow(g, right = TRUE)
+        for (d in hstat_dsg_deux_gradients(user_grad, input$dsgGradient2 %||% "auto")) {
+          g <- switch(d,
+            vertical_down = draw_varrow(g, down = TRUE),
+            vertical_up = draw_varrow(g, down = FALSE),
+            horizontal_right = draw_harrow(g, right = TRUE),
+            horizontal_left = draw_harrow(g, right = FALSE))
+        }
       }
       if (grad != "none") {
         g <- g + ggplot2::coord_cartesian(clip = "off") +
