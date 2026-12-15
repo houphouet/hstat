@@ -13967,3 +13967,23 @@ le font échouer.
 Le test exige agricolae (1.86.1) : le split-plot est tiré par
 `agricolae::design.split`, et `R CMD check` ne l'installe pas — la même garde
 que les tests de 1.84.2.
+
+## Le carré latin porte toujours ses deux gradients (1.86.2)
+
+Signalé à l'écran, capture à l'appui : sur le carré latin, seul le gradient des
+colonnes s'affichait. Dès que « Sens du gradient » portait une direction, le
+plan à deux gradients n'en dessinait qu'une ; et « Orientation du 2e gradient »,
+offert pour ce plan, n'était lu nulle part sur son chemin de rendu — un réglage
+que l'image ignorait.
+
+`hstat_dsg_deux_gradients()` (`R/mod_design.R`) rend les deux directions : la
+1re suit « Sens du gradient » (vertical par défaut, celui des lignes), la 2e
+« Orientation du 2e gradient », ramenée sur l'axe orthogonal si elle a été
+posée sur le même — deux flèches sur un axe se superposeraient. « Aucun » sur
+le 1er retire les deux, sur le 2e le 2e seul. Tout plan dont la structure porte
+deux gradients (`attr(b, "gradient") == "both"`) passe par elle.
+
+Le texte « Gradient » de chaque flèche touchait les graduations des axes : le
+cadre s'étend au-delà du texte (`expand_limits`). Le test lit les flèches de la
+figure construite, un sens choisi pour le 1er gradient puis pour le 2e ; il
+échoue sur l'ancienne condition.

@@ -22716,6 +22716,56 @@ test_that("les modalités d'un facteur se saisissent en lettres seules, sans êt
   })
 })
 
+test_that("le carré latin dessine ses deux gradients, quel que soit le premier choisi", {
+  # Signalé à l'écran : sens du gradient réglé sur une direction, le carré
+  # latin ne portait plus qu'une flèche, et « Orientation du 2e gradient »
+  # n'était lu nulle part pour ce plan.
+  expect_identical(hstat_dsg_deux_gradients("auto", "auto"),
+                   c("vertical_down", "horizontal_right"))
+  expect_identical(hstat_dsg_deux_gradients("horizontal_right", "auto"),
+                   c("horizontal_right", "vertical_down"))
+  expect_identical(hstat_dsg_deux_gradients("vertical_up", "horizontal_left"),
+                   c("vertical_up", "horizontal_left"))
+  # Le 2e posé sur l'axe du 1er est ramené sur l'autre axe, sens gardé.
+  expect_identical(hstat_dsg_deux_gradients("vertical_down", "vertical_up"),
+                   c("vertical_down", "horizontal_left"))
+  expect_identical(hstat_dsg_deux_gradients("auto", "none"), "vertical_down")
+  expect_identical(hstat_dsg_deux_gradients("none", "auto"), character(0))
+
+  skip_if_not_installed("ggplot2")
+  skip_if_not_installed("agricolae")
+  fleches <- function(g) {
+    b <- ggplot2::ggplot_build(g)
+    do.call(rbind, lapply(seq_along(g$layers), function(i) {
+      if (!inherits(g$layers[[i]]$geom, "GeomSegment") ||
+          is.null(g$layers[[i]]$geom_params$arrow)) return(NULL)
+      b$data[[i]][, c("x", "xend", "y", "yend")]
+    }))
+  }
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "lsd", dsgFName1 = "A", dsgFLevels1 = "A1, A2, A3, A4, A5",
+                      dsgRep = 5, dsgSeed = 123, dsgN = 1, dsgShowText = TRUE,
+                      dsgLabelMode = "both", dsgGradient = "horizontal_right")
+    session$setInputs(dsgGenerate = 1)
+    f <- fleches(build_design_plot())
+    expect_equal(nrow(f), 2L)
+    expect_true(any(f$x == f$xend))      # une verticale
+    expect_true(any(f$y == f$yend))      # une horizontale
+    expect_true(all(f$xend[f$y == f$yend] > f$x[f$y == f$yend]))
+    # Le 2e gradient se règle : droite -> gauche.
+    session$setInputs(dsgGradient = "auto", dsgGradient2 = "horizontal_left")
+    f <- fleches(build_design_plot())
+    expect_equal(nrow(f), 2L)
+    h <- f[f$y == f$yend, ]
+    expect_true(all(h$xend < h$x))
+    v <- f[f$x == f$xend, ]
+    expect_true(all(v$yend < v$y))       # le 1er reste haut -> bas
+    session$setInputs(dsgGradient2 = "none")
+    expect_equal(nrow(fleches(build_design_plot())), 1L)
+  })
+})
+
 test_that("les plans colorent chaque traitement d'une couleur distincte", {
   # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
   # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est

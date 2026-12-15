@@ -454,6 +454,27 @@ hstat_dsg_gradient <- function(choix, axe_blocs = "vertical") {
   if (identical(axe_blocs, "horizontal")) "horizontal_right" else "vertical_down"
 }
 
+# Un plan a deux gradients (carre latin) porte toujours DEUX fleches, sur deux
+# axes orthogonaux : le 1er suit « Sens du gradient » (vertical par defaut, celui
+# des lignes), le 2e « Orientation du 2e gradient », ramene sur l'autre axe s'il
+# a ete pose sur le meme -- deux fleches sur un axe n'en feraient lire qu'une.
+# « Aucun » sur le 1er retire les deux ; sur le 2e, le 2e seul.
+hstat_dsg_deux_gradients <- function(g1, g2) {
+  g1 <- hstat_dsg_gradient(g1, "vertical")
+  if (identical(g1, "none")) return(character(0))
+  g2 <- if (length(g2) == 1L && !is.na(g2)) as.character(g2) else "auto"
+  if (identical(g2, "none")) return(g1)
+  axe1 <- .hstat_dsg_axe_grad(g1)
+  inverse <- g2 %in% c("vertical_up", "horizontal_left")
+  if (!(g2 %in% HSTAT_DSG_GRAD_DIRECTIONS) || identical(.hstat_dsg_axe_grad(g2), axe1))
+    g2 <- if (identical(axe1, "vertical")) {
+      if (inverse) "horizontal_left" else "horizontal_right"
+    } else {
+      if (inverse) "vertical_up" else "vertical_down"
+    }
+  c(g1, g2)
+}
+
 # Sens des blocs qui accompagne une direction de gradient : le bloc 1 en tete
 # du gradient, les blocs perpendiculaires a lui.
 HSTAT_DSG_SENS_BLOCS <- c(vertical_down = "top_down", vertical_up = "bottom_up",
@@ -3336,8 +3357,10 @@ mod_design_server <- function(id, values) {
 
       if (user_grad == "none" || identical(grad_struct, "none")) {
         grad <- "none"
-      } else if (grad_struct %in% c("both", "diagonal") && user_grad == "auto") {
-        # Plans a 2 gradients (carre latin) ou diagonale assumee : on conserve.
+      } else if (identical(grad_struct, "both")) {
+        # Plan a 2 gradients : les deux fleches, quel que soit le 1er choisi.
+        grad <- "both"
+      } else if (identical(grad_struct, "diagonal") && user_grad == "auto") {
         grad <- grad_struct
       } else {
         # Direction explicite : rendue telle quelle ; "auto" : perpendiculaire
@@ -3353,7 +3376,9 @@ mod_design_server <- function(id, values) {
               arrow = ggplot2::arrow(length = ggplot2::unit(0.3, "cm"), ends = "last", type = "closed"),
               color = gcol_v, linewidth = 1.1) +
           ggplot2::annotate("text", x = 0.08, y = (ny + 1) / 2,
-              label = glab, angle = 90, color = gcol_v, size = gsz, fontface = "bold")
+              label = glab, angle = 90, color = gcol_v, size = gsz, fontface = "bold") +
+          # Le cadre s'etend au-dela du texte : il ne touche pas les graduations.
+          ggplot2::expand_limits(x = -0.15)
       }
       draw_harrow <- function(g, right = TRUE) {
         # axe horizontal place en bas ; right = gauche->droite
@@ -3363,7 +3388,8 @@ mod_design_server <- function(id, values) {
               arrow = ggplot2::arrow(length = ggplot2::unit(0.3, "cm"), ends = "last", type = "closed"),
               color = gcol_h, linewidth = 1.1) +
           ggplot2::annotate("text", x = (nx + 1) / 2, y = -0.78,
-              label = glab, color = gcol_h, size = gsz, fontface = "bold")
+              label = glab, color = gcol_h, size = gsz, fontface = "bold") +
+          ggplot2::expand_limits(y = -1.05)
       }
       if (grad == "vertical_down") g <- draw_varrow(g, down = TRUE)
       else if (grad == "vertical_up") g <- draw_varrow(g, down = FALSE)
@@ -3376,7 +3402,13 @@ mod_design_server <- function(id, values) {
           ggplot2::annotate("text", x = (nx + 1) / 2 + 0.7, y = (ny + 1) / 2 + 0.7,
               label = glab, color = gcol_v, size = gsz, fontface = "bold", angle = -35)
       } else if (grad == "both") {
-        g <- draw_varrow(g, down = TRUE); g <- draw_harrow(g, right = TRUE)
+        for (d in hstat_dsg_deux_gradients(user_grad, input$dsgGradient2 %||% "auto")) {
+          g <- switch(d,
+            vertical_down = draw_varrow(g, down = TRUE),
+            vertical_up = draw_varrow(g, down = FALSE),
+            horizontal_right = draw_harrow(g, right = TRUE),
+            horizontal_left = draw_harrow(g, right = FALSE))
+        }
       }
       if (grad != "none") {
         g <- g + ggplot2::coord_cartesian(clip = "off") +
