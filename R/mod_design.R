@@ -465,6 +465,14 @@ HSTAT_DSG_SENS_BLOCS <- c(vertical_down = "top_down", vertical_up = "bottom_up",
   g
 }
 
+# Les cles de la legende des traitements portent leur couleur pleine : le
+# lisere blanc qui separe les parcelles (`linewidth` de geom_tile) se reporte
+# sinon sur la cle et la recouvre des que le separateur s'epaissit.
+.hstat_dsg_cles_pleines <- function() {
+  ggplot2::guides(fill = ggplot2::guide_legend(
+    override.aes = list(colour = NA, linewidth = 0, alpha = 1)))
+}
+
 # Cree un petit panneau-fleche (gradient) a juxtaposer a un graphique facette via
 # patchwork, pour rendre le gradient bien visible meme avec des facettes.
 .gradient_arrow_panel <- function(direction, label = "Gradient", size = 3.5,
@@ -2984,7 +2992,7 @@ mod_design_server <- function(id, values) {
         .finir_kit(g)
       }
       .finir_kit <- function(g) {
-        g + hstat_plot_extras_theme(
+        g + .hstat_dsg_cles_pleines() + hstat_plot_extras_theme(
           hstat_plot_extras_lire(input, "dsgPl",
                                  familles = c("axe", "cles", "marges")))
       }

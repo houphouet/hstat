@@ -13831,3 +13831,20 @@ log/diff/status` et `gh api` en lecture sont déjà autorisés d'office ;
 `python3`, `Rscript`, `node` et `bash` exécutent du code arbitraire, et `cp`,
 `git commit`, `git fetch` écrivent. `.claude/settings.json` ne porte donc que
 le hook.
+
+## Plan & Puissance : les clés de la légende portent la couleur des traitements (1.84.1)
+
+Signalé à l'écran, captures à l'appui : la légende des plans (Fisher, factoriel,
+carré latin, complètement randomisé) n'affichait que les noms des traitements,
+sans leur couleur. Les parcelles sont des `geom_tile(colour = "white",
+linewidth = <séparation>)` : le liseré blanc qui les sépare se reporte sur la
+clé de la légende, et la recouvre dès que la séparation s'épaissit ou que le
+tracé se fait à plus haute résolution (Windows). Reproduit sous ggplot2 4.0.5
+avec une séparation de 3 : clés réduites à un trait.
+
+`.hstat_dsg_cles_pleines()` (`R/mod_design.R`) pose
+`guide_legend(override.aes = list(colour = NA, linewidth = 0))` sur la légende
+`fill`, dans `.finir_kit()` : tous les plans passent par `.finir_plan()`, la
+correction n'est écrite qu'une fois. Le test lit la surcharge sur le panneau du
+plan, sous ggplot2 3.4 comme 4.0 (les guides y sont rangés différemment), pour
+Fisher, carré latin et complètement randomisé ; il échoue sans la correction.

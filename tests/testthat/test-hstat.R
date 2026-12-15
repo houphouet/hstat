@@ -22604,6 +22604,45 @@ test_that("plan : la flèche du gradient garde sa direction quand on change le s
   })
 })
 
+# Surcharges posées sur la légende `fill` d'un graphique, quelle que soit la
+# version de ggplot2 (liste avant 3.5, objets Guide ensuite).
+.hstat_override_fill <- function(p) {
+  gd <- p$guides
+  ov <- tryCatch(gd$guides$fill$params$override.aes, error = function(e) NULL)
+  if (is.null(ov)) ov <- tryCatch(gd$fill$override.aes, error = function(e) NULL)
+  ov
+}
+
+test_that("plan : les clés de la légende portent la couleur pleine des traitements", {
+  skip_if_not_installed("ggplot2")
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgFName1 = "Traitement", dsgFLevels1 = "A0, A1, A2",
+                      dsgRep = 3, dsgSeed = 1, dsgCellSep = 3, dsgShowText = TRUE,
+                      dsgFacetBlocks = TRUE, dsgGradient = "vertical_down")
+    for (ty in c("fisher", "lsd", "crd")) {
+      session$setInputs(dsgType = ty)
+      session$setInputs(dsgGenerate = which(c("fisher", "lsd", "crd") == ty))
+      g <- build_design_plot()
+      plots <- list()
+      ajoute <- function(x) {
+        if (inherits(x, "patchwork")) for (i in seq_along(x)) ajoute(x[[i]])
+        else if (inherits(x, "ggplot")) plots[[length(plots) + 1L]] <<- x
+      }
+      ajoute(g)
+      plan <- Filter(function(p) any(vapply(p$layers, function(l)
+        inherits(l$geom, "GeomTile"), logical(1))), plots)
+      expect_true(length(plan) >= 1L, label = ty)
+      for (p in plan) {
+        ov <- .hstat_override_fill(p)
+        # Le liseré blanc des parcelles (linewidth = 3) ne se reporte pas sur la clé.
+        expect_true(is.na(ov$colour), label = ty)
+        expect_identical(ov$linewidth, 0)
+      }
+    }
+  })
+})
+
 # Axe d'empilement des blocs lu sur la figure : facettes en rangees ou en
 # colonnes, sinon orientation des traits de separation des blocs.
 .hstat_dsg_axe_blocs <- function(g) {
