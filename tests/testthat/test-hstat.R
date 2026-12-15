@@ -22645,6 +22645,51 @@ test_that("plan : les clés de la légende portent la couleur pleine des traitem
   })
 })
 
+test_that("les plans colorent chaque traitement d'une couleur distincte", {
+  # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
+  # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est
+  # une palette dont chaque couleur est la plus eloignee des precedentes.
+  for (n in c(8L, 17L, 30L)) {
+    cols <- hstat_couleurs_distinctes(n)
+    expect_length(cols, n)
+    expect_equal(length(unique(cols)), n)
+    lab <- grDevices::convertColor(t(grDevices::col2rgb(cols)) / 255,
+                                   from = "sRGB", to = "Lab")
+    m <- as.matrix(stats::dist(lab)); diag(m) <- Inf
+    expect_gt(min(m), 20, label = paste("ecart minimal a", n, "couleurs"))
+    # Le texte noir des cases reste lisible : pas de couleur sombre.
+    expect_gt(min(lab[, 1]), 50)
+  }
+  # La palette de ggplot2 n'atteint pas cet ecart : sans quoi le test ne
+  # distinguerait pas les deux.
+  hue <- grDevices::convertColor(t(grDevices::col2rgb(scales::hue_pal()(17))) / 255,
+                                 from = "sRGB", to = "Lab")
+  mh <- as.matrix(stats::dist(hue)); diag(mh) <- Inf
+  expect_lt(min(mh), 20)
+  expect_identical(hstat_palette_couleurs("distinctes", 17), hstat_couleurs_distinctes(17))
+  expect_length(hstat_scales_palette("distinctes", colour = FALSE), 1L)
+  expect_true("distinctes" %in% unlist(hstat_palettes_choix()))
+
+  skip_if_not_installed("ggplot2")
+  ui <- as.character(mod_design_ui("design"))
+  expect_true(grepl('<option value="distinctes" selected>', ui, fixed = TRUE))
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    session$setInputs(dsgType = "alpha", dsgFName1 = "Traitement",
+                      dsgFLevels1 = paste0("A", 0:16, collapse = ", "),
+                      dsgNbFactors = 1, dsgK = 3, dsgRep = 3, dsgSeed = 123,
+                      dsgFacetBlocks = TRUE, dsgShowText = TRUE)
+    session$setInputs(dsgGenerate = 1)
+    g <- build_design_plot()
+    p <- if (inherits(g, "patchwork")) g[[length(g)]] else g
+    d <- suppressWarnings(ggplot2::ggplot_build(p))$data
+    tuiles <- Filter(function(x) all(c("fill", "label") %in% names(x)) || "fill" %in% names(x), d)
+    f <- unique(unlist(lapply(tuiles, function(x) x$fill)))
+    f <- f[!is.na(f) & f != "white"]
+    expect_setequal(f, hstat_couleurs_distinctes(17))
+  })
+})
+
 test_that("strip-plot : une bande colorée par modalité du facteur 1, le facteur 2 en étiquettes", {
   skip_if_not_installed("ggplot2")
   skip_if_not_installed("agricolae")

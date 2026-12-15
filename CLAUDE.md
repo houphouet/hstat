@@ -13899,3 +13899,26 @@ chaque bloc, étiquettes colorées par le Facteur 2, titres des deux légendes,
 pas de pile dessinée ; puis le split-plot rendu par bloc, sans légende sur la
 case de la pile. Trois mutations le font échouer (remplissage par la
 combinaison, `show.legend` retiré, noms des facteurs non transmis).
+
+## Plans : une couleur distincte par traitement (1.85.0)
+
+Signalé à l'écran, sur un plan Alpha lattice à 17 traitements : des modalités
+portaient la même couleur. La palette de ggplot2 répartit ses teintes sur le
+cercle HCL à luminance égale ; à 17 niveaux, deux voisines ne s'écartent plus
+que de quelques degrés, et le cercle se referme (A0 et A16 sont deux roses).
+Mesuré en Lab : écart minimal de moins de 20 entre deux de ses 17 couleurs.
+
+`hstat_couleurs_distinctes(n)` (`R/utils.R`) choisit, dans une grille HCL
+claire à moyenne (luminance ≥ 58, le texte noir des cases reste lisible),
+chaque couleur la plus éloignée en Lab de celles déjà retenues. Écart minimal
+mesuré : 41 à 8 couleurs, 30 à 17, 21 à 30. Elle entre au catalogue
+(`HSTAT_PALETTE_DISTINCTE`, « Couleurs toutes distinctes (nombreuses
+modalités) », dans le groupe des palettes par défaut, après celle de ggplot2)
+et devient le **défaut du module Plan & Puissance** — pour tous les plans, pas
+le seul Alpha. Les autres modules gardent la palette de ggplot2 par défaut, et
+celle-ci reste offerte dans les plans.
+
+Le test exige l'écart minimal sur la nouvelle palette **et** son absence sur
+celle de ggplot2 (sans quoi il ne distinguerait pas les deux), puis lit les
+couleurs du plan Alpha construit ; la mutation qui remet ggplot2 par défaut le
+fait échouer.

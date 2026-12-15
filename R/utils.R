@@ -3001,6 +3001,32 @@ HSTAT_PALETTES_QUALI <- c("Set1 - vive" = "Set1", "Set2 - douce" = "Set2",
 # LA PALETTE PAR DEFAUT DE ggplot2 -- teintes reparties sur le cercle HCL.
 HSTAT_PALETTE_GG <- c("ggplot2 (défaut) - une couleur par modalité" = "ggplot2")
 
+# COULEURS TOUTES DISTINCTES : chaque nouvelle couleur est la plus eloignee,
+# dans l'espace Lab, de celles deja retenues. La palette de ggplot2 rapproche
+# ses teintes quand les modalites sont nombreuses (et boucle le cercle).
+HSTAT_PALETTE_DISTINCTE <- c("Couleurs toutes distinctes (nombreuses modalités)" = "distinctes")
+
+hstat_couleurs_distinctes <- function(n) {
+  n <- suppressWarnings(as.integer(n)[1])
+  if (is.na(n) || n <= 0L) return(character(0))
+  g <- expand.grid(h = seq(0, 355, by = 5), c = c(30, 45, 60, 75),
+                   l = c(58, 66, 74, 82, 90))
+  hex <- grDevices::hcl(g$h, g$c, g$l, fixup = FALSE)
+  hex <- hex[!is.na(hex)]
+  lab <- grDevices::convertColor(t(grDevices::col2rgb(hex)) / 255,
+                                 from = "sRGB", to = "Lab")
+  # Clair a moyen : le texte noir des cases reste lisible.
+  k <- which.min(abs(lab[, 1] - 60) + sqrt((lab[, 2] - 60)^2 + (lab[, 3] - 40)^2))
+  retenus <- k
+  d <- sqrt(colSums((t(lab) - lab[k, ])^2))
+  while (length(retenus) < min(n, length(hex))) {
+    k <- which.max(d)
+    retenus <- c(retenus, k)
+    d <- pmin(d, sqrt(colSums((t(lab) - lab[k, ])^2)))
+  }
+  rep_len(hex[retenus], n)
+}
+
 # UN NOM DE COULEUR SEUL EST UNE VALEUR DE DONNEES PLAUSIBLE.
 HSTAT_PALETTES_DEGRADE <- c("Dégradé de bleus" = "Blues",
                             "Dégradé de verts" = "Greens",
@@ -3015,7 +3041,7 @@ HSTAT_PALETTES_DEGRADE <- c("Dégradé de bleus" = "Blues",
 
 # Liste de choix commune.
 hstat_palettes_choix <- function(degrades = TRUE, autres = TRUE) {
-  ch <- list("Palette par défaut" = HSTAT_PALETTE_GG,
+  ch <- list("Palette par défaut" = c(HSTAT_PALETTE_GG, HSTAT_PALETTE_DISTINCTE),
              "Teintes vives (groupes distincts)" = HSTAT_PALETTES_QUALI)
   if (isTRUE(degrades))
     ch[["Dégradés (valeurs ordonnées)"]] <- HSTAT_PALETTES_DEGRADE
@@ -3050,6 +3076,7 @@ hstat_palette_couleurs <- function(pal, n) {
     if (n <= mx) return(RColorBrewer::brewer.pal(max(3L, n), pal)[seq_len(n)])
     return(grDevices::colorRampPalette(RColorBrewer::brewer.pal(mx, pal))(n))
   }
+  if (identical(pal, unname(HSTAT_PALETTE_DISTINCTE))) return(hstat_couleurs_distinctes(n))
   if (identical(pal, "viridis")) return(grDevices::hcl.colors(n, "viridis"))
   if (identical(pal, "grey")) return(grDevices::grey.colors(n, start = 0.3, end = 0.9))
   if (pal %in% names(HSTAT_PALETTES_MONO))
@@ -3068,7 +3095,7 @@ hstat_scales_palette <- function(pal, fill = TRUE, colour = TRUE, ...) {
     return(out)
   }
   if (!pal %in% c(HSTAT_PALETTES_QUALI, HSTAT_PALETTES_DEGRADE,
-                  HSTAT_PALETTES_AUTRES)) return(NULL)
+                  HSTAT_PALETTES_AUTRES, HSTAT_PALETTE_DISTINCTE)) return(NULL)
   # Une echelle discrete dont la palette RECOIT le nombre de modalites.
   echelle <- function(aes) {
     args <- list(aesthetics = aes,

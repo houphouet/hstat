@@ -2070,7 +2070,8 @@ mod_design_ui <- function(id) {
               .sect("palette", "Couleurs"),
               shiny::fluidRow(
                 shiny::column(6, shiny::selectInput(ns("dsgPalette"), "Palette de couleurs",
-                  choices = hstat_palettes_choix(), selected = "ggplot2"))
+                  choices = hstat_palettes_choix(),
+                  selected = unname(HSTAT_PALETTE_DISTINCTE)))
               ),
 
               # LÉGENDE
@@ -3056,8 +3057,8 @@ mod_design_server <- function(id, values) {
               else sprintf("Plan %s - randomisation (graine %s) - n=%d/parcelle",
                            toupper(t), input$dsgSeed %||% 123, nplot)
 
-      pal  <- input$dsgPalette %||% "ggplot2"
-      if (identical(pal, "default")) pal <- "ggplot2"
+      pal  <- input$dsgPalette %||% unname(HSTAT_PALETTE_DISTINCTE)
+      if (identical(pal, "default")) pal <- unname(HSTAT_PALETTE_DISTINCTE)
       fill_scale <- hstat_scales_palette(pal, fill = TRUE, colour = FALSE)[[1]]
 
       # Rendu FACETTE pour split-plot, strip-plot et alpha (un panneau par
