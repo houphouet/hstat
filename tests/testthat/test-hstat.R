@@ -22766,6 +22766,86 @@ test_that("le carré latin dessine ses deux gradients, quel que soit le premier 
   })
 })
 
+test_that("plans : modalites decimales, plafond, plan quitte, bandes et split-plot", {
+  # Revue 1.86.3. Le point-virgule rend la virgule a la decimale.
+  expect_identical(hstat_dsg_modalites("0,5; 1; 1,5"), c("0,5", "1", "1,5"))
+  expect_identical(hstat_dsg_modalites("A, B, C"), c("A", "B", "C"))
+  # Une saisie ou une suite demesuree est plafonnee, pas construite.
+  v <- hstat_dsg_modalites(paste(seq_len(HSTAT_DSG_MODALITES_MAX + 100), collapse = ","))
+  expect_length(v, HSTAT_DSG_MODALITES_MAX)
+  expect_true(isTRUE(attr(v, "coupe")))
+  expect_length(strsplit(hstat_dsg_suite("A", 0L, 1e9), ", ")[[1]], HSTAT_DSG_MODALITES_MAX)
+  expect_identical(hstat_dsg_suite("b", 2L, 0L), "B2")
+  # La palette des couleurs distinctes est connue de tous les modules.
+  expect_true(hstat_palette_connue("distinctes"))
+  expect_false(hstat_palette_connue("inconnue"))
+  skip_if_not_installed("ggplot2")
+  pq <- hstat_q_apply_palette(
+    ggplot2::ggplot(data.frame(g = letters[1:5], n = 1:5), ggplot2::aes(g, n, fill = g)) +
+      ggplot2::geom_col(), "distinctes")
+  expect_identical(unique(ggplot2::layer_data(pq)$fill), hstat_couleurs_distinctes(5))
+  # Sous une echelle inversee, l'etendue rendue est en unites de donnees.
+  pr <- ggplot2::ggplot(data.frame(x = 1:3, y = 1:3), ggplot2::aes(x, y)) +
+    ggplot2::geom_point() + ggplot2::scale_y_reverse()
+  expect_true(all(.hstat_dsg_plage(pr)$y > 0))
+
+  skip_if_not_installed("agricolae")
+  plots_de <- function(g) {
+    out <- list()
+    ajoute <- function(x) {
+      if (inherits(x, "patchwork")) for (p in x$patches$plots) ajoute(p)
+      if (inherits(x, "ggplot")) out[[length(out) + 1L]] <<- x
+    }
+    ajoute(g); out
+  }
+  vals <- shiny::reactiveValues()
+  shiny::testServer(mod_design_server, args = list(values = vals), {
+    # En quittant un dispositif de malherbologie, ses noms et doses partent.
+    session$setInputs(dsgType = "fisher", dsgFName1 = "Facteur1", dsgFMode1 = "suite",
+                      dsgFLetter1 = "A", dsgFStart1 = 0, dsgFEnd1 = 2)
+    output$dsgFactorInputs
+    session$setInputs(dsgType = "mh_dose_reponse")
+    output$dsgFactorInputs
+    mh <- hstat_malherbo_catalog()[["mh_dose_reponse"]]
+    session$setInputs(dsgFName1 = names(mh$facteurs)[1],
+                      dsgFLevels1 = paste(mh$facteurs[[1]], collapse = ", "))
+    session$setInputs(dsgType = "fisher")
+    html <- as.character(output$dsgFactorInputs$html)
+    expect_true(grepl('value="Facteur1"', html, fixed = TRUE))
+    expect_true(grepl('value="A0, A1, A2"', html, fixed = TRUE))
+    expect_false(grepl(mh$facteurs[[1]][1], html, fixed = TRUE))
+
+    # Split-plot : la carte suit l'ordre du carnet, bloc par bloc.
+    session$setInputs(dsgType = "split", dsgRep = 3, dsgSeed = 42, dsgN = 1,
+                      dsgFName1 = "Irrigation", dsgFMode1 = "libre", dsgFLevels1 = "IR, NR, SS, CA",
+                      dsgFName2 = "Stockage", dsgFMode2 = "libre", dsgFLevels2 = "C, S, L",
+                      dsgFacetBlocks = TRUE, dsgGenerate = 1)
+    b <- design_book()
+    pl <- Filter(function(p) is.data.frame(p$data) && ".x" %in% names(p$data),
+                 plots_de(build_design_plot()))
+    expect_length(pl, 1L)
+    d <- pl[[1]]$data
+    for (bl in unique(b$block)) {
+      carte <- d[d$block == bl, ]; carte <- carte[order(carte$.x), ]
+      carnet <- b[b$block == bl, ]
+      expect_identical(as.character(carte$Irrigation), as.character(carnet$Irrigation))
+      expect_identical(as.character(carte$Stockage), as.character(carnet$Stockage))
+    }
+
+    # Strip-plot : les bandes de blocage restent sur les parcelles.
+    session$setInputs(dsgType = "strip", dsgGradient = "none", dsgConstraintFactor = TRUE,
+                      dsgConstraintDir = "horizontal", dsgConstraintBands = 2,
+                      dsgGenerate = 2)
+    rects <- list()
+    for (p in plots_de(build_design_plot())) for (l in p$layers)
+      if (inherits(l$geom, "GeomRect") && is.data.frame(l$data) && "ymin" %in% names(l$data))
+        rects[[length(rects) + 1L]] <- l$data
+    expect_gt(length(rects), 0L)
+    yy <- unlist(lapply(rects, function(r) c(r$ymin, r$ymax)))
+    expect_true(all(is.finite(yy) & yy > 0))
+  })
+})
+
 test_that("les plans colorent chaque traitement d'une couleur distincte", {
   # Plan Alpha a 17 traitements : la palette de ggplot2 y rapprochait ses
   # teintes (A0 et A16, A15 et A16 se confondaient). Le defaut des plans est
@@ -22792,6 +22872,7 @@ test_that("les plans colorent chaque traitement d'une couleur distincte", {
   expect_true("distinctes" %in% unlist(hstat_palettes_choix()))
 
   skip_if_not_installed("ggplot2")
+  skip_if_not_installed("agricolae")
   ui <- as.character(mod_design_ui("design"))
   expect_true(grepl('<option value="distinctes" selected>', ui, fixed = TRUE))
   vals <- shiny::reactiveValues()

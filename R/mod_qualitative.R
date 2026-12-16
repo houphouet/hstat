@@ -77,9 +77,7 @@ hstat_q_apply_palette <- function(p, palette = "default",
   }
 
   # LE CATALOGUE COMMUN D'ABORD.
-  catalogue <- c(HSTAT_PALETTE_GG, HSTAT_PALETTES_QUALI, HSTAT_PALETTES_DEGRADE,
-                 HSTAT_PALETTES_AUTRES)
-  if (palette %in% catalogue) {
+  if (hstat_palette_connue(palette)) {
     bornes <- hstat_palette_couleurs(palette, 9)[c(1, 9)]
     fc <- is_continuous_aes(p, "fill"); cc <- is_continuous_aes(p, "colour")
     suppressMessages({
