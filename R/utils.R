@@ -4577,8 +4577,23 @@ hstat_art_posthoc <- function(fit, facteur, adjust = "holm") {
   }))
   groups <- data.frame(groups = as.character(lettres), stringsAsFactors = FALSE)
   groups[[facteur]] <- unname(orig[names(lettres)])
+  rangs <- .hstat_art_rangs(fit, code, code)
+  if (length(rangs)) groups$Rang_moyen <- unname(rangs[groups[[facteur]]])
   list(ok = TRUE, groups = groups, paires = paires, ajustement = adjust,
        omnibus = hstat_art_omnibus(fit, facteur))
+}
+
+# LES RANGS ALIGNES DU TERME TESTE, moyennes par modalite (noms d'origine) :
+# ce sont eux que compare ART-C, pas les rangs bruts.
+.hstat_art_rangs <- function(fit, terme, code, garder = NULL) {
+  ar <- fit$modele$aligned.ranks
+  g <- fit$prep$data[[code]]
+  if (!is.data.frame(ar) || !terme %in% names(ar) || NROW(ar) != length(g)) return(NULL)
+  r <- ar[[terme]]
+  if (!is.null(garder)) { r <- r[garder]; g <- g[garder] }
+  m <- tapply(r, as.character(g), mean)
+  stats::setNames(as.numeric(m),
+                  fit$prep$niveaux[[code]][match(names(m), levels(fit$prep$data[[code]]))])
 }
 
 # ART-C d'un effet simple : facteur1 a un niveau de facteur2, sur le terme
@@ -4614,6 +4629,8 @@ hstat_art_effet_simple <- function(fit, facteur1, facteur2, niveau2, adjust = "h
   lettres <- .hstat_art_lettres(sous)
   groups <- data.frame(groups = as.character(lettres), stringsAsFactors = FALSE)
   groups[[facteur1]] <- prep$niveaux[[c1]][match(names(lettres), n1)]
+  rangs <- .hstat_art_rangs(fit, terme, c1, as.character(prep$data[[c2]]) == n2)
+  if (length(rangs)) groups$Rang_moyen <- unname(rangs[groups[[facteur1]]])
   pmat_orig <- sous
   dimnames(pmat_orig) <- list(prep$niveaux[[c1]], prep$niveaux[[c1]])
   list(ok = TRUE, groups = groups, pmat = pmat_orig, ajustement = adjust)
@@ -5185,7 +5202,38 @@ hstat_dec_affichage <- function(round_on, decimals = 2) {
 }
 
 # « moyenne ± dispersion groupe », a une precision d'affichage donnee.
-.hstat_pm <- function(m, s, groupes = NULL, dec = NA_integer_) {
+# LES RANGS MOYENS D'UN TEST NON PARAMETRIQUE : rangs sur toutes les
+# observations completes (ex aequo moyennes), puis moyenne par modalite.
+hstat_rangs_moyens <- function(y, g) {
+  y <- suppressWarnings(as.numeric(y))
+  ok <- is.finite(y) & !is.na(g)
+  if (!any(ok)) return(stats::setNames(numeric(0), character(0)))
+  m <- tapply(rank(y[ok]), as.character(g[ok]), mean)
+  stats::setNames(as.numeric(m), names(m))
+}
+
+# Le rang moyen s'ecrit apres les lettres ; 2 decimales sans arrondi demande.
+.hstat_rang_txt <- function(r, dec = NA_integer_) {
+  r <- suppressWarnings(as.numeric(r))
+  dec <- suppressWarnings(as.integer(dec[1]))
+  if (is.na(dec)) dec <- 2L
+  out <- rep("", length(r))
+  ok <- is.finite(r)
+  if (any(ok))
+    out[ok] <- trf("(rang moyen %s)",
+                   formatC(round(r[ok], dec), digits = max(0L, dec), format = "f"))
+  out
+}
+
+# Place une colonne juste apres une autre (le rang moyen apres les lettres).
+.hstat_col_deplacer <- function(d, col, apres = "groups") {
+  if (!is.data.frame(d) || !all(c(col, apres) %in% names(d))) return(d)
+  autres <- setdiff(names(d), col)
+  i <- match(apres, autres)
+  d[, c(autres[seq_len(i)], col, autres[-seq_len(i)]), drop = FALSE]
+}
+
+.hstat_pm <- function(m, s, groupes = NULL, dec = NA_integer_, rangs = NULL) {
   m <- suppressWarnings(as.numeric(m))
   s <- suppressWarnings(as.numeric(s))
   dec <- suppressWarnings(as.integer(dec[1]))
@@ -5201,6 +5249,10 @@ hstat_dec_affichage <- function(round_on, decimals = 2) {
   out <- ifelse(is.na(m) | is.na(s), "NA",
                 paste0(mef(m), " \u00b1 ", mef(s)))
   if (!is.null(groupes)) out <- paste0(out, " ", as.character(groupes))
+  if (!is.null(rangs)) {
+    rt <- .hstat_rang_txt(rangs, dec)
+    out <- ifelse(nzchar(rt) & out != "NA", paste(trimws(out), rt), out)
+  }
   out
 }
 
@@ -5291,7 +5343,8 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
       sv <- sub[as.character(sub$Variable) == v, , drop = FALSE]
       grp <- if ("groups" %in% names(sv)) as.character(sv$groups) else NULL
       if (!is.null(grp)) grp[is.na(grp)] <- ""
-      cases <- trimws(.hstat_pm(sv$Moyenne, sv[[col_disp]], grp, dec))
+      rg <- if ("Rang_moyen" %in% names(sv)) sv$Rang_moyen else NULL
+      cases <- trimws(.hstat_pm(sv$Moyenne, sv[[col_disp]], grp, dec, rg))
       # Une valeur sans dispersion -- la reference d'un test a une norme -- se
       # lit seule : « 12 » et non « NA ».
       seule <- !is.na(suppressWarnings(as.numeric(sv$Moyenne))) &
@@ -5299,7 +5352,8 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
       if (any(seule))
         cases[seule] <- trimws(paste(sub(" \u00b1 .*$", "",
           .hstat_pm(sv$Moyenne[seule], 0, NULL, dec)),
-          if (is.null(grp)) "" else grp[seule]))
+          if (is.null(grp)) "" else grp[seule],
+          if (is.null(rg)) "" else .hstat_rang_txt(rg[seule], dec)))
       cellule <- cases[match(niv, as.character(sv[[colf]]))]
       cellule[is.na(cellule)] <- ""
       if (!is.null(grp)) {

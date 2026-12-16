@@ -6699,6 +6699,15 @@ mod_tests_server <- function(id, values) {
       res <- res[order(match(as.character(res[[factor1]]), as.character(desc[[factor1]]))), , drop = FALSE]
       res[[factor2]] <- level
       res$groups[is.na(res$groups)] <- "a"
+      # LES RANGS MOYENS SUIVENT LES LETTRES d'un post-hoc non parametrique ;
+      # ART-C porte deja les rangs alignes de son terme.
+      if (!identical(test_type, "param")) {
+        if (!"Rang_moyen" %in% names(res)) {
+          rg <- hstat_rangs_moyens(df_subset[[var]], df_subset[[factor1]])
+          res$Rang_moyen <- unname(rg[as.character(res[[factor1]])])
+        }
+        res <- .hstat_col_deplacer(res, "Rang_moyen", "groups")
+      }
       res$Test_global <- omni_se$test %||% NA_character_
       res$p_global <- omni_se$p
       res$Statistique_globale <- omni_se$statistique %||% NA_real_
@@ -7096,12 +7105,22 @@ mod_tests_server <- function(id, values) {
             res <- merge(desc, groups, by = fvar, all.x = TRUE)
             # merge() trie sur le texte : « 10 » passerait avant « 2 ».
             res <- res[order(match(as.character(res[[fvar]]), as.character(desc[[fvar]]))), , drop = FALSE]
+            # LES RANGS MOYENS SUIVENT LES LETTRES d'un post-hoc non
+            # parametrique ; ART-C porte deja les rangs alignes de l'effet.
+            if (!identical(input$testType, "param")) {
+              if (!"Rang_moyen" %in% names(res)) {
+                rg <- hstat_rangs_moyens(df_desc[[var]], df_desc[[fvar]])
+                res$Rang_moyen <- unname(rg[as.character(res[[fvar]])])
+              }
+              res <- .hstat_col_deplacer(res, "Rang_moyen", "groups")
+            }
+            rg_pm <- res$Rang_moyen
             res <- res %>%
               dplyr::mutate(
                 # LES COLONNES NUMERIQUES GARDENT LEUR PRECISION.
                 hstat_modalite = as.character(.data[[fvar]]),
-                `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff),
-                `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff),
+                `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff, rg_pm),
+                `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff, rg_pm),
                 Variable = var,
                 Facteur = fvar,
                 Type = "main",
@@ -7213,6 +7232,7 @@ mod_tests_server <- function(id, values) {
                   error = function(e) NULL
                 )
                 if (!is.null(res) && nrow(res) > 0) {
+                  rg_pm <- res$Rang_moyen
                   res <- tryCatch(res %>%
                                     dplyr::mutate(
                                       hstat_modalite = as.character(.data[[fvar1]]),
@@ -7220,8 +7240,8 @@ mod_tests_server <- function(id, values) {
                                       Ecart_type = as.numeric(Ecart_type),
                                       Erreur_type = as.numeric(Erreur_type),
                                       CV = as.numeric(CV),
-                                      `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff),
-                                      `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff),
+                                      `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff, rg_pm),
+                                      `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff, rg_pm),
                                       Variable = var,
                                       Facteur = paste0(fvar1, " | ", fvar2, "=", level2),
                                       Type = "simple_effect",
@@ -7249,6 +7269,7 @@ mod_tests_server <- function(id, values) {
                   error = function(e) NULL
                 )
                 if (!is.null(res) && nrow(res) > 0) {
+                  rg_pm <- res$Rang_moyen
                   res <- tryCatch(res %>%
                                     dplyr::mutate(
                                       hstat_modalite = as.character(.data[[fvar2]]),
@@ -7256,8 +7277,8 @@ mod_tests_server <- function(id, values) {
                                       Ecart_type = as.numeric(Ecart_type),
                                       Erreur_type = as.numeric(Erreur_type),
                                       CV = as.numeric(CV),
-                                      `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff),
-                                      `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff),
+                                      `Moyenne±Ecart_type` = .hstat_pm(Moyenne, Ecart_type, groups, .dec_aff, rg_pm),
+                                      `Moyenne±Erreur_type` = .hstat_pm(Moyenne, Erreur_type, groups, .dec_aff, rg_pm),
                                       Variable = var,
                                       Facteur = paste0(fvar2, " | ", fvar1, "=", level1),
                                       Type = "simple_effect",
@@ -7328,14 +7349,15 @@ mod_tests_server <- function(id, values) {
                 }
               }
               if (all(c("Moyenne","Ecart_type","Erreur_type","groups") %in% names(combined_results))) {
-                combined_results[rows_v, "Moyenne±Ecart_type"]  <- paste0(
-                  combined_results[rows_v,"Moyenne"], "±",
-                  combined_results[rows_v,"Ecart_type"], " ",
-                  combined_results[rows_v,"groups"])
-                combined_results[rows_v, "Moyenne±Erreur_type"] <- paste0(
-                  combined_results[rows_v,"Moyenne"], "±",
-                  combined_results[rows_v,"Erreur_type"], " ",
-                  combined_results[rows_v,"groups"])
+                # Les rangs ne changent pas : la transformation est monotone.
+                rg_bt <- if ("Rang_moyen" %in% names(combined_results))
+                  combined_results[rows_v, "Rang_moyen"] else NULL
+                combined_results[rows_v, "Moyenne±Ecart_type"]  <- .hstat_pm(
+                  combined_results[rows_v,"Moyenne"], combined_results[rows_v,"Ecart_type"],
+                  combined_results[rows_v,"groups"], .dec_aff, rg_bt)
+                combined_results[rows_v, "Moyenne±Erreur_type"] <- .hstat_pm(
+                  combined_results[rows_v,"Moyenne"], combined_results[rows_v,"Erreur_type"],
+                  combined_results[rows_v,"groups"], .dec_aff, rg_bt)
               }
               if ("Échelle" %in% names(combined_results) || TRUE)
                 combined_results[rows_v, "Échelle"] <- paste0("originale [", entry$original, "]")
@@ -7899,7 +7921,7 @@ mod_tests_server <- function(id, values) {
     
     if (nrow(main_data) == 0) return(NULL)
     
-    cols_to_show <- c("Variable", "Facteur", "Moyenne", "Ecart_type", "Erreur_type", "CV", "groups", "N", "Moyenne±Ecart_type", "Moyenne±Erreur_type")
+    cols_to_show <- c("Variable", "Facteur", "Moyenne", "Ecart_type", "Erreur_type", "CV", "groups", "Rang_moyen", "N", "Moyenne±Ecart_type", "Moyenne±Erreur_type")
     
     for (fvar in input$multiFactor) {
       if (fvar %in% colnames(main_data)) {
@@ -7930,7 +7952,7 @@ mod_tests_server <- function(id, values) {
     )
     if (isTRUE(input$multiRoundResults)) {
       dec <- hstat_dec_affichage(TRUE, input$multiDecimals)
-      round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV"),
+      round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen"),
                               cols_to_show)
       if (length(round_cols) > 0)
         dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
@@ -8006,7 +8028,7 @@ mod_tests_server <- function(id, values) {
     }
     
     cols_to_show <- c("Variable", "Facteur", "Direction", "Interaction_base", "P_interaction", 
-                      "Moyenne", "Ecart_type", "Erreur_type", "CV", "groups", "N", "Moyenne±Ecart_type", "Moyenne±Erreur_type")
+                      "Moyenne", "Ecart_type", "Erreur_type", "CV", "groups", "Rang_moyen", "N", "Moyenne±Ecart_type", "Moyenne±Erreur_type")
     
     for (fvar in input$multiFactor) {
       if (fvar %in% colnames(simple_data)) {
@@ -8036,7 +8058,7 @@ mod_tests_server <- function(id, values) {
     )
     if (isTRUE(input$multiRoundResults)) {
       dec <- hstat_dec_affichage(TRUE, input$multiDecimals)
-      round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "P_interaction"),
+      round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen", "P_interaction"),
                               cols_to_show)
       if (length(round_cols) > 0)
         dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
