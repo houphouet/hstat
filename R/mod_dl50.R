@@ -2370,9 +2370,7 @@ hstat_dl50_graphique <- function(fits, opt = list()) {
     # LA PALETTE PAR DEFAUT DE ggplot2 N'EST PAS UN NOM RColorBrewer : elle se
     # pose par `scale_*_hue()`.
     pal <- as.character(o$palette %||% "")[1]
-    if (!identical(pal, unname(HSTAT_PALETTE_GG)) &&
-        !pal %in% c(HSTAT_PALETTES_QUALI, HSTAT_PALETTES_DEGRADE))
-      pal <- HSTAT_DL50_OPT_DEFAUT$palette
+    if (!hstat_palette_connue(pal)) pal <- HSTAT_DL50_OPT_DEFAUT$palette
     for (sc in hstat_scales_palette(pal)) p <- p + sc
   }
   # Graduations logarithmiques mineures, au pied de l'axe des doses : ce sont

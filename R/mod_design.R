@@ -437,11 +437,53 @@ HSTAT_DSG_MODES_MODALITES <- c(suite = "Lettre + numéros (A0, A1…)",
 # Modalités saisies : séparées par virgule ou point-virgule, espaces retirés,
 # vides écartés. Un doublon est gardé une fois : deux parcelles du même nom
 # seraient le même traitement compté deux fois.
+# Au plus HSTAT_DSG_MODALITES_MAX modalites par facteur : au-dela, le plan
+# serait refuse de toute facon, et le generateur ne batit pas un million de
+# chaines dans le processus partage.
+HSTAT_DSG_MODALITES_MAX <- 500L
+
+# Etendue du panneau EN UNITES DE DONNEES, dans l'ordre visuel (bas, haut) :
+# sous une echelle inversee, panel_params rend des valeurs transformees
+# (negatives), qu'une couche ajoutee prendrait pour des donnees.
+.hstat_dsg_plage <- function(g) {
+  tryCatch({
+    bld <- ggplot2::ggplot_build(g)
+    pp <- bld$layout$panel_params[[1]]
+    inv <- function(sc, r) {
+      if (is.null(sc)) return(r)
+      tr <- if (is.function(sc$get_transformation)) sc$get_transformation() else sc$trans
+      if (!is.null(tr) && is.function(tr$inverse)) tr$inverse(r) else r
+    }
+    list(x = inv(bld$layout$panel_scales_x[[1]], pp$x.range),
+         y = inv(bld$layout$panel_scales_y[[1]], pp$y.range))
+  }, error = function(e) NULL)
+}
+
+# Suite « lettre + debut..fin » du generateur de modalites, bornee.
+hstat_dsg_suite <- function(lettre, debut, fin) {
+  lettre <- toupper(trimws(if (length(lettre)) as.character(lettre[1]) else ""))
+  if (is.na(lettre)) lettre <- ""
+  debut <- max(0L, min(debut, 999L))
+  fin <- min(fin, 999L)
+  if (fin < debut) fin <- debut
+  if (fin - debut + 1L > HSTAT_DSG_MODALITES_MAX) fin <- debut + HSTAT_DSG_MODALITES_MAX - 1L
+  v <- seq.int(debut, fin)
+  paste(if (nzchar(lettre)) paste0(lettre, v) else as.character(v), collapse = ", ")
+}
+
+# Le point-virgule, quand il est present, est le seul separateur : la virgule
+# y est une decimale (« 0,5; 1; 1,5 »).
 hstat_dsg_modalites <- function(x) {
   x <- if (is.null(x) || length(x) == 0) "" else as.character(x[1])
   if (is.na(x)) x <- ""
-  v <- trimws(strsplit(x, "[,;]")[[1]])
-  unique(v[nzchar(v)])
+  sep <- if (grepl(";", x, fixed = TRUE)) ";" else ","
+  v <- trimws(strsplit(x, sep, fixed = TRUE)[[1]])
+  v <- unique(v[nzchar(v)])
+  if (length(v) > HSTAT_DSG_MODALITES_MAX) {
+    v <- v[seq_len(HSTAT_DSG_MODALITES_MAX)]
+    attr(v, "coupe") <- TRUE
+  }
+  v
 }
 
 HSTAT_DSG_GRAD_DIRECTIONS <- c("vertical_down", "vertical_up",
@@ -1134,9 +1176,11 @@ hstat_place_design <- function(book, type, fill_col, seed = 123, tries = 200) {
     }
     df[out_idx, , drop = FALSE]
   }
-  # Re-randomisation intra-bloc pour TOUS les dispositifs structures en blocs.
+  # Re-randomisation intra-bloc des dispositifs en blocs. Pas pour le split-
+  # ni le strip-plot : melanger les lignes casserait les grandes parcelles (et
+  # les bandes) que la randomisation du carnet a tirees comme des unites.
   grp_col <- intersect(c("block", "replication"), names(b))[1]
-  if (!is.na(grp_col) && type %in% c("fisher", "paired", "factorial", "alpha", "split", "strip")) {
+  if (!is.na(grp_col) && type %in% c("fisher", "paired", "factorial", "alpha")) {
     b <- .reshuffle_within(b, grp_col, seed)
   }
   has_block <- "block" %in% names(b)
@@ -1451,19 +1495,14 @@ hstat_design_analysis <- function(type, n_factors) {
     f1 <- fn[1]; f2 <- fn[2]
     nsub <- length(unique(b[[f2]]))
     main_levels <- unique(b[[f1]])
-    # Reordonner : pour chaque bloc, regrouper les sous-parcelles SOUS leur
-    # grande parcelle (meme niveau du Facteur1 contigu).
+    # Pour chaque bloc, les sous-parcelles se regroupent SOUS leur grande
+    # parcelle, dans l'ordre tire par la randomisation du carnet : la carte et
+    # le carnet de terrain decrivent le meme champ.
     ord <- integer(0)
-    ub <- unique(b$block)
-    for (bi in seq_along(ub)) {
-      bl <- ub[bi]
+    for (bl in unique(b$block)) {
       rows_bl <- which(b$block == bl)
-      set.seed(123 + bi * 17)
-      main_order <- sample(unique(as.character(b[[f1]][rows_bl])))
-      for (ml in main_order) {
-        rr <- rows_bl[as.character(b[[f1]][rows_bl]) == ml]
-        ord <- c(ord, rr[order(as.character(b[[f2]][rr]))])
-      }
+      for (ml in unique(as.character(b[[f1]][rows_bl])))
+        ord <- c(ord, rows_bl[as.character(b[[f1]][rows_bl]) == ml])
     }
     b <- b[ord, , drop = FALSE]
     b$.x <- stats::ave(seq_len(nrow(b)), b$block, FUN = function(ix) seq_along(ix))
@@ -2785,16 +2824,36 @@ mod_design_server <- function(id, values) {
         type = "message", duration = 5)
     })
 
+    # Signatures du generateur deja appliquees, par facteur (voir l'observateur
+    # plus bas), et nature du dernier plan affiche.
+    gen_vu <- new.env(parent = emptyenv())
+    ui_etat <- new.env(parent = emptyenv())
+
     output$dsgFactorInputs <- shiny::renderUI({
       t <- input$dsgType %||% "crd"
       mh <- hstat_malherbo_catalog()[[t]]
       nf <- if (!is.null(mh)) length(mh$facteurs)
             else if (t == "splitsplit") 3 else if (t %in% c("split", "strip")) 2 else if (t == "factorial") max(2, input$dsgNFactors %||% 2) else 1
+      # En quittant un dispositif de malherbologie, ses noms et ses doses ne
+      # sont pas repris : ils appartiennent a ce dispositif.
+      quitte_mh <- isTRUE(ui_etat$mh) && is.null(mh)
+      ui_etat$mh <- !is.null(mh)
+      if (quitte_mh) rm(list = ls(gen_vu), envir = gen_vu)
       # Ce qui est déjà saisi survit à la reconstruction (changement de plan ou
       # du nombre de facteurs) : la relire en dépendance ferait boucler le rendu.
       deja <- function(id, defaut) {
+        if (quitte_mh && grepl("^dsgFName", id)) return(defaut)
         v <- shiny::isolate(input[[paste0(id)]])
         if (is.null(v) || length(v) == 0 || (length(v) == 1 && is.na(v))) defaut else v
+      }
+      # Les modalites d'un plan quitte reprennent la suite du generateur.
+      modalites_deja <- function(i, defaut) {
+        if (!quitte_mh) return(deja(paste0("dsgFLevels", i), defaut))
+        if (identical(deja(paste0("dsgFMode", i), "suite"), "libre")) return(defaut)
+        d <- suppressWarnings(as.integer(deja(paste0("dsgFStart", i), NA)))
+        f <- suppressWarnings(as.integer(deja(paste0("dsgFEnd", i), NA)))
+        if (length(d) != 1L || length(f) != 1L || is.na(d) || is.na(f)) return(defaut)
+        hstat_dsg_suite(deja(paste0("dsgFLetter", i), LETTERS[i]), d, f)
       }
       lapply(seq_len(nf), function(i) {
         default_letter <- LETTERS[i]              # A, B, C...
@@ -2826,15 +2885,15 @@ mod_design_server <- function(id, values) {
                                   value = deja(paste0("dsgFLetter", i), default_letter))),
               shiny::column(4, shiny::numericInput(ns(paste0("dsgFStart", i)),
                                      shiny::tagList(shiny::icon("play"), " Début"),
-                                     value = deja(paste0("dsgFStart", i), 0), min = 0, step = 1)),
+                                     value = deja(paste0("dsgFStart", i), 0), min = 0, max = 999, step = 1)),
               shiny::column(4, shiny::numericInput(ns(paste0("dsgFEnd", i)),
                                      shiny::tagList(shiny::icon("stop"), " Fin"),
                                      value = deja(paste0("dsgFEnd", i), if (i == 1) 2 else 1),
-                                     min = 0, step = 1))
+                                     min = 0, max = 999, step = 1))
             )),
           shiny::textInput(ns(paste0("dsgFLevels", i)),
                     trf("Modalités du facteur %s (séparées par virgule)", i),
-                    value = deja(paste0("dsgFLevels", i), default_levels),
+                    value = modalites_deja(i, default_levels),
                     placeholder = "IR, NR, SS, CA"))
       })
     })
@@ -2843,7 +2902,6 @@ mod_design_server <- function(id, values) {
     # remplit le champ "separees par virgule". Un facteur n'est reecrit que si
     # SES reglages du generateur ont change : regler le facteur 2 ne doit pas
     # effacer les modalites saisies a la main pour le facteur 1.
-    gen_vu <- new.env(parent = emptyenv())
     shiny::observe({
       t <- input$dsgType %||% "crd"
       # Un dispositif de malherbologie porte ses propres modalites (doses,
@@ -2869,13 +2927,9 @@ mod_design_server <- function(id, values) {
         sig <- paste(letter, start, end, sep = "|")
         if (identical(gen_vu[[cle]], sig)) next
         gen_vu[[cle]] <- sig
-        # Bornes coherentes : debut >= 0 et fin >= debut.
-        start <- max(0L, start)
-        if (end < start) end <- start
-        seq_vals <- seq.int(start, end)
-        mods <- if (nzchar(letter)) paste0(letter, seq_vals) else as.character(seq_vals)
+        # Bornes : un message forge n'a pas de max (voir hstat_dsg_suite).
         shiny::updateTextInput(session, paste0("dsgFLevels", i),
-                        value = paste(mods, collapse = ", "))
+                        value = hstat_dsg_suite(letter, start, end))
       }
     })
 
@@ -2895,7 +2949,10 @@ mod_design_server <- function(id, values) {
       for (i in seq_len(nf)) {
         nm <- input[[paste0("dsgFName", i)]] %||% paste0("Facteur", i)
         lvl <- hstat_dsg_modalites(input[[paste0("dsgFLevels", i)]])
-        if (length(lvl) >= 1) fl[[nm]] <- lvl
+        if (isTRUE(attr(lvl, "coupe")))
+          shiny::showNotification(trf("Facteur %s : seules les %d premières modalités sont retenues.",
+                                      nm, HSTAT_DSG_MODALITES_MAX), type = "warning")
+        if (length(lvl) >= 1) fl[[nm]] <- as.vector(lvl)
       }
       fl
     })
@@ -2996,11 +3053,7 @@ mod_design_server <- function(id, values) {
         band_cols <- grDevices::adjustcolor(
           grDevices::rainbow(nb, s = 0.35, v = 1), alpha.f = 0.16)
         # On recupere l'etendue numerique du panneau a partir du build ggplot.
-        rng <- tryCatch({
-          bld <- ggplot2::ggplot_build(g)
-          list(x = bld$layout$panel_params[[1]]$x.range,
-               y = bld$layout$panel_params[[1]]$y.range)
-        }, error = function(e) NULL)
+        rng <- .hstat_dsg_plage(g)
         if (!is.null(rng) && all(is.finite(c(rng$x, rng$y)))) {
           if (identical(cdir, "vertical")) {
             edges <- seq(rng$x[1], rng$x[2], length.out = nb + 1)
@@ -3046,11 +3099,7 @@ mod_design_server <- function(id, values) {
         side  <- input$dsgObstacleSide %||% "left"
         ocol  <- input$dsgObstacleColor %||% "#e74c3c"
         olab  <- input$dsgObstacleLabel %||% "Zone à éviter"
-        rng <- tryCatch({
-          bld <- ggplot2::ggplot_build(g)
-          list(x = bld$layout$panel_params[[1]]$x.range,
-               y = bld$layout$panel_params[[1]]$y.range)
-        }, error = function(e) NULL)
+        rng <- .hstat_dsg_plage(g)
         if (!is.null(rng) && all(is.finite(c(rng$x, rng$y)))) {
           span_frac <- 0.12 * max(1, as.integer(input$dsgObstacleSpan %||% 1))
           xw <- diff(rng$x); yw <- diff(rng$y)

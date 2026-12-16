@@ -3050,6 +3050,11 @@ hstat_palettes_choix <- function(degrades = TRUE, autres = TRUE) {
   ch
 }
 
+# Une palette du catalogue commun, quelle que soit sa famille.
+hstat_palette_connue <- function(pal) {
+  length(pal) == 1L && !is.na(pal) && pal %in% unlist(hstat_palettes_choix(), use.names = FALSE)
+}
+
 # Palettes hors RColorBrewer, declarees ICI et nulle part ailleurs : cinq
 # modules en tenaient chacun leur copie (viridis, gris, monochromes).
 HSTAT_PALETTES_AUTRES <- c("Viridis (lisible par les daltoniens)" = "viridis",

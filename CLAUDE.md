@@ -13987,3 +13987,36 @@ Le texte « Gradient » de chaque flèche touchait les graduations des axes : le
 cadre s'étend au-delà du texte (`expand_limits`). Le test lit les flèches de la
 figure construite, un sens choisi pour le 1er gradient puis pour le 2e ; il
 échoue sur l'ancienne condition.
+
+## Revue 1.86.3 : sept défauts des plans d'expérience
+
+Revue de code et de sécurité du lot 1.84.3–1.86.2. Chaque correction est
+gardée par le test « plans : modalites decimales, plafond, plan quitte, bandes
+et split-plot », et sept mutations le font échouer.
+
+1. **Une modalité décimale était coupée en deux.** « 0,5; 1; 1,5 » donnait
+   0, 5, 1. `hstat_dsg_modalites()` suit la règle des collages : avec un
+   point-virgule, lui seul sépare, et la virgule est une décimale.
+2. **La palette « Couleurs toutes distinctes » était ignorée** par le module
+   Qualitatif (dégradé de bleus) et par la DL50 (remplacée par le défaut).
+   `hstat_palette_connue()` (`R/utils.R`) lit le catalogue commun pour les deux.
+3. **Les noms et doses d'un dispositif de malherbologie restaient** après le
+   retour à un plan ordinaire : la reconstruction des champs les reprenait. En
+   quittant un tel dispositif, le nom revient au défaut et les modalités
+   reprennent la suite du générateur (`hstat_dsg_suite()`).
+4. **Le test des couleurs distinctes construit un Alpha lattice** : il exige
+   agricolae (`skip_if_not_installed`).
+5. **Les bandes de blocage du strip-plot tombaient hors des parcelles.** Sous
+   `scale_y_reverse()`, `panel_params$y.range` est en unités transformées
+   (négatives). `.hstat_dsg_plage()` les ramène en unités de données, dans
+   l'ordre visuel, pour les bandes comme pour l'obstacle.
+6. **La carte du split-plot contredisait le carnet de terrain.** Le rendu
+   par bloc retirait les grandes parcelles avec une graine figée
+   (`set.seed(123 + bi * 17)`, qui touchait aussi le générateur global), et
+   `hstat_place_design()` mélangeait leurs lignes. Split et strip suivent
+   désormais l'ordre de la randomisation du carnet ; les autres plans en blocs
+   gardent leur réarrangement intra-bloc.
+7. **Un message forgé figeait le processus partagé** : le générateur faisait
+   `seq.int(début, fin)` sans plafond. Début et fin sont bornés à 999
+   (champ et serveur), et un facteur porte au plus `HSTAT_DSG_MODALITES_MAX`
+   (500) modalités, saisies ou générées ; une coupe est annoncée.
