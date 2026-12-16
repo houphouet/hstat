@@ -14020,3 +14020,42 @@ et split-plot », et sept mutations le font échouer.
    `seq.int(début, fin)` sans plafond. Début et fin sont bornés à 999
    (champ et serveur), et un facteur porte au plus `HSTAT_DSG_MODALITES_MAX`
    (500) modalités, saisies ou générées ; une coupe est annoncée.
+
+## Post-hoc non paramétriques : le rang moyen suit les lettres (1.87.0)
+
+Demandé à l'écran : pour les comparaisons multiples non paramétriques, toujours
+ajouter les rangs, dans les tableaux comme dans les synthèses, juste après les
+lettres des groupes. Les lettres disent quelles modalités diffèrent ; le rang
+moyen dit dans quel sens et de combien, ce qu'une moyenne ne dit pas pour un
+test qui compare des rangs.
+
+| Méthode | Rang publié |
+|---|---|
+| Kruskal (agricolae), Dunn, Conover, Nemenyi | rangs de toutes les observations complètes (ex aequo moyennés), moyennés par modalité — `hstat_rangs_moyens()` |
+| ART-C | rangs **alignés** du terme testé (`aligned.ranks` d'ARTool), moyennés par modalité — `.hstat_art_rangs()` ; ce sont eux que compare ART-C |
+
+- **Effets principaux** : rangs sur les lignes du test. **Effets simples** :
+  rangs à l'intérieur du niveau fixé (le sous-tableau que compare le test) ;
+  pour ART-C, les rangs alignés du terme `f1:f2` restreints à ce niveau.
+- **Les tableaux** portent la colonne `Rang_moyen` juste après `groups`
+  (`.hstat_col_deplacer()`), arrondie avec les autres colonnes.
+- **Les chaînes composées et la synthèse** écrivent
+  « 12.5 ± 1.2 ab (rang moyen 8.50) » : `.hstat_pm(..., rangs =)` ajoute
+  `trf("(rang moyen %s)")` après les lettres, à l'arrondi choisi ou à deux
+  décimales sans arrondi demandé. La figure de synthèse et le classeur suivent.
+- **La rétro-transformation** garde le rang : une transformation monotone ne
+  change pas les rangs.
+- **Un post-hoc paramétrique n'a pas de rang** : la colonne n'existe pas, et
+  un rang `NA` n'ajoute rien à la chaîne.
+
+Le test vérifie les rangs contre `tapply(rank(y), g, mean)` (effets principaux
+et simples, Dunn), contre `ARTool::art()` pour ART-C — et qu'ils diffèrent des
+rangs bruts —, la place après `groups`, la cellule de synthèse et l'absence en
+paramétrique. Quatre mutations attrapées ; retirer le réordonnancement est un
+mutant équivalent (`merge()` place déjà les lettres en dernier), gardé pour
+l'intention.
+
+Piège rencontré : un nom d'aide `.hstat_col_apres` existait déjà
+(`R/utils.R`, autre signature) ; le second l'aurait remplacé au chargement et
+fait échouer ses appelants sur « argument "valeurs" is missing ». Chercher le
+nom avant d'en créer un.

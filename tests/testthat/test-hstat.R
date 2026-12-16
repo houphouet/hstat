@@ -29851,3 +29851,75 @@ test_that("le radar porte autant de variables qu'on veut et superpose au plus 7 
     expect_false(grepl("maxItems", html, fixed = TRUE))
   })
 })
+
+test_that("post-hoc non paramétriques : le rang moyen suit les lettres, dans les tableaux et la synthèse", {
+  skip_if_not_installed("PMCMRplus")
+  skip_if_not_installed("ARTool")
+  skip_if_not_installed("multcompView")
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  suppressMessages(hstat_installer_replis_ui())
+  # Les rangs : ex aequo moyennés, une modalité sans réponse ne compte pas.
+  rg <- hstat_rangs_moyens(c(1, 2, 2, 5, NA, 9), c("a", "a", "b", "b", "b", NA))
+  expect_equal(rg, c(a = 1.75, b = 3.25))
+  expect_identical(.hstat_rang_txt(c(8.5, NA), NA), c("(rang moyen 8.50)", ""))
+  expect_identical(.hstat_pm(10, 1, "a", 1L, 3), "10.0 ± 1.0 a (rang moyen 3.0)")
+  expect_identical(.hstat_pm(10, 1, "a", 1L, NA), "10.0 ± 1.0 a")
+  expect_identical(.hstat_pm(10, 1, "a", 1L), "10.0 ± 1.0 a")
+
+  set.seed(8)
+  d <- expand.grid(Dose = c(2, 5, 10), Bloc = c("b1", "b2"), r = 1:4, stringsAsFactors = FALSE)
+  d$a <- round(stats::rnorm(nrow(d), sd = 0.3) + ifelse(d$Bloc == "b1", 2 * log(d$Dose), 0), 2)
+  lancer <- function(type, methode) {
+    out <- NULL
+    v <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+    shiny::testServer(mod_tests_server, args = list(values = v), {
+      vider <- function() try(session$flushReact(), silent = TRUE)
+      session$setInputs(multiResponse = "a", multiFactor = c("Dose", "Bloc"),
+                        testType = type, multiTestNonParam = methode, multiTest = "tukey",
+                        multiNonParamAdjust = "holm", multiParamAdjust = "holm",
+                        multiProtege = FALSE, posthocInteraction = TRUE,
+                        multiRoundResults = FALSE); vider()
+      session$setInputs(runMultiple = 1); vider()
+      out <<- values$multiResultsMain
+    })
+    out
+  }
+  apres_lettres <- function(x) match("Rang_moyen", names(x)) == match("groups", names(x)) + 1L
+
+  dn <- lancer("nonparam", "dunn")
+  expect_false(is.null(dn))
+  m <- dn[dn$Type == "main" & dn$Facteur == "Dose", ]
+  expect_true(apres_lettres(dn))
+  ref <- tapply(rank(d$a), d$Dose, mean)
+  expect_equal(as.numeric(m$Rang_moyen), as.numeric(ref[as.character(m$Dose)]))
+  expect_match(m$`Moyenne±Ecart_type`, " [a-z]+ \\(rang moyen [0-9.]+\\)$")
+  # Les effets simples : rangs à l'intérieur du niveau fixé.
+  s <- dn[dn$Type == "simple_effect" & grepl("^Dose \\| Bloc=b1", dn$Facteur), ]
+  expect_gt(nrow(s), 0L)
+  d1 <- d[d$Bloc == "b1", ]
+  ref1 <- tapply(rank(d1$a), d1$Dose, mean)
+  expect_equal(as.numeric(s$Rang_moyen), as.numeric(ref1[as.character(s$Dose)]))
+  expect_match(s$`Moyenne±Erreur_type`, "\\(rang moyen [0-9.]+\\)$")
+  # La synthèse écrit le rang après les lettres.
+  syn <- hstat_posthoc_synthese(dn, "ecart_type")
+  cellule <- syn[["Dose"]][["a"]][1]
+  expect_match(cellule, "\\(rang moyen [0-9.]+\\)$")
+
+  # ART-C : les rangs alignés de l'effet, pas les rangs bruts.
+  ac <- lancer("nonparam", "artc")
+  ma <- ac[ac$Type == "main" & ac$Facteur == "Dose", ]
+  expect_true(apres_lettres(ac))
+  fit <- ARTool::art(a ~ factor(Dose) * factor(Bloc), data = d)
+  ref_a <- tapply(fit$aligned.ranks[["factor(Dose)"]], d$Dose, mean)
+  expect_equal(as.numeric(ma$Rang_moyen), as.numeric(ref_a[as.character(ma$Dose)]))
+  expect_false(isTRUE(all.equal(as.numeric(ma$Rang_moyen), as.numeric(ref[as.character(ma$Dose)]))))
+  sa <- ac[ac$Type == "simple_effect", ]
+  expect_gt(nrow(sa), 0L)
+  expect_true(all(is.finite(as.numeric(sa$Rang_moyen))))
+
+  # Un post-hoc paramétrique n'a pas de rang.
+  pa <- lancer("param", "dunn")
+  expect_false("Rang_moyen" %in% names(pa))
+  expect_false(any(grepl("rang moyen", pa$`Moyenne±Ecart_type`)))
+})
