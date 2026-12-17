@@ -12,6 +12,8 @@ mod_tests_ui <- function(id) {
                                shiny::uiOutput(ns("responseVarSelect")),
                                shiny::uiOutput(ns("factorVarSelect")),
                                shiny::checkboxInput(ns("interaction"), "Inclure les interactions (ANOVA/Scheirer-Ray-Hare)", FALSE),
+                               shiny::selectInput(ns("manovaInteractions"), "Interactions de la MANOVA et de la PERMANOVA :",
+                                                  choices = HSTAT_RM_INTERACTIONS, selected = "complet"),
                                shiny::hr(),
                                shiny::div(style = "background-color: #e8f4f8; border-left: 4px solid #17a2b8; padding: 10px;",
                                    shiny::fluidRow(
@@ -466,6 +468,14 @@ mod_tests_ui <- function(id) {
                                         shiny::conditionalPanel(
                                           ns = ns,
                                           condition = "output.hasManovaParam",
+                                          shiny::h5(shiny::icon("table"), " Résultats de la MANOVA (un effet par ligne et par statistique)",
+                                             style = "color:#007f46; margin-top:0;"),
+                                          withSpinner(DT::DTOutput(ns("manovaTableauTable")), color = "#00a65a"),
+                                          shiny::br(),
+                                          shiny::h5(shiny::icon("table"), " ANOVA univariées par variable réponse",
+                                             style = "color:#007f46; margin-top:0;"),
+                                          withSpinner(DT::DTOutput(ns("manovaUnivarieesTable")), color = "#00a65a"),
+                                          shiny::br(),
                                           shiny::h5(shiny::icon("table"), " 4 statistiques MANOVA",
                                              style = "color:#007f46; margin-top:0;"),
                                           withSpinner(DT::DTOutput(ns("manovaParamTable")), color = "#00a65a"),
@@ -479,7 +489,7 @@ mod_tests_ui <- function(id) {
                                              style = "color:#a95600; margin-top:0;"),
                                           shiny::div(style = "font-size:11px; color:#6c757d; margin-bottom:6px;",
                                               shiny::icon("info-circle"),
-                                              " pseudo-F, R² (part de variance expliquée), p-value par permutations. Interactions incluses si l'option est cochée."),
+                                              " pseudo-F, R² (part de variance expliquée), p-value par permutations. Interactions selon le réglage « Interactions de la MANOVA et de la PERMANOVA »."),
                                           withSpinner(DT::DTOutput(ns("manovaPermanovaTable")), color = "#f39c12"),
                                           shiny::br()
                                         ),
@@ -4793,15 +4803,10 @@ mod_tests_server <- function(id, values) {
       }
       df_clean <- chk$df_clean
       
-      rhs <- paste(sapply(input$factorVar, function(x) paste0("`", x, "`")),
-                   collapse = ifelse(isTRUE(input$interaction), "*", "+"))
-      lhs <- paste0("cbind(", paste(sapply(input$responseVar, function(x) paste0("`", x, "`")),
-                                    collapse = ", "), ")")
-      fml <- stats::as.formula(paste(lhs, "~", rhs))
-      
-      fit <- stats::manova(fml, data = df_clean)
-      
-      stats_df <- manova_format_all_stats(fit)
+      aj <- hstat_manova_ajuster(df_clean, input$responseVar, input$factorVar,
+                                 input$manovaInteractions)
+      fit <- aj$fit
+      stats_df <- aj$stats
       stats_df <- manova_effect_sizes(stats_df, p = length(input$responseVar))
       stats_df$Interpretation <- mapply(interpret_manova_effect,
                                         stats_df$p_Pillai, stats_df$eta2_partial,
@@ -4825,6 +4830,8 @@ mod_tests_server <- function(id, values) {
       
       # MANOVA s'affiche dans la box "Diagnostics multivariés", pas dans testResultsDF.
       values$manovaParamResults     <- stats_df
+      values$manovaTableau          <- hstat_manova_tableau(fit)
+      values$manovaUnivariees       <- hstat_manova_univariees(fit)
       values$manovaPermanovaResults <- NULL
       values$currentTestType        <- "manova"
       values$normalityResults       <- NULL
@@ -4832,9 +4839,11 @@ mod_tests_server <- function(id, values) {
       values$modelList              <- NULL
       
       shiny::showNotification(
-        trf("MANOVA terminée : %s effet(s) testé(s).", nrow(stats_df)),
+        trf("MANOVA terminée : %s effet(s) testé(s) (modèle : %s).", nrow(stats_df), aj$termes),
         type = "message", duration = 4
       )
+      if (length(aj$notes))
+        shiny::showNotification(aj$notes, type = "warning", duration = 10)
     }, error = function(e) {
       shiny::showNotification(hstat_err_fr(e, "Erreur MANOVA"), type = "error", duration = 10)
     })
@@ -4867,14 +4876,15 @@ mod_tests_server <- function(id, values) {
       df_clean <- hstat_cap_df_rows(df_clean, what = "PERMANOVA")
       Y <- as.matrix(df_clean[, input$responseVar, drop = FALSE])
       
-      rhs <- paste(sapply(input$factorVar, function(x) paste0("`", x, "`")),
-                   collapse = ifelse(isTRUE(input$interaction), "*", "+"))
+      inter <- as.character(input$manovaInteractions %||% "complet")[1]
+      if (is.na(inter) || !inter %in% HSTAT_RM_INTERACTIONS) inter <- "complet"
+      rhs <- hstat_rm_termes(input$factorVar, inter)
       
       d <- vegan::vegdist(Y, method = dist_method)
       fml <- stats::as.formula(paste("d ~", rhs))
       
       ad <- vegan::adonis2(fml, data = df_clean, permutations = nperm, by = "terms")
-      tab <- as.data.frame(ad); tab$Effet <- rownames(ad)
+      tab <- as.data.frame(ad); tab$Effet <- hstat_manova_nom_effet(rownames(ad))
       eff_idx <- which(!tab$Effet %in% c("Residual", "Total"))
       
       out <- do.call(rbind, lapply(eff_idx, function(i) {
@@ -4898,6 +4908,8 @@ mod_tests_server <- function(id, values) {
       
       values$manovaPermanovaResults     <- out
       values$manovaParamResults         <- NULL
+      values$manovaTableau              <- NULL
+      values$manovaUnivariees           <- NULL
       values$manovaMardia               <- NULL
       values$manovaBoxM             <- NULL
       values$currentTestType        <- "permanova"
@@ -5088,6 +5100,20 @@ mod_tests_server <- function(id, values) {
     dt
   })
   
+  .manova_dt <- function(df) {
+    df$p_value <- hstat_p_txt(df$p_value)
+    df <- round_numeric_df(df, input$testsRoundResults, input$testsDecimals)
+    DT::datatable(df, options = list(scrollX = TRUE, pageLength = 12), rownames = FALSE)
+  }
+  output$manovaTableauTable <- DT::renderDT({
+    shiny::req(values$manovaTableau)
+    .manova_dt(values$manovaTableau)
+  })
+  output$manovaUnivarieesTable <- DT::renderDT({
+    shiny::req(values$manovaUnivariees)
+    .manova_dt(values$manovaUnivariees)
+  })
+  
   output$manovaPermanovaTable <- DT::renderDT({
     shiny::req(values$manovaPermanovaResults)
     df <- values$manovaPermanovaResults
@@ -5189,6 +5215,8 @@ mod_tests_server <- function(id, values) {
   # Un classeur = une liste nommee de tableaux.
   output$downloadManovaParam <- hstat_classeur_handler(function() {
     hstat_tables_non_vides(list(
+      "MANOVA"       = values$manovaTableau,
+      "ANOVA_univariees" = values$manovaUnivariees,
       "MANOVA_stats" = values$manovaParamResults,
       "Mardia"       = values$manovaMardia,
       "BoxM"         = values$manovaBoxM,

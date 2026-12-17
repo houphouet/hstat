@@ -14059,3 +14059,64 @@ Piège rencontré : un nom d'aide `.hstat_col_apres` existait déjà
 (`R/utils.R`, autre signature) ; le second l'aurait remplacé au chargement et
 fait échouer ses appelants sur « argument "valeurs" is missing ». Chercher le
 nom avant d'en créer un.
+
+## MANOVA : interactions choisies, résultats en data frame ; options des graphiques sous la figure (1.88.0)
+
+Demandé à l'écran : « Dans le MANOVA, il faut prendre en compte les
+interactions », « Mets les résultats du manova dans un data frame », et mettre
+les options des graphiques sous le graphique dans l'Exploration et l'analyse
+multivariée.
+
+### MANOVA et PERMANOVA
+
+Elles lisaient la case « Inclure les interactions (ANOVA/Scheirer-Ray-Hare) »,
+décochée par défaut : la MANOVA tournait donc **sans interaction** sauf à
+cocher une case qui ne la nommait pas. « Interactions de la MANOVA et de la
+PERMANOVA » (`manovaInteractions`) reprend `HSTAT_RM_INTERACTIONS` — plan
+complet (défaut), ordre 2, effets principaux seuls — et la formule passe par
+`hstat_rm_termes()`, comme les mesures répétées.
+
+| Fonction (`R/utils.R`) | Rôle |
+|---|---|
+| `hstat_manova_ajuster()` | formule, ajustement, refus nommé, note des cellules vides |
+| `hstat_manova_tableau()` | data frame long : une ligne par effet et par statistique (Pillai, Wilks, Hotelling-Lawley, Roy), valeur, F approché, **ses** ddl, p, verdict |
+| `hstat_manova_univariees()` | ANOVA univariées de suivi : une ligne par réponse et par effet (ddl, SC, CM, F, p) |
+| `hstat_manova_nom_effet()` | retire les accents graves que `summary.manova` met autour d'un nom non syntaxique |
+
+Quatre décisions, chacune testée :
+
+1. **Les ddl du tableau long sont ceux du F approché de chaque statistique**
+   (`num Df`, `den Df`) : le tableau large d'avant écrivait les ddl du modèle,
+   identiques pour les quatre tests alors que Wilks ou Roy n'ont pas le même
+   dénominateur. Le test exige des ddl différents entre Pillai et Wilks.
+2. **Un plan sans répétition est refusé et nommé** : `summary.manova` levait
+   « No error degrees of freedom » (ou « residuals have rank… »), non traduit.
+   Le refus propose « Effets principaux seuls ».
+3. **Une cellule vide est nommée** : la MANOVA réduit en silence les ddl de
+   l'interaction qui la croise.
+4. **Un réglage inconnu retombe sur le plan complet**, pas sur l'absence
+   d'interaction.
+
+Les deux data frames s'affichent dans « Détails techniques » de la boîte
+MANOVA et partent au classeur (feuilles `MANOVA` et `ANOVA_univariees`). Le
+tableau large (`manovaParamResults`) reste : les diagnostics et les effets
+simples le lisent.
+
+### Les options des graphiques sous la figure
+
+- **Exploration** : dans « Distribution des Variables » et « Analyse des
+  Valeurs Manquantes », le graphique vient juste sous le choix de la variable,
+  puis les options graphiques, le kit de mise en forme et l'export.
+- **Analyses du catalogue multivarié** : la boîte « Options d'affichage des
+  graphiques » quitte les réglages du haut (`mv_<clé>_controls`) pour
+  `mv_<clé>_gopts`, rendu sous la figure dans l'onglet « Graphique ». Les
+  identifiants des réglages ne changent pas. La sortie est rendue même cachée
+  (`suspendWhenHidden = FALSE`) : l'analyse lancée avant d'ouvrir l'onglet
+  lit déjà les réglages.
+- **ACP, HCPC, AFD** : la figure ouvre l'onglet « Graphiques », et ses réglages
+  (type de visualisation, coloration, source des étiquettes ; axes, tailles)
+  la suivent. Les sorties d'étiquettes et d'axes déplacées dans l'onglet sont
+  rendues même cachées, pour la même raison.
+
+Le test lit l'interface de l'Exploration rendue, le corps des `_controls` et
+l'ordre de `UX.R` ; il échoue sur l'ancienne disposition (huit assertions).

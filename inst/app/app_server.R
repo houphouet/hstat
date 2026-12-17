@@ -5860,7 +5860,7 @@ server <- function(input, output, session) {
         shiny::column(4, shiny::numericInput("mv_kmeans_nstart", shiny::tagList(shiny::icon("redo"), " Initialisations :"),
                                value = 25, min = 1, max = 100)),
         shiny::column(4, shiny::div(style = "margin-top:25px;",
-          shiny::checkboxInput("mv_kmeans_scale", shiny::tagList(shiny::icon("balance-scale"), " Standardiser"), TRUE)))), mv_disp_box("mv_kmeans"))
+          shiny::checkboxInput("mv_kmeans_scale", shiny::tagList(shiny::icon("balance-scale"), " Standardiser"), TRUE)))))
   })
 
   output$mv_efa_controls <- shiny::renderUI({
@@ -5883,7 +5883,7 @@ server <- function(input, output, session) {
         shiny::column(3, shiny::selectInput("mv_efa_plot", shiny::tagList(shiny::icon("project-diagram"), " Graphique :"),
                               choices = c("Carte des saturations" = "heat",
                                           "Diagramme des variables latentes" = "path"),
-                              selected = "heat"))), mv_disp_box("mv_efa"))
+                              selected = "heat"))))
   })
 
   output$mv_cfa_controls <- shiny::renderUI({
@@ -5903,7 +5903,7 @@ server <- function(input, output, session) {
           " Variables numériques disponibles : ", paste(nc, collapse = ", "))),
       shiny::selectInput("mv_cfa_est", shiny::tagList(shiny::icon("cogs"), " Estimateur :"),
                   choices = c("ML (max. vraisemblance)" = "ML", "MLR (robuste)" = "MLR"),
-                  selected = "MLR"), mv_disp_box("mv_cfa"))
+                  selected = "MLR"))
   })
 
   # MTMM : controles
@@ -5935,8 +5935,7 @@ server <- function(input, output, session) {
         mv_opt_box(shiny::h5(shiny::icon("tags"), " Affectation manuelle"),
           p(style = "font-size:12px;color:#666;",
             "Renseignez pour chaque variable le trait mesur\u00e9 et la m\u00e9thode employ\u00e9e."),
-          shiny::uiOutput("mv_mtmm_assign"))),
-      mv_disp_box("mv_mtmm"))
+          shiny::uiOutput("mv_mtmm_assign"))))
   })
   output$mv_mtmm_assign <- shiny::renderUI({
     vars <- input$mv_mtmm_vars
@@ -5987,7 +5986,7 @@ server <- function(input, output, session) {
         shiny::column(6, shiny::numericInput("mv_pls_ncomp", shiny::tagList(shiny::icon("hashtag"), " Composantes :"),
                                value = 3, min = 1, max = 15)),
         shiny::column(6, shiny::div(style = "margin-top:25px;",
-          shiny::checkboxInput("mv_pls_cv", shiny::tagList(shiny::icon("redo"), " Validation croisée"), TRUE)))), mv_disp_box("mv_pls"))
+          shiny::checkboxInput("mv_pls_cv", shiny::tagList(shiny::icon("redo"), " Validation croisée"), TRUE)))))
   })
 
   output$mv_regmult_controls <- shiny::renderUI({
@@ -6001,7 +6000,7 @@ server <- function(input, output, session) {
                     selectize = TRUE),
         p(style = "font-size:11px;color:#6c757d;font-style:italic;margin-top:4px;",
           shiny::icon("info-circle"),
-          " Cliquez pour ajouter plusieurs prédicteurs ; retirez-les avec la croix.")), mv_disp_box("mv_regmult"))
+          " Cliquez pour ajouter plusieurs prédicteurs ; retirez-les avec la croix.")))
   })
 
   output$mv_afc_controls <- shiny::renderUI({
@@ -6038,8 +6037,7 @@ server <- function(input, output, session) {
                            choices = c(stats::setNames("__aucun__", tr("(aucune : une ligne = une observation)")),
                                        stats::setNames(mv_num_cols(), mv_num_cols())),
                            selected = hstat_effectif_propose(mv_data()) %||% "__aucun__"),
-        shiny::helpText(tr("À renseigner quand chaque ligne est un croisement déjà compté (colonne Freq, effectif, n…) : sans elle, chaque ligne compterait pour un seul individu.")))),
-      mv_disp_box("mv_afc"))
+        shiny::helpText(tr("À renseigner quand chaque ligne est un croisement déjà compté (colonne Freq, effectif, n…) : sans elle, chaque ligne compterait pour un seul individu.")))))
   })
 
   output$mv_mca_controls <- shiny::renderUI({
@@ -6057,8 +6055,7 @@ server <- function(input, output, session) {
                     choices = mv_num_cols(), multiple = TRUE,
                     options = list(`actions-box` = TRUE, `live-search` = TRUE)),
         shiny::textInput("mv_mca_ind_sup", "Individus supplémentaires (n° de ligne, séparés par virgule) :",
-                  placeholder = "ex : 1, 5, 12")),
-      mv_viz_options_ui("mv_mca"))
+                  placeholder = "ex : 1, 5, 12")))
   })
 
   output$mv_kmodes_controls <- shiny::renderUI({
@@ -6070,7 +6067,7 @@ server <- function(input, output, session) {
         shiny::column(6, shiny::numericInput("mv_kmodes_k", shiny::tagList(shiny::icon("object-group"), " Nombre de clusters k :"),
                                value = 3, min = 2, max = 15)),
         shiny::column(6, shiny::numericInput("mv_kmodes_iter", shiny::tagList(shiny::icon("redo"), " Itérations max :"),
-                               value = 20, min = 5, max = 100))), mv_disp_box("mv_kmodes"))
+                               value = 20, min = 5, max = 100))))
   })
 
   output$mv_lca_controls <- shiny::renderUI({
@@ -6082,7 +6079,7 @@ server <- function(input, output, session) {
         shiny::column(6, shiny::numericInput("mv_lca_nclass", shiny::tagList(shiny::icon("object-group"), " Nombre de classes :"),
                                value = 2, min = 2, max = 10)),
         shiny::column(6, shiny::numericInput("mv_lca_rep", shiny::tagList(shiny::icon("redo"), " Répétitions EM :"),
-                               value = 5, min = 1, max = 30))), mv_disp_box("mv_lca"))
+                               value = 5, min = 1, max = 30))))
   })
 
   output$mv_logit_controls <- shiny::renderUI({
@@ -6095,7 +6092,7 @@ server <- function(input, output, session) {
       mv_opt_box(shiny::h5(shiny::icon("chart-line"), " Prédicteurs X"),
         pickerInput("mv_logit_x", "Prédicteurs :", choices = names(mv_data()),
                     multiple = TRUE,
-                    options = list(`actions-box` = TRUE, `live-search` = TRUE))), mv_disp_box("mv_logit"))
+                    options = list(`actions-box` = TRUE, `live-search` = TRUE))))
   })
 
   output$mv_famd_controls <- shiny::renderUI({
@@ -6116,8 +6113,7 @@ server <- function(input, output, session) {
                     choices = mv_num_cols(), multiple = TRUE,
                     options = list(`actions-box` = TRUE, `live-search` = TRUE)),
         shiny::textInput("mv_famd_ind_sup", "Individus supplémentaires (n° de ligne, séparés par virgule) :",
-                  placeholder = "ex : 1, 5, 12")),
-      mv_viz_options_ui("mv_famd"))
+                  placeholder = "ex : 1, 5, 12")))
   })
 
   output$mv_mfa_controls <- shiny::renderUI({
@@ -6134,8 +6130,7 @@ server <- function(input, output, session) {
                     choices = mv_cat_cols(), multiple = TRUE,
                     options = list(`actions-box` = TRUE, `live-search` = TRUE)),
         shiny::textInput("mv_mfa_ind_sup", "Individus supplémentaires (n° de ligne, séparés par virgule) :",
-                  placeholder = "ex : 1, 5, 12")),
-      mv_viz_options_ui("mv_mfa"))
+                  placeholder = "ex : 1, 5, 12")))
   })
 
   output$mv_kproto_controls <- shiny::renderUI({
@@ -6150,8 +6145,26 @@ server <- function(input, output, session) {
         shiny::column(6, shiny::numericInput("mv_kproto_k", shiny::tagList(shiny::icon("object-group"), " Nombre de clusters k :"),
                                value = 3, min = 2, max = 15)),
         shiny::column(6, shiny::numericInput("mv_kproto_iter", shiny::tagList(shiny::icon("redo"), " Itérations max :"),
-                               value = 20, min = 5, max = 100))), mv_disp_box("mv_kproto"))
+                               value = 20, min = 5, max = 100))))
   })
+
+  # Options d'affichage de chaque analyse : sous le graphique (onglet « Graphique »).
+  # Rendues meme cachees, pour que l'analyse lancee lise deja les reglages.
+  mv_gopts_factoriels <- c("mv_mca", "mv_famd", "mv_mfa")
+  for (.k in c("mv_kmeans", "mv_efa", "mv_cfa", "mv_mtmm", "mv_pls", "mv_regmult",
+               "mv_afc", "mv_mca", "mv_kmodes", "mv_lca", "mv_logit", "mv_famd",
+               "mv_mfa", "mv_kproto")) local({
+    pfx <- .k
+    id <- paste0(pfx, "_gopts")
+    output[[id]] <- shiny::renderUI({
+      shiny::req(mv_data())
+      if (pfx %in% mv_gopts_factoriels) mv_viz_options_ui(pfx) else mv_disp_box(pfx)
+    })
+    shiny::outputOptions(output, id, suspendWhenHidden = FALSE)
+  })
+  for (.o in c("pcaLabelSourceSelect", "hcpcAxisXSelect", "hcpcAxisYSelect",
+               "afdAxisXSelect", "afdAxisYSelect"))
+    shiny::outputOptions(output, .o, suspendWhenHidden = FALSE)
 
   # VERIFICATION DES CONDITIONS
   output$mv_kmeans_conditions <- shiny::renderUI({
