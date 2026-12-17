@@ -56,6 +56,16 @@ mod_explore_ui <- function(id) {
                   
                   shiny::uiOutput(ns("distVarSelect")),
                   
+                  shiny::div(
+                    style = "background-color: white; padding: 15px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);",
+                    withSpinner(
+                      shiny::plotOutput(ns("distPlot"), height = "500px"),
+                      type = 6,
+                      color = "#3498db"
+                    )
+                  ),
+                  
+                  shiny::hr(),
                   shiny::tags$div(
                     class = "panel-group",
                     id = "distOptionsAccordion",
@@ -120,15 +130,6 @@ mod_explore_ui <- function(id) {
 
                   hstat_export_plot_ui(ns, "distPl", width = 10, height = 8),
                   
-                  shiny::div(
-                    style = "background-color: white; padding: 15px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);",
-                    withSpinner(
-                      shiny::plotOutput(ns("distPlot"), height = "500px"),
-                      type = 6,
-                      color = "#3498db"
-                    )
-                  ),
-                  
                   footer = shiny::div(
                     style = "font-size: 12px; color: #5f6b7a;",
                     shiny::icon("info-circle"), 
@@ -143,6 +144,16 @@ mod_explore_ui <- function(id) {
                   solidHeader = TRUE,
                   collapsible = TRUE,
                   
+                  shiny::div(
+                    style = "background-color: white; padding: 15px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);",
+                    withSpinner(
+                      shiny::plotOutput(ns("missingPlot"), height = "400px"),
+                      type = 6,
+                      color = "#f39c12"
+                    )
+                  ),
+                  
+                  shiny::hr(),
                   shiny::tags$div(
                     class = "panel-group",
                     id = "missingOptionsAccordion",
@@ -206,15 +217,6 @@ mod_explore_ui <- function(id) {
                   hstat_plot_extras_ui(ns, "missPl"),
 
                   hstat_export_plot_ui(ns, "missPl", width = 12, height = 8),
-                  
-                  shiny::div(
-                    style = "background-color: white; padding: 15px; border-radius: 5px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);",
-                    withSpinner(
-                      shiny::plotOutput(ns("missingPlot"), height = "400px"),
-                      type = 6,
-                      color = "#f39c12"
-                    )
-                  ),
                   
                   footer = shiny::div(
                     style = "font-size: 12px; color: #5f6b7a;",

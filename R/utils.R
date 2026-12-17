@@ -15597,6 +15597,92 @@ hstat_rm_termes <- function(facteurs, interactions = "complet") {
          paste(bt, collapse = " * "))
 }
 
+# MANOVA : interactions choisies, resultats en tableaux.
+# summary.manova entoure de ` les noms non syntaxiques : on les retire.
+hstat_manova_nom_effet <- function(x) gsub("`", "", trimws(as.character(x)), fixed = TRUE)
+
+# Premiere cellule vide de chaque groupe de facteurs croises dans le modele.
+hstat_manova_cellules_vides <- function(df, facteurs, interactions = "complet") {
+  if (length(facteurs) < 2 || identical(interactions, "aucune")) return(character(0))
+  groupes <- if (identical(interactions, "ordre2"))
+    utils::combn(facteurs, 2, simplify = FALSE) else list(facteurs)
+  out <- character(0)
+  for (g in groupes) {
+    tab <- table(lapply(df[g], function(v) droplevels(as.factor(v))))
+    if (any(tab == 0)) {
+      i <- which(tab == 0, arr.ind = TRUE)[1, ]
+      dn <- dimnames(tab)
+      out <- c(out, paste(paste0(g, " = ", mapply(function(d, k) d[k], dn, i)),
+                          collapse = ", "))
+    }
+  }
+  out
+}
+
+# Ajuste la MANOVA avec les interactions demandees (plan complet par defaut).
+hstat_manova_ajuster <- function(df, reponses, facteurs, interactions = "complet") {
+  interactions <- as.character(interactions %||% "complet")[1]
+  if (is.na(interactions) || !interactions %in% HSTAT_RM_INTERACTIONS) interactions <- "complet"
+  lhs <- paste0("cbind(", paste0("`", reponses, "`", collapse = ", "), ")")
+  rhs <- hstat_rm_termes(facteurs, interactions)
+  fit <- stats::manova(stats::as.formula(paste(lhs, "~", rhs)), data = df)
+  p <- length(reponses)
+  if (!is.finite(fit$df.residual) || fit$df.residual < p)
+    stop(hstat_refus(trf("Le modèle ne laisse que %s degré(s) de liberté résiduel(s) pour %s variables réponses : la MANOVA ne peut pas être calculée. Retirez des interactions (« Effets principaux seuls »), des facteurs, ou ajoutez des répétitions.",
+                         fit$df.residual, p)))
+  stats <- manova_format_all_stats(fit)
+  stats$Effet <- hstat_manova_nom_effet(stats$Effet)
+  vides <- hstat_manova_cellules_vides(df, facteurs, interactions)
+  notes <- if (length(vides))
+    trf("Cellule(s) sans observation : %s. Les interactions qui les croisent perdent des degrés de liberté.",
+        paste(vides, collapse = " ; ")) else character(0)
+  list(fit = fit, stats = stats, termes = gsub("`", "", rhs, fixed = TRUE),
+       interactions = interactions, notes = notes)
+}
+
+.hstat_manova_verdict <- function(p, alpha = 0.05) {
+  if (is.na(p)) return(NA_character_)
+  tr(c("significatif" = "Significatif", "non significatif" = "Non significatif",
+       "indeterminable" = "Non calculable")[[hstat_p_verdict(p, alpha)]])
+}
+
+# Resultats multivaries : une ligne par effet et par statistique.
+# Les ddl sont ceux du F approche de chaque statistique.
+hstat_manova_tableau <- function(fit, alpha = 0.05) {
+  tests <- c("Pillai", "Wilks", "Hotelling-Lawley", "Roy")
+  lignes <- lapply(seq_along(tests), function(j) {
+    st <- summary(fit, test = tests[j])$stats
+    eff <- setdiff(rownames(st), "Residuals")
+    data.frame(Effet = hstat_manova_nom_effet(eff), Statistique = tests[j],
+               Valeur = unname(st[eff, tests[j]]), F_approx = unname(st[eff, "approx F"]),
+               ddl_num = unname(st[eff, "num Df"]), ddl_den = unname(st[eff, "den Df"]),
+               p_value = unname(st[eff, "Pr(>F)"]), .rang = seq_along(eff), .stat = j,
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, lignes)
+  out <- out[order(out$.rang, out$.stat), setdiff(names(out), c(".rang", ".stat"))]
+  out$Verdict <- vapply(out$p_value, .hstat_manova_verdict, character(1), alpha = alpha)
+  rownames(out) <- NULL
+  out
+}
+
+# ANOVA univariees de suivi : une ligne par variable reponse et par effet.
+hstat_manova_univariees <- function(fit, alpha = 0.05) {
+  sa <- summary.aov(fit)
+  rep <- sub("^ *Response ", "", names(sa))
+  out <- do.call(rbind, lapply(seq_along(sa), function(i) {
+    t <- as.data.frame(sa[[i]])
+    eff <- hstat_manova_nom_effet(rownames(t))
+    data.frame(Reponse = rep[i], Effet = eff, ddl = t[["Df"]], SC = t[["Sum Sq"]],
+               CM = t[["Mean Sq"]], F = t[["F value"]], p_value = t[["Pr(>F)"]],
+               stringsAsFactors = FALSE)
+  }))
+  out$Effet[out$Effet == "Residuals"] <- tr("Résidus")
+  out$Verdict <- vapply(out$p_value, .hstat_manova_verdict, character(1), alpha = alpha)
+  rownames(out) <- NULL
+  out
+}
+
 # Partie aleatoire : le sujet, puis une strate par combinaison STRICTE de
 # facteurs intra (sujet x A, sujet x B, sujet x A x B a trois facteurs...),
 # exactement les strates d'erreur de l'ANOVA a mesures repetees classique.

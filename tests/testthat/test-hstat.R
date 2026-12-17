@@ -29923,3 +29923,161 @@ test_that("post-hoc non paramétriques : le rang moyen suit les lettres, dans le
   expect_false("Rang_moyen" %in% names(pa))
   expect_false(any(grepl("rang moyen", pa$`Moyenne±Ecart_type`)))
 })
+
+test_that("MANOVA : interactions incluses par defaut, et resultats en data frame", {
+  set.seed(3)
+  d <- expand.grid(A = c("a1", "a2"), `Type sol` = c("s1", "s2", "s3"),
+                   C = c("c1", "c2"), r = 1:3, stringsAsFactors = FALSE)
+  d$y1 <- stats::rnorm(nrow(d)) + 2 * (d$A == "a2") * (d$`Type sol` == "s3")
+  d$y2 <- stats::rnorm(nrow(d))
+  rep <- c("y1", "y2")
+
+  # Plan complet par defaut : l'interaction est un effet, nomme sans accents graves.
+  a <- hstat_manova_ajuster(d, rep, c("A", "Type sol"))
+  expect_identical(a$stats$Effet, c("A", "Type sol", "A:Type sol"))
+  expect_identical(a$interactions, "complet")
+  expect_identical(hstat_manova_ajuster(d, rep, c("A", "Type sol"), "nimporte")$interactions,
+                   "complet")
+  expect_identical(hstat_manova_ajuster(d, rep, c("A", "Type sol"), "aucune")$stats$Effet,
+                   c("A", "Type sol"))
+  e3 <- hstat_manova_ajuster(d, rep, c("A", "Type sol", "C"), "ordre2")$stats$Effet
+  expect_true(all(c("A:Type sol", "A:C", "Type sol:C") %in% e3))
+  expect_false(any(lengths(regmatches(e3, gregexpr(":", e3))) > 1))
+  expect_true("A:Type sol:C" %in%
+                hstat_manova_ajuster(d, rep, c("A", "Type sol", "C"))$stats$Effet)
+
+  # Le data frame long : une ligne par effet et par statistique, ddl du F approche.
+  tb <- hstat_manova_tableau(a$fit)
+  expect_s3_class(tb, "data.frame")
+  expect_identical(nrow(tb), 12L)
+  expect_identical(tb$Statistique[1:4], c("Pillai", "Wilks", "Hotelling-Lawley", "Roy"))
+  w <- summary(a$fit, test = "Wilks")$stats
+  lw <- tb[tb$Statistique == "Wilks", ]
+  expect_equal(lw$ddl_den, unname(w[1:3, "den Df"]))
+  expect_equal(lw$p_value, unname(w[1:3, "Pr(>F)"]))
+  expect_false(isTRUE(all.equal(lw$ddl_den, tb$ddl_den[tb$Statistique == "Pillai"])))
+  expect_true(all(tb$Verdict %in% c("Significatif", "Non significatif")))
+
+  # Les ANOVA univariees de suivi.
+  u <- hstat_manova_univariees(a$fit)
+  sa <- summary.aov(a$fit)
+  expect_equal(u$F[u$Reponse == "y1" & u$Effet == "A:Type sol"],
+               unname(sa[[1]][["F value"]][3]))
+  expect_true(all(is.na(u$Verdict[u$Effet == tr("Résidus")])))
+
+  # Sans repetition : refus nomme, pas l'erreur de summary.manova.
+  d1 <- d[d$r == 1 & d$C == "c1", ]
+  err <- tryCatch(hstat_manova_ajuster(d1, rep, c("A", "Type sol")), error = function(e) e)
+  expect_s3_class(err, "hstat_refus")
+  expect_match(conditionMessage(err), "Effets principaux seuls", fixed = TRUE)
+
+  # Une cellule vide est nommee.
+  d2 <- d[!(d$A == "a1" & d$`Type sol` == "s2"), ]
+  expect_match(hstat_manova_ajuster(d2, rep, c("A", "Type sol"))$notes,
+               "A = a1, Type sol = s2", fixed = TRUE)
+  expect_length(hstat_manova_ajuster(d2, rep, c("A", "Type sol"), "aucune")$notes, 0L)
+})
+
+test_that("MANOVA et PERMANOVA du module lisent le reglage des interactions", {
+  skip_if_not_installed("shinydashboard")
+  old <- options(rgl.useNULL = TRUE); on.exit(options(old), add = TRUE)
+  set.seed(4)
+  df <- expand.grid(A = c("a1", "a2"), B = c("b1", "b2", "b3"), r = 1:5,
+                    stringsAsFactors = FALSE)
+  df$y1 <- stats::rnorm(nrow(df)) + (df$A == "a2") * (df$B == "b3") * 3
+  df$y2 <- stats::rnorm(nrow(df))
+  suppressMessages(hstat_installer_replis_ui())
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- df; vals$filteredData <- df
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    session$setInputs(responseVar = c("y1", "y2"), factorVar = c("A", "B"),
+                      interaction = FALSE)
+    session$setInputs(testMANOVA = 1)
+    expect_true("A:B" %in% values$manovaParamResults$Effet)
+    expect_s3_class(values$manovaTableau, "data.frame")
+    expect_true("A:B" %in% values$manovaTableau$Effet)
+    expect_true("A:B" %in% values$manovaUnivariees$Effet)
+    session$setInputs(manovaInteractions = "aucune", testMANOVA = 2)
+    expect_false("A:B" %in% values$manovaParamResults$Effet)
+    skip_if_not_installed("vegan")
+    session$setInputs(manovaInteractions = "complet", testPERMANOVA = 1)
+    expect_true("A:B" %in% values$manovaPermanovaResults$Effet)
+    expect_null(values$manovaTableau)
+  })
+})
+
+test_that("les options des graphiques se placent sous le graphique (exploration, multivarie)", {
+  pos <- function(html, id) regexpr(paste0("id=\"", id, "\""), html, fixed = TRUE)[1]
+  ex <- paste(as.character(htmltools::renderTags(mod_explore_ui("explore"))$html),
+              collapse = "\n")
+  for (g in c(dist = "distPl", missing = "missPl")) {
+    gr <- names(which(c(dist = "distPl", missing = "missPl") == g))
+    p <- pos(ex, paste0("explore-", gr, "Plot"))
+    expect_gt(p, 0)
+    expect_lt(p, pos(ex, paste0("explore-", gr, "Title")))
+    expect_lt(p, pos(ex, paste0("explore-", g, "Dl")))
+  }
+
+  root <- .hstat_repo_root()
+  srv <- paste(readLines(file.path(root, "inst", "app", "app_server.R"), warn = FALSE,
+                         encoding = "UTF-8"), collapse = "\n")
+  # Aucune boite d'options dans les reglages du haut des analyses du catalogue.
+  ctrl <- regmatches(srv, gregexpr("output\\$mv_[a-z]+_controls <- shiny::renderUI\\(\\{.*?\n  \\}\\)",
+                                   srv))[[1]]
+  expect_gte(length(ctrl), 14L)
+  expect_false(any(grepl("mv_disp_box\\(|mv_viz_options_ui\\(", ctrl)))
+
+  ux <- paste(readLines(file.path(root, "inst", "app", "UX.R"), warn = FALSE,
+                        encoding = "UTF-8"), collapse = "\n")
+  boite <- regmatches(ux, regexpr("\\.mv_analysis_box <- function.*?\n\\}\n", ux))
+  expect_lt(regexpr("_plot\"), spinner", boite)[1], regexpr("_gopts\")", boite)[1])
+  expect_gt(regexpr("_gopts\")", boite)[1], 0)
+  # ACP, HCPC, AFD : la figure precede ses reglages.
+  avant <- function(a, b) expect_lt(regexpr(a, ux, fixed = TRUE)[1],
+                                    regexpr(b, ux, fixed = TRUE)[1])
+  avant('hstat_carre_ui("pcaPlot")', 'shiny::radioButtons("pcaPlotType"')
+  avant('hstat_carre_ui("pcaPlot")', 'shiny::uiOutput("pcaLabelSourceSelect")')
+  avant('hstat_carre_ui("hcpcClusterPlot")', 'shiny::uiOutput("hcpcAxisXSelect")')
+  avant('hstat_carre_ui("hcpcDendPlot")', '"hcpcPointSize"')
+  avant('hstat_carre_ui("afdIndPlot")', 'shiny::uiOutput("afdAxisXSelect")')
+  avant('hstat_carre_ui("afdVarPlot")', '"afdPointSize"')
+  avant('shiny::actionButton("afdRun"', 'hstat_carre_ui("afdIndPlot")')
+  avant('hstat_carre_ui("pcaCTRPlot")', 'shiny::uiOutput("pcaCTRAxisSelect")')
+  avant('hstat_carre_ui("hcpcClusterPlot")', 'shiny::uiOutput("hcpcLabelSourceSelect")')
+  # Le type de figure de l'AFE n'est plus parmi les reglages de l'analyse.
+  efa <- ctrl[grepl("mv_efa_controls", ctrl, fixed = TRUE)]
+  expect_length(efa, 1L)
+  expect_false(grepl("mv_efa_plottype", efa, fixed = TRUE))
+  expect_true(grepl('shiny::selectInput("mv_efa_plottype"', srv, fixed = TRUE))
+  # Un reglage ne porte jamais l'identifiant de la figure qu'il regle.
+  expect_false(grepl('Input[(]"mv_[a-z]+_plot"', srv))
+  expect_true(grepl("input$mv_efa_plottype", srv, fixed = TRUE))
+})
+
+test_that("le post-hoc multivarie compare les cellules croisees selon le reglage MANOVA", {
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("vegan")
+  old <- options(rgl.useNULL = TRUE); on.exit(options(old), add = TRUE)
+  set.seed(5)
+  d <- expand.grid(A = c("a1", "a2"), B = c("b1", "b2"), r = 1:6, stringsAsFactors = FALSE)
+  d$y1 <- stats::rnorm(nrow(d)) + (d$A == "a2") * (d$B == "b2") * 3
+  d$y2 <- stats::rnorm(nrow(d))
+  inter <- function(reglage) {
+    v <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+    out <- "non lu"
+    shiny::testServer(mod_tests_server, args = list(values = v), {
+      vider <- function() try(session$flushReact(), silent = TRUE)
+      session$setInputs(multiResponse = c("y1", "y2"), multiFactor = c("A", "B"),
+                        testType = "param", multiTest = "bonferroni",
+                        multiParamAdjust = "none", posthocInteraction = FALSE,
+                        posthocMultivariate = TRUE, manovaInteractions = reglage); vider()
+      session$setInputs(runMultiple = 1); vider()
+      out <<- values$manovaInteractionPostHoc
+    })
+    out
+  }
+  r <- inter("complet")
+  expect_false(is.null(r))
+  expect_setequal(r$factors, c("A", "B"))
+  expect_null(inter("aucune"))
+})

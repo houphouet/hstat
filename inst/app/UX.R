@@ -92,7 +92,9 @@
       ),
       shiny::tabPanel(shiny::tagList(shiny::icon("chart-area"), " Graphique"),
         # Les dimensions d'origine de ggplot2 : 7 x 7 pouces, carre.
-        hstat_carre_ui(paste0("mv_", key, "_plot"), spinner = th$main)
+        hstat_carre_ui(paste0("mv_", key, "_plot"), spinner = th$main),
+        # Les options d'affichage se reglent sous la figure qu'elles modifient.
+        shiny::uiOutput(paste0("mv_", key, "_gopts"))
       ),
       shiny::tabPanel(shiny::tagList(shiny::icon("file-alt"), " Détails techniques"),
         shiny::div(style = "max-height:520px; overflow-y:auto; font-family:'Courier New',monospace; font-size:12px; background:#fff; padding:14px; border-radius:5px;",
@@ -977,23 +979,6 @@ ui <- shinydashboard::dashboardPage(
                     shiny::uiOutput("pcaQualiSupSelect"),
                     shiny::uiOutput("pcaQuantiSupSelect"),
                     shiny::uiOutput("pcaIndSupSelect"),
-                    shiny::uiOutput("pcaLabelSourceSelect"),
-                    shiny::hr(),
-                    shiny::radioButtons("pcaPlotType", "Type de visualisation :",
-                                 choices = c("Variables" = "var", "Individus" = "ind", "Biplot" = "biplot"),
-                                 selected = "var", inline = TRUE),
-                    
-                    shiny::div(style = "background:#f0f7ff; border-left:3px solid #2196f3; padding:8px 12px; margin:6px 0 10px 0; border-radius:0 4px 4px 0;",
-                        shiny::selectInput("pcaColorBy", 
-                                    shiny::tagList(shiny::icon("palette"), " Colorer les éléments par :"),
-                                    choices = c(
-                                      "Contribution (% à la composante)"       = "contrib",
-                                      "Cos² (qualité de représentation)"       = "cos2",
-                                      "Indice de saturation (|corrélation|)"   = "sat"
-                                    ),
-                                    selected = "contrib"),
-                        shiny::uiOutput("pcaColorByLegend")
-                    ),
                     shiny::numericInput("pcaComponents", "Nombre de composantes :", value = 5, min = 2, max = 10),
                     
                     shiny::div(style = "text-align:center;margin:12px 0;",
@@ -1018,6 +1003,23 @@ ui <- shinydashboard::dashboardPage(
                         # carre.
                         hstat_carre_ui("pcaPlot"),
                         shiny::hr(),
+                    shiny::uiOutput("pcaLabelSourceSelect"),
+                    shiny::hr(),
+                    shiny::radioButtons("pcaPlotType", "Type de visualisation :",
+                                 choices = c("Variables" = "var", "Individus" = "ind", "Biplot" = "biplot"),
+                                 selected = "var", inline = TRUE),
+                    
+                    shiny::div(style = "background:#f0f7ff; border-left:3px solid #2196f3; padding:8px 12px; margin:6px 0 10px 0; border-radius:0 4px 4px 0;",
+                        shiny::selectInput("pcaColorBy", 
+                                    shiny::tagList(shiny::icon("palette"), " Colorer les éléments par :"),
+                                    choices = c(
+                                      "Contribution (% à la composante)"       = "contrib",
+                                      "Cos² (qualité de représentation)"       = "cos2",
+                                      "Indice de saturation (|corrélation|)"   = "sat"
+                                    ),
+                                    selected = "contrib"),
+                        shiny::uiOutput("pcaColorByLegend")
+                    ),
                                             shiny::div(style = "background-color:#eef2f5;border-left:4px solid #3c8dbc;padding:10px;margin:6px 0;",
                                                 shiny::h4(style = "margin-top:0;color:#2c3e50;", shiny::icon("sliders-h"),
                                                    " Paramètres de modification du graphique"),
@@ -1156,8 +1158,8 @@ ui <- shinydashboard::dashboardPage(
                                                shiny::icon("percentage"), " Contributions absolues (CTR) des variables"),
                                             shiny::p(style = "font-size: 11px; color: #666; font-style: italic;",
                                               "Seuil théorique = 100% / nb variables. Les variables au-dessus du seuil (en vert) structurent principalement l'axe."),
-                                            shiny::uiOutput("pcaCTRAxisSelect"),
                                             hstat_carre_ui("pcaCTRPlot"),
+                                            shiny::uiOutput("pcaCTRAxisSelect"),
                                             hstat_mv_forme_ui("pcaCTR", "Apparence du graphique CTR"),
                                             shiny::fluidRow(
                                               shiny::column(12, hstat_format_input("pcaCTR_format", "Format :")),
@@ -1252,7 +1254,7 @@ ui <- shinydashboard::dashboardPage(
                                         ),
                     
                                         shiny::fluidRow(
-                                          shiny::column(4,
+                                          shiny::column(6,
                                                  shiny::radioButtons("hcpcNbMethode", "Nombre de groupes :",
                                                                      choices = c("Nombre choisi" = "fixe",
                                                                                  "Méthode de Ward (saut d'inertie)" = "ward"),
@@ -1269,15 +1271,12 @@ ui <- shinydashboard::dashboardPage(
                                                  shiny::checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE),
                                                  shiny::tags$small(class = "text-muted", "La consolidation déplace des individus après la coupe de l'arbre : le dendrogramme montre alors les groupes d'avant, et la carte ceux d'après.")
                                           ),
-                                          shiny::column(4,
+                                          shiny::column(6,
                                                  shiny::checkboxInput("hcpcUseMeans", shiny::tagList(shiny::icon("layer-group"), " Classer les moyennes par groupe"), value = FALSE),
                                                  shiny::conditionalPanel(
                                                    condition = "input.hcpcUseMeans == true",
                                                    shiny::uiOutput("hcpcMeansGroupSelect")
                                                  )
-                                          ),
-                                          shiny::column(4,
-                                                 shiny::uiOutput("hcpcLabelSourceSelect")
                                           )
                                         ),
                                         shiny::fluidRow(
@@ -1291,24 +1290,6 @@ ui <- shinydashboard::dashboardPage(
                                                                     class = "btn-success", style = "margin: 5px;")
                                                  )
                                           )
-                                        ),
-                    
-                                        shiny::div(style = "background-color: #e8f5e9; border-left: 4px solid #4caf50; padding: 10px; margin: 10px 0;",
-                                            shiny::h5(style = "margin-top: 0; color: #2e7d32;", shiny::icon("chart-line"), " Sélection des axes à représenter"),
-                                            shiny::fluidRow(
-                                              shiny::column(6,
-                                                     shiny::uiOutput("hcpcAxisXSelect")
-                                              ),
-                                              shiny::column(6,
-                                                     shiny::uiOutput("hcpcAxisYSelect")
-                                              )
-                                            ),
-                                            shiny::fluidRow(
-                                              shiny::column(6, shiny::sliderInput("hcpcPointSize", "Taille des points", min = 0.5, max = 8, value = HSTAT_GG_POINT_SIZE, step = 0.5)),
-                                              shiny::column(6, shiny::sliderInput("hcpcAxisTextSize", "Taille texte des axes", min = 8, max = 24, value = HSTAT_GG_BASE_SIZE, step = 1))
-                                            ),
-                                            shiny::p(style = "margin: 5px 0 0 0; font-size: 11px; color: #1b5e20; font-style: italic;",
-                                              shiny::icon("info-circle"), " Les polygones colores entourent chaque cluster. Activez les étiquettes uniquement pour de petits jeux de données.")
                                         ),
                     
                                         shiny::hr(),
@@ -1331,6 +1312,49 @@ ui <- shinydashboard::dashboardPage(
                       shiny::tabPanel(
                         shiny::tagList(shiny::icon("chart-area"), " Graphiques"),
                         shiny::br(),
+                                            shiny::fluidRow(
+                                              shiny::column(12,
+                                                     shiny::div(class = "box box-solid box-success",
+                                                         shiny::div(class = "box-header with-border",
+                                                             shiny::h4(class = "box-title", "Carte des clusters")
+                                                         ),
+                                                         shiny::div(class = "box-body",
+                                                             hstat_carre_ui("hcpcClusterPlot"),
+                                                             shiny::downloadButton("downloadHcpcClusterPlot", "Télécharger carte")
+                                                         )
+                                                     )
+                                              ),
+                                              shiny::column(12,
+                                                     shiny::div(class = "box box-solid box-success",
+                                                         shiny::div(class = "box-header with-border",
+                                                             shiny::h4(class = "box-title", "Dendrogramme")
+                                                         ),
+                                                         shiny::div(class = "box-body",
+                                                             hstat_carre_ui("hcpcDendPlot"),
+                                                             shiny::downloadButton("downloadHcpcDendPlot", "Télécharger dendrogramme")
+                                                         )
+                                                     )
+                                              )
+                                            ),
+                                            shiny::hr(),
+                                        shiny::div(style = "background-color: #e8f5e9; border-left: 4px solid #4caf50; padding: 10px; margin: 10px 0;",
+                                            shiny::h5(style = "margin-top: 0; color: #2e7d32;", shiny::icon("chart-line"), " Sélection des axes à représenter"),
+                                            shiny::uiOutput("hcpcLabelSourceSelect"),
+                                            shiny::fluidRow(
+                                              shiny::column(6,
+                                                     shiny::uiOutput("hcpcAxisXSelect")
+                                              ),
+                                              shiny::column(6,
+                                                     shiny::uiOutput("hcpcAxisYSelect")
+                                              )
+                                            ),
+                                            shiny::fluidRow(
+                                              shiny::column(6, shiny::sliderInput("hcpcPointSize", "Taille des points", min = 0.5, max = 8, value = HSTAT_GG_POINT_SIZE, step = 0.5)),
+                                              shiny::column(6, shiny::sliderInput("hcpcAxisTextSize", "Taille texte des axes", min = 8, max = 24, value = HSTAT_GG_BASE_SIZE, step = 1))
+                                            ),
+                                            shiny::p(style = "margin: 5px 0 0 0; font-size: 11px; color: #1b5e20; font-style: italic;",
+                                              shiny::icon("info-circle"), " Les polygones colores entourent chaque cluster. Activez les étiquettes uniquement pour de petits jeux de données.")
+                                        ),
                                             shiny::hr(),
                                             shiny::h5("Personnalisation graphique :", style = "font-weight: bold; color: #5cb85c;"),
                                             shiny::fluidRow(
@@ -1399,31 +1423,6 @@ ui <- shinydashboard::dashboardPage(
                                                        )
                                                      ),
                                                      hstat_mv_dim_note_ui("hcpcDend")
-                                              )
-                                            ),
-                                            shiny::hr(),
-                                            shiny::fluidRow(
-                                              shiny::column(12,
-                                                     shiny::div(class = "box box-solid box-success",
-                                                         shiny::div(class = "box-header with-border",
-                                                             shiny::h4(class = "box-title", "Carte des clusters")
-                                                         ),
-                                                         shiny::div(class = "box-body",
-                                                             hstat_carre_ui("hcpcClusterPlot"),
-                                                             shiny::downloadButton("downloadHcpcClusterPlot", "Télécharger carte")
-                                                         )
-                                                     )
-                                              ),
-                                              shiny::column(12,
-                                                     shiny::div(class = "box box-solid box-success",
-                                                         shiny::div(class = "box-header with-border",
-                                                             shiny::h4(class = "box-title", "Dendrogramme")
-                                                         ),
-                                                         shiny::div(class = "box-body",
-                                                             hstat_carre_ui("hcpcDendPlot"),
-                                                             shiny::downloadButton("downloadHcpcDendPlot", "Télécharger dendrogramme")
-                                                         )
-                                                     )
                                               )
                                             ),
                       ),
@@ -1611,20 +1610,6 @@ ui <- shinydashboard::dashboardPage(
                                             shiny::icon("info-circle"),
                                             " L'AFD ne se lance qu'après ce clic. Modifier les variables ou le facteur annule le lancement (recliquez pour relancer)."),
                     
-                                        shiny::div(style = "background-color: #e3f2fd; border-left: 4px solid #2196f3; padding: 10px; margin: 10px 0;",
-                                            shiny::h5(style = "margin-top: 0; color: #495057;", shiny::icon("chart-line"), " Sélection des axes à représenter"),
-                                            shiny::fluidRow(
-                                              shiny::column(6,
-                                                     shiny::uiOutput("afdAxisXSelect")
-                                              ),
-                                              shiny::column(6,
-                                                     shiny::uiOutput("afdAxisYSelect")
-                                              )
-                                            ),
-                                            shiny::p(style = "margin: 5px 0 0 0; font-size: 11px; color: #495057; font-style: italic;",
-                                              shiny::icon("info-circle"), " Choisissez les fonctions discriminantes à afficher")
-                                        ),
-                    
                                         shiny::uiOutput("afdPredictVarsSelect"),
                                         shiny::div(style = "background-color: #d1ecf1; border-left: 4px solid #17a2b8; padding: 10px; margin: 10px 0;",
                                             shiny::p(style = "margin: 0; font-size: 12px; color: #0c5460;",
@@ -1671,6 +1656,44 @@ ui <- shinydashboard::dashboardPage(
                       shiny::tabPanel(
                         shiny::tagList(shiny::icon("chart-area"), " Graphiques"),
                         shiny::br(),
+                                            shiny::fluidRow(
+                                              shiny::column(12,
+                                                     shiny::div(class = "box box-solid box-primary",
+                                                         shiny::div(class = "box-header with-border",
+                                                             shiny::h4(class = "box-title", "Projection des individus", style = "color: #fff;")
+                                                         ),
+                                                         shiny::div(class = "box-body",
+                                                             hstat_carre_ui("afdIndPlot"),
+                                                             shiny::downloadButton("downloadAfdIndPlot", "Télécharger projection")
+                                                         )
+                                                     )
+                                              ),
+                                              shiny::column(12,
+                                                     shiny::div(class = "box box-solid box-primary",
+                                                         shiny::div(class = "box-header with-border",
+                                                             shiny::h4(class = "box-title", "Contribution des variables", style = "color: #fff;")
+                                                         ),
+                                                         shiny::div(class = "box-body",
+                                                             hstat_carre_ui("afdVarPlot"),
+                                                             shiny::downloadButton("downloadAfdVarPlot", "Télécharger contribution")
+                                                         )
+                                                     )
+                                              )
+                                            ),
+                                            shiny::hr(),
+                                        shiny::div(style = "background-color: #e3f2fd; border-left: 4px solid #2196f3; padding: 10px; margin: 10px 0;",
+                                            shiny::h5(style = "margin-top: 0; color: #495057;", shiny::icon("chart-line"), " Sélection des axes à représenter"),
+                                            shiny::fluidRow(
+                                              shiny::column(6,
+                                                     shiny::uiOutput("afdAxisXSelect")
+                                              ),
+                                              shiny::column(6,
+                                                     shiny::uiOutput("afdAxisYSelect")
+                                              )
+                                            ),
+                                            shiny::p(style = "margin: 5px 0 0 0; font-size: 11px; color: #495057; font-style: italic;",
+                                              shiny::icon("info-circle"), " Choisissez les fonctions discriminantes à afficher")
+                                        ),
                                             shiny::div(style="background-color:#f4f6f8;border-left:4px solid #3c8dbc;padding:10px;margin-bottom:10px;",
                                               shiny::h5(style="margin-top:0;color:#495057;", shiny::icon("sliders-h"), " Taille des éléments"),
                                               shiny::fluidRow(
@@ -1750,31 +1773,6 @@ ui <- shinydashboard::dashboardPage(
                                                                class = "btn-success", style = "margin: 5px;"),
                                                 shiny::downloadButton("downloadAfdDataCsv", "Télécharger données (CSV)", 
                                                                class = "btn-success", style = "margin: 5px;")
-                                            ),
-                                            shiny::hr(),
-                                            shiny::fluidRow(
-                                              shiny::column(12,
-                                                     shiny::div(class = "box box-solid box-primary",
-                                                         shiny::div(class = "box-header with-border",
-                                                             shiny::h4(class = "box-title", "Projection des individus", style = "color: #fff;")
-                                                         ),
-                                                         shiny::div(class = "box-body",
-                                                             hstat_carre_ui("afdIndPlot"),
-                                                             shiny::downloadButton("downloadAfdIndPlot", "Télécharger projection")
-                                                         )
-                                                     )
-                                              ),
-                                              shiny::column(12,
-                                                     shiny::div(class = "box box-solid box-primary",
-                                                         shiny::div(class = "box-header with-border",
-                                                             shiny::h4(class = "box-title", "Contribution des variables", style = "color: #fff;")
-                                                         ),
-                                                         shiny::div(class = "box-body",
-                                                             hstat_carre_ui("afdVarPlot"),
-                                                             shiny::downloadButton("downloadAfdVarPlot", "Télécharger contribution")
-                                                         )
-                                                     )
-                                              )
                                             ),
                       ),
                       shiny::tabPanel(

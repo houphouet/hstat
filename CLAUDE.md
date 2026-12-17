@@ -14059,3 +14059,88 @@ Piège rencontré : un nom d'aide `.hstat_col_apres` existait déjà
 (`R/utils.R`, autre signature) ; le second l'aurait remplacé au chargement et
 fait échouer ses appelants sur « argument "valeurs" is missing ». Chercher le
 nom avant d'en créer un.
+
+## MANOVA : interactions choisies, résultats en data frame ; options des graphiques sous la figure (1.88.0)
+
+Demandé à l'écran : « Dans le MANOVA, il faut prendre en compte les
+interactions », « Mets les résultats du manova dans un data frame », et mettre
+les options des graphiques sous le graphique dans l'Exploration et l'analyse
+multivariée.
+
+### MANOVA et PERMANOVA
+
+Elles lisaient la case « Inclure les interactions (ANOVA/Scheirer-Ray-Hare) »,
+décochée par défaut : la MANOVA tournait donc **sans interaction** sauf à
+cocher une case qui ne la nommait pas. « Interactions de la MANOVA et de la
+PERMANOVA » (`manovaInteractions`) reprend `HSTAT_RM_INTERACTIONS` — plan
+complet (défaut), ordre 2, effets principaux seuls — et la formule passe par
+`hstat_rm_termes()`, comme les mesures répétées.
+
+| Fonction (`R/utils.R`) | Rôle |
+|---|---|
+| `hstat_manova_ajuster()` | formule, ajustement, refus nommé, note des cellules vides |
+| `hstat_manova_tableau()` | data frame long : une ligne par effet et par statistique (Pillai, Wilks, Hotelling-Lawley, Roy), valeur, F approché, **ses** ddl, p, verdict |
+| `hstat_manova_univariees()` | ANOVA univariées de suivi : une ligne par réponse et par effet (ddl, SC, CM, F, p) |
+| `hstat_manova_nom_effet()` | retire les accents graves que `summary.manova` met autour d'un nom non syntaxique |
+
+Quatre décisions, chacune testée :
+
+1. **Les ddl du tableau long sont ceux du F approché de chaque statistique**
+   (`num Df`, `den Df`) : le tableau large d'avant écrivait les ddl du modèle,
+   identiques pour les quatre tests alors que Wilks ou Roy n'ont pas le même
+   dénominateur. Le test exige des ddl différents entre Pillai et Wilks.
+2. **Un plan sans répétition est refusé et nommé** : `summary.manova` levait
+   « No error degrees of freedom » (ou « residuals have rank… »), non traduit.
+   Le refus propose « Effets principaux seuls ».
+3. **Une cellule vide est nommée** : la MANOVA réduit en silence les ddl de
+   l'interaction qui la croise.
+4. **Un réglage inconnu retombe sur le plan complet**, pas sur l'absence
+   d'interaction.
+
+Les deux data frames s'affichent dans « Détails techniques » de la boîte
+MANOVA et partent au classeur (feuilles `MANOVA` et `ANOVA_univariees`). Le
+tableau large (`manovaParamResults`) reste : les diagnostics et les effets
+simples le lisent.
+
+### Les options des graphiques sous la figure
+
+- **Exploration** : dans « Distribution des Variables » et « Analyse des
+  Valeurs Manquantes », le graphique vient juste sous le choix de la variable,
+  puis les options graphiques, le kit de mise en forme et l'export.
+- **Analyses du catalogue multivarié** : la boîte « Options d'affichage des
+  graphiques » quitte les réglages du haut (`mv_<clé>_controls`) pour
+  `mv_<clé>_gopts`, rendu sous la figure dans l'onglet « Graphique ». Les
+  identifiants des réglages ne changent pas. La sortie est rendue même cachée
+  (`suspendWhenHidden = FALSE`) : l'analyse lancée avant d'ouvrir l'onglet
+  lit déjà les réglages.
+- **ACP, HCPC, AFD** : la figure ouvre l'onglet « Graphiques », et ses réglages
+  (type de visualisation, coloration, source des étiquettes ; axes, tailles)
+  la suivent. Les sorties d'étiquettes et d'axes déplacées dans l'onglet sont
+  rendues même cachées, pour la même raison.
+
+Le test lit l'interface de l'Exploration rendue, le corps des `_controls` et
+l'ordre de `UX.R` ; il échoue sur l'ancienne disposition (huit assertions).
+
+### Les derniers réglages d'affichage, et l'interaction du post-hoc multivarié (1.88.1)
+
+Redemandé à l'écran. Trois réglages d'affichage restaient au-dessus de leur
+figure : le type de graphique de l'AFE (`mv_efa_plot`, rendu désormais avec
+les options sous la figure), l'axe du graphique des contributions de l'ACP
+(`pcaCTRAxisSelect`) et la source des étiquettes de la HCPC
+(`hcpcLabelSourceSelect`, avec la sélection des axes). Les deux derniers sont
+rendus même cachés.
+
+Le post-hoc multivarié (comparaisons multiples) ne comparait les cellules
+croisées que si « Activer l'analyse des interactions » était cochée. Il les
+compare désormais dès deux facteurs, sauf si « Effets principaux seuls » est
+choisi pour la MANOVA : un seul réglage décide de l'interaction pour le test et
+pour son post-hoc. Le test vérifie les deux sens.
+
+#### Un réglage ne porte pas l'identifiant de sa figure (1.88.2)
+
+Le type de graphique de l'AFE s'appelait `mv_efa_plot`, comme la figure
+(`output$mv_efa_plot`). Le doublon d'identifiant existait déjà ; le
+déplacement sous la figure l'a rendu visible au navigateur, où
+`getElementById` rendait la figure au lieu du sélecteur. Le réglage devient
+`mv_efa_plottype`, comme les `_plottype` des analyses factorielles, et un test
+barre tout `*Input("mv_<clé>_plot")`.
