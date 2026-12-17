@@ -1158,8 +1158,8 @@ ui <- shinydashboard::dashboardPage(
                                                shiny::icon("percentage"), " Contributions absolues (CTR) des variables"),
                                             shiny::p(style = "font-size: 11px; color: #666; font-style: italic;",
                                               "Seuil théorique = 100% / nb variables. Les variables au-dessus du seuil (en vert) structurent principalement l'axe."),
-                                            shiny::uiOutput("pcaCTRAxisSelect"),
                                             hstat_carre_ui("pcaCTRPlot"),
+                                            shiny::uiOutput("pcaCTRAxisSelect"),
                                             hstat_mv_forme_ui("pcaCTR", "Apparence du graphique CTR"),
                                             shiny::fluidRow(
                                               shiny::column(12, hstat_format_input("pcaCTR_format", "Format :")),
@@ -1254,7 +1254,7 @@ ui <- shinydashboard::dashboardPage(
                                         ),
                     
                                         shiny::fluidRow(
-                                          shiny::column(4,
+                                          shiny::column(6,
                                                  shiny::radioButtons("hcpcNbMethode", "Nombre de groupes :",
                                                                      choices = c("Nombre choisi" = "fixe",
                                                                                  "Méthode de Ward (saut d'inertie)" = "ward"),
@@ -1271,15 +1271,12 @@ ui <- shinydashboard::dashboardPage(
                                                  shiny::checkboxInput("hcpcConsol", "Consolider les classes par k-means", value = FALSE),
                                                  shiny::tags$small(class = "text-muted", "La consolidation déplace des individus après la coupe de l'arbre : le dendrogramme montre alors les groupes d'avant, et la carte ceux d'après.")
                                           ),
-                                          shiny::column(4,
+                                          shiny::column(6,
                                                  shiny::checkboxInput("hcpcUseMeans", shiny::tagList(shiny::icon("layer-group"), " Classer les moyennes par groupe"), value = FALSE),
                                                  shiny::conditionalPanel(
                                                    condition = "input.hcpcUseMeans == true",
                                                    shiny::uiOutput("hcpcMeansGroupSelect")
                                                  )
-                                          ),
-                                          shiny::column(4,
-                                                 shiny::uiOutput("hcpcLabelSourceSelect")
                                           )
                                         ),
                                         shiny::fluidRow(
@@ -1342,6 +1339,7 @@ ui <- shinydashboard::dashboardPage(
                                             shiny::hr(),
                                         shiny::div(style = "background-color: #e8f5e9; border-left: 4px solid #4caf50; padding: 10px; margin: 10px 0;",
                                             shiny::h5(style = "margin-top: 0; color: #2e7d32;", shiny::icon("chart-line"), " Sélection des axes à représenter"),
+                                            shiny::uiOutput("hcpcLabelSourceSelect"),
                                             shiny::fluidRow(
                                               shiny::column(6,
                                                      shiny::uiOutput("hcpcAxisXSelect")

@@ -30042,4 +30042,39 @@ test_that("les options des graphiques se placent sous le graphique (exploration,
   avant('hstat_carre_ui("afdIndPlot")', 'shiny::uiOutput("afdAxisXSelect")')
   avant('hstat_carre_ui("afdVarPlot")', '"afdPointSize"')
   avant('shiny::actionButton("afdRun"', 'hstat_carre_ui("afdIndPlot")')
+  avant('hstat_carre_ui("pcaCTRPlot")', 'shiny::uiOutput("pcaCTRAxisSelect")')
+  avant('hstat_carre_ui("hcpcClusterPlot")', 'shiny::uiOutput("hcpcLabelSourceSelect")')
+  # Le type de figure de l'AFE n'est plus parmi les reglages de l'analyse.
+  efa <- ctrl[grepl("mv_efa_controls", ctrl, fixed = TRUE)]
+  expect_length(efa, 1L)
+  expect_false(grepl("mv_efa_plot", efa, fixed = TRUE))
+  expect_true(grepl('shiny::selectInput("mv_efa_plot"', srv, fixed = TRUE))
+})
+
+test_that("le post-hoc multivarie compare les cellules croisees selon le reglage MANOVA", {
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("vegan")
+  old <- options(rgl.useNULL = TRUE); on.exit(options(old), add = TRUE)
+  set.seed(5)
+  d <- expand.grid(A = c("a1", "a2"), B = c("b1", "b2"), r = 1:6, stringsAsFactors = FALSE)
+  d$y1 <- stats::rnorm(nrow(d)) + (d$A == "a2") * (d$B == "b2") * 3
+  d$y2 <- stats::rnorm(nrow(d))
+  inter <- function(reglage) {
+    v <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+    out <- "non lu"
+    shiny::testServer(mod_tests_server, args = list(values = v), {
+      vider <- function() try(session$flushReact(), silent = TRUE)
+      session$setInputs(multiResponse = c("y1", "y2"), multiFactor = c("A", "B"),
+                        testType = "param", multiTest = "bonferroni",
+                        multiParamAdjust = "none", posthocInteraction = FALSE,
+                        posthocMultivariate = TRUE, manovaInteractions = reglage); vider()
+      session$setInputs(runMultiple = 1); vider()
+      out <<- values$manovaInteractionPostHoc
+    })
+    out
+  }
+  r <- inter("complet")
+  expect_false(is.null(r))
+  expect_setequal(r$factors, c("A", "B"))
+  expect_null(inter("aucune"))
 })

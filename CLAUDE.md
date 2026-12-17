@@ -14120,3 +14120,18 @@ simples le lisent.
 
 Le test lit l'interface de l'Exploration rendue, le corps des `_controls` et
 l'ordre de `UX.R` ; il échoue sur l'ancienne disposition (huit assertions).
+
+### Les derniers réglages d'affichage, et l'interaction du post-hoc multivarié (1.88.1)
+
+Redemandé à l'écran. Trois réglages d'affichage restaient au-dessus de leur
+figure : le type de graphique de l'AFE (`mv_efa_plot`, rendu désormais avec
+les options sous la figure), l'axe du graphique des contributions de l'ACP
+(`pcaCTRAxisSelect`) et la source des étiquettes de la HCPC
+(`hcpcLabelSourceSelect`, avec la sélection des axes). Les deux derniers sont
+rendus même cachés.
+
+Le post-hoc multivarié (comparaisons multiples) ne comparait les cellules
+croisées que si « Activer l'analyse des interactions » était cochée. Il les
+compare désormais dès deux facteurs, sauf si « Effets principaux seuls » est
+choisi pour la MANOVA : un seul réglage décide de l'interaction pour le test et
+pour son post-hoc. Le test vérifie les deux sens.

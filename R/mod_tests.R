@@ -979,7 +979,9 @@ mod_posthoc_ui <- function(id) {
                                         value = FALSE),
                           shiny::tags$small(style = "color:#0e6655;",
                                      shiny::icon("info-circle"),
-                                     " Décoché par défaut. Cette analyse (permutations) ne se lance PAS automatiquement avec le post-hoc ANOVA ; cochez-la seulement si vous voulez les comparaisons multivariées (nécessite >= 2 variables réponses).")
+                                     " Décoché par défaut. Cette analyse (permutations) ne se lance PAS automatiquement avec le post-hoc ANOVA ; cochez-la seulement si vous voulez les comparaisons multivariées (nécessite >= 2 variables réponses).",
+                                     shiny::tags$br(),
+                                     tr("Avec deux facteurs ou plus, les combinaisons de modalités (interaction) sont comparées aussi, sauf si « Effets principaux seuls » est choisi dans « Interactions de la MANOVA et de la PERMANOVA »."))
                       ),
                     
                       shiny::hr(),
@@ -7477,8 +7479,11 @@ mod_tests_server <- function(id, values) {
       # comparer les cellules croisees (combinaisons de niveaux) pour apprecier
       # simultanement le facteur fixe et le facteur evalue.
       values$manovaInteractionPostHoc <- NULL
-      if (isTRUE(input$posthocMultivariate) &&
-          isTRUE(input$posthocInteraction) && length(input$multiFactor) >= 2) {
+      # La MANOVA porte ses interactions : les cellules croisees se comparent
+      # aussi, sauf si l'on a demande « Effets principaux seuls ».
+      inter_mv <- as.character(input$manovaInteractions %||% "complet")[1]
+      if (isTRUE(input$posthocMultivariate) && length(input$multiFactor) >= 2 &&
+          (isTRUE(input$posthocInteraction) || !identical(inter_mv, "aucune"))) {
         inter_letters <- tryCatch(
           build_letters_interaction(df_mvg, input$multiResponse, input$multiFactor,
                                     parametric = is_param),

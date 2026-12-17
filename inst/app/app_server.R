@@ -5869,21 +5869,17 @@ server <- function(input, output, session) {
       mv_opt_box(shiny::h5(shiny::icon("chart-line"), " Variables numériques"),
         mv_pick_num("mv_efa_vars", "Variables observées :")),
       shiny::fluidRow(
-        shiny::column(3, shiny::numericInput("mv_efa_nf", shiny::tagList(shiny::icon("hashtag"), " Nombre de facteurs :"),
+        shiny::column(4, shiny::numericInput("mv_efa_nf", shiny::tagList(shiny::icon("hashtag"), " Nombre de facteurs :"),
                                value = 2, min = 1, max = 15)),
-        shiny::column(3, shiny::selectInput("mv_efa_rot", shiny::tagList(shiny::icon("sync-alt"), " Rotation :"),
+        shiny::column(4, shiny::selectInput("mv_efa_rot", shiny::tagList(shiny::icon("sync-alt"), " Rotation :"),
                               choices = c("Varimax (orthogonale)" = "varimax",
                                           "Oblimin (oblique)" = "oblimin",
                                           "Promax (oblique)" = "promax",
                                           "Aucune" = "none"), selected = "varimax")),
-        shiny::column(3, shiny::selectInput("mv_efa_fm", shiny::tagList(shiny::icon("cogs"), " Extraction :"),
+        shiny::column(4, shiny::selectInput("mv_efa_fm", shiny::tagList(shiny::icon("cogs"), " Extraction :"),
                               choices = c("Maximum de vraisemblance" = "ml",
                                           "Axes principaux" = "pa",
-                                          "Moindres carres" = "minres"), selected = "ml")),
-        shiny::column(3, shiny::selectInput("mv_efa_plot", shiny::tagList(shiny::icon("project-diagram"), " Graphique :"),
-                              choices = c("Carte des saturations" = "heat",
-                                          "Diagramme des variables latentes" = "path"),
-                              selected = "heat"))))
+                                          "Moindres carres" = "minres"), selected = "ml"))))
   })
 
   output$mv_cfa_controls <- shiny::renderUI({
@@ -6158,12 +6154,21 @@ server <- function(input, output, session) {
     id <- paste0(pfx, "_gopts")
     output[[id]] <- shiny::renderUI({
       shiny::req(mv_data())
-      if (pfx %in% mv_gopts_factoriels) mv_viz_options_ui(pfx) else mv_disp_box(pfx)
+      if (pfx %in% mv_gopts_factoriels) return(mv_viz_options_ui(pfx))
+      # Le type de figure de l'AFE est un reglage d'affichage : il vit avec elle.
+      if (identical(pfx, "mv_efa"))
+        return(shiny::tagList(
+          shiny::selectInput("mv_efa_plot", shiny::tagList(shiny::icon("project-diagram"), " Graphique :"),
+                             choices = c("Carte des saturations" = "heat",
+                                         "Diagramme des variables latentes" = "path"),
+                             selected = "heat"),
+          mv_disp_box(pfx)))
+      mv_disp_box(pfx)
     })
     shiny::outputOptions(output, id, suspendWhenHidden = FALSE)
   })
-  for (.o in c("pcaLabelSourceSelect", "hcpcAxisXSelect", "hcpcAxisYSelect",
-               "afdAxisXSelect", "afdAxisYSelect"))
+  for (.o in c("pcaLabelSourceSelect", "pcaCTRAxisSelect", "hcpcLabelSourceSelect",
+               "hcpcAxisXSelect", "hcpcAxisYSelect", "afdAxisXSelect", "afdAxisYSelect"))
     shiny::outputOptions(output, .o, suspendWhenHidden = FALSE)
 
   # VERIFICATION DES CONDITIONS
