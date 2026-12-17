@@ -30047,8 +30047,11 @@ test_that("les options des graphiques se placent sous le graphique (exploration,
   # Le type de figure de l'AFE n'est plus parmi les reglages de l'analyse.
   efa <- ctrl[grepl("mv_efa_controls", ctrl, fixed = TRUE)]
   expect_length(efa, 1L)
-  expect_false(grepl("mv_efa_plot", efa, fixed = TRUE))
-  expect_true(grepl('shiny::selectInput("mv_efa_plot"', srv, fixed = TRUE))
+  expect_false(grepl("mv_efa_plottype", efa, fixed = TRUE))
+  expect_true(grepl('shiny::selectInput("mv_efa_plottype"', srv, fixed = TRUE))
+  # Un reglage ne porte jamais l'identifiant de la figure qu'il regle.
+  expect_false(grepl('Input[(]"mv_[a-z]+_plot"', srv))
+  expect_true(grepl("input$mv_efa_plottype", srv, fixed = TRUE))
 })
 
 test_that("le post-hoc multivarie compare les cellules croisees selon le reglage MANOVA", {

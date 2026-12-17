@@ -6158,7 +6158,7 @@ server <- function(input, output, session) {
       # Le type de figure de l'AFE est un reglage d'affichage : il vit avec elle.
       if (identical(pfx, "mv_efa"))
         return(shiny::tagList(
-          shiny::selectInput("mv_efa_plot", shiny::tagList(shiny::icon("project-diagram"), " Graphique :"),
+          shiny::selectInput("mv_efa_plottype", shiny::tagList(shiny::icon("project-diagram"), " Graphique :"),
                              choices = c("Carte des saturations" = "heat",
                                          "Diagramme des variables latentes" = "path"),
                              selected = "heat"),
@@ -6613,7 +6613,7 @@ server <- function(input, output, session) {
             "", "Saturations :", paste(utils::capture.output(round(load,3)), collapse="\n"),
             "", "Communautés :", paste(utils::capture.output(round(comm,3)), collapse="\n")),
           plotfn = function() {
-            if (identical(input$mv_efa_plot %||% "heat", "path")) {
+            if (identical(input$mv_efa_plottype %||% "heat", "path")) {
               # Diagramme des variables latentes (path diagram).
               thr <- 0.30
               vars_n <- rownames(load); facs_n <- colnames(load)

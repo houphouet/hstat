@@ -14135,3 +14135,12 @@ croisées que si « Activer l'analyse des interactions » était cochée. Il les
 compare désormais dès deux facteurs, sauf si « Effets principaux seuls » est
 choisi pour la MANOVA : un seul réglage décide de l'interaction pour le test et
 pour son post-hoc. Le test vérifie les deux sens.
+
+#### Un réglage ne porte pas l'identifiant de sa figure (1.88.2)
+
+Le type de graphique de l'AFE s'appelait `mv_efa_plot`, comme la figure
+(`output$mv_efa_plot`). Le doublon d'identifiant existait déjà ; le
+déplacement sous la figure l'a rendu visible au navigateur, où
+`getElementById` rendait la figure au lieu du sélecteur. Le réglage devient
+`mv_efa_plottype`, comme les `_plottype` des analyses factorielles, et un test
+barre tout `*Input("mv_<clé>_plot")`.
