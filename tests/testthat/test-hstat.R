@@ -30081,3 +30081,64 @@ test_that("le post-hoc multivarie compare les cellules croisees selon le reglage
   expect_setequal(r$factors, c("A", "B"))
   expect_null(inter("aucune"))
 })
+
+test_that("une coupure du websocket ne ferme pas la fenetre Shiny de RStudio", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  node <- unname(Sys.which("node")); skip_if(!nzchar(node), "node absent")
+  js <- file.path(root, "inst", "app", "www", "hstat-session.js")
+
+  # Shiny poste « disconnected » a la fenetre parente a chaque coupure, et
+  # RStudio ferme alors sa fenetre Shiny : la mise en veille fermait
+  # l'application. Le banc rejoue la coupure telle que shiny.js la fait.
+  banc <- tempfile(fileext = ".js")
+  writeLines(r"---(
+var fs = require("fs"), vm = require("vm");
+var MODE = process.argv[3];
+var postes = [], minuteries = [], gestionnaires = {};
+var parent = { postMessage: function (m) { postes.push(m); } };
+var ctx = {
+  console: console,
+  setTimeout: function (f) { minuteries.push(f); return minuteries.length; },
+  clearTimeout: function () {}, setInterval: function () { return 0; },
+  clearInterval: function () {},
+  sessionStorage: { getItem: function () { return null; }, setItem: function () {} },
+  crypto: { getRandomValues: function (a) { return a; } },
+  document: { hidden: MODE === "cache", body: { appendChild: function () {} },
+    getElementById: function () { return null; },
+    createElement: function () { return { style: {}, setAttribute: function () {},
+      querySelector: function () { return null; } }; },
+    addEventListener: function () {} },
+  addEventListener: function () {}
+};
+ctx.window = ctx; ctx.parent = parent;
+ctx.jQuery = function () { return { on: function (n, f) {
+  (gestionnaires[n] = gestionnaires[n] || []).push(f); } }; };
+var app = { reconnect: function () {}, isConnected: function () { return false; },
+  $notifyDisconnected: function () { parent.postMessage("disconnected", "*"); } };
+ctx.Shiny = { shinyapp: app, addCustomMessageHandler: function () {},
+              setInputValue: function () {} };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(process.argv[2], "utf8"), ctx);
+function emettre(n) { (gestionnaires[n] || []).forEach(function (f) { f({}); }); }
+emettre("shiny:connected");
+app.$notifyDisconnected();          // ce que fait socket.onclose
+emettre("shiny:disconnected");
+var apres_coupure = postes.length;
+for (var i = 0; i < 11; i++) { var f = minuteries.shift(); if (f) f(); }
+var apres_12 = postes.length;
+var f2 = minuteries.shift(); if (f2) f2();
+console.log(JSON.stringify({ apres_coupure: apres_coupure, apres_12: apres_12,
+                             apres_13: postes.length }));
+)---", banc)
+  lancer <- function(mode) jsonlite::fromJSON(
+    system2(node, c(banc, js, mode), stdout = TRUE))
+  v <- lancer("visible")
+  # La coupure ne ferme rien : la reprise a sa chance.
+  expect_identical(v$apres_coupure, 0L)
+  # Douze essais visibles sans reponse : l'application est arretee, RStudio
+  # peut fermer sa fenetre, une seule fois.
+  expect_identical(v$apres_12, 1L)
+  expect_identical(v$apres_13, 1L)
+  # Page cachee (veille, fenetre en arriere-plan) : on ne renonce jamais.
+  expect_identical(lancer("cache")$apres_12, 0L)
+})

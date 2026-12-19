@@ -14144,3 +14144,31 @@ déplacement sous la figure l'a rendu visible au navigateur, où
 `getElementById` rendait la figure au lieu du sélecteur. Le réglage devient
 `mv_efa_plottype`, comme les `_plottype` des analyses factorielles, et un test
 barre tout `*Input("mv_<clé>_plot")`.
+
+## La fenêtre Shiny de RStudio ne se ferme plus à la mise en veille (1.88.3)
+
+Signalé à l'écran : la fenêtre Shiny se fermait quand l'ordinateur passait en
+veille ou en veille prolongée. La reprise de session (bandeau, `allowReconnect`,
+dépôt de l'état) n'avait pas le temps de jouer : à chaque fermeture du websocket,
+`shiny.js` appelle `$notifyDisconnected()`, qui envoie `"disconnected"` à la
+fenêtre parente (`window.parent.postMessage`), et **RStudio ferme alors sa fenêtre
+Shiny** (ou vide le volet Viewer). La veille coupe le websocket : la fenêtre
+partait avant le moindre essai de reconnexion.
+
+`hstat-session.js` remplace `$notifyDisconnected` de l'instance `Shiny.shinyapp`
+par une fonction qui ne fait rien (`retenirNotification()`, posée dès que l'objet
+existe et à chaque `shiny:connected`). Le message n'est envoyé au parent
+(`abandonner()`) qu'après `ECHECS_ABANDON` (12) essais faits **page visible**,
+soit environ trois minutes et demie : le serveur a alors été arrêté, et RStudio
+peut fermer sa fenêtre comme avant. Une page cachée ne compte pas ses essais :
+pendant la veille, les minuteries sont suspendues et le processus R attend.
+
+Mesuré au navigateur, l'application chargée dans un cadre comme le fait RStudio,
+puis le websocket fermé : l'ancien script envoie `"disconnected"` au parent, le
+nouveau n'envoie rien, et la session se reconnecte (« Connexion rétablie »). Le
+test exécute le script sous `node` et rejoue la coupure telle que `shiny.js` la
+fait ; il échoue quand on retire la retenue.
+
+Ce qui reste hors de portée : si c'est **le processus R** qui s'arrête (RStudio
+fermé, session R redémarrée), la fenêtre ne peut pas revenir — c'est le serveur
+qui disparaît, pas la connexion.
