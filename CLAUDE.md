@@ -14172,3 +14172,29 @@ fait ; il échoue quand on retire la retenue.
 Ce qui reste hors de portée : si c'est **le processus R** qui s'arrête (RStudio
 fermé, session R redémarrée), la fenêtre ne peut pas revenir — c'est le serveur
 qui disparaît, pas la connexion.
+
+## Une seule case « Inclure les interactions » pour toutes les analyses (1.89.0)
+
+Demandé à l'écran : « Inclure les interactions (ANOVA/Scheirer-Ray-Hare) » et
+« Interactions de la MANOVA et de la PERMANOVA » ne font plus qu'un. La case
+« Inclure les interactions » (`interaction`, décochée par défaut) décide des
+interactions de toutes les analyses à plusieurs facteurs : ANOVA,
+Scheirer-Ray-Hare, modèles (généralisés) mixtes, mesures répétées, MANOVA,
+PERMANOVA, et les cellules croisées du post-hoc multivarié. `.inter_mode()`
+(`mod_tests_server`) la traduit en `"complet"` ou `"aucune"` pour
+`hstat_rm_termes()`.
+
+Partis avec elle : le sélecteur `manovaInteractions` et celui des mesures
+répétées, `rmInteractions` — trois réglages pour un même trait, c'est le
+second qui ment. Le choix « interactions d'ordre 2 seulement » n'est plus
+offert dans l'interface ; `HSTAT_RM_INTERACTIONS` et `hstat_rm_termes()` le
+gardent. L'ART-ANOVA inclut toujours toutes les interactions (ARTool refuse un
+modèle additif), et le moteur afex aussi : l'aide sous la case et la
+notification le disent.
+
+Conséquence assumée : la case étant décochée par défaut, la MANOVA, la
+PERMANOVA et les mesures répétées partent désormais sans interaction ; on la
+coche pour les avoir. Le test lance la MANOVA, la PERMANOVA, les mesures
+répétées et le post-hoc multivarié case cochée puis décochée, et deux
+mutations (mesures répétées ou PERMANOVA qui ignorent la case) le font
+échouer.

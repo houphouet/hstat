@@ -24537,7 +24537,7 @@ test_that("le module teste les interactions et publie effets simples et graphiqu
     values$filteredData <- d
     session$setInputs(responseVar = "Y", factorVar = "Temps", rmSubject = "Sujet",
                       rmWithin = c("Temps", "Dose"), rmBetween = "Groupe",
-                      rmEngine = "mixed", rmInteractions = "complet",
+                      rmEngine = "mixed", interaction = TRUE,
                       rmPostHocAdjust = "holm")
     session$setInputs(testRMAnova = 1)
     r <- values$testResultsDF
@@ -24545,13 +24545,9 @@ test_that("le module teste les interactions et publie effets simples et graphiqu
     expect_true("Effet simple" %in% values$rmPostHocData$Role)
     expect_false(is.null(values$rmInteractionData))
     expect_true(length(values$rmPostHocNotes) >= 1)
-    # Ordre 2 : l'interaction triple quitte la table.
-    session$setInputs(rmInteractions = "ordre2", testRMAnova = 2)
-    f <- gsub("`", "", values$testResultsDF$Facteur)
-    expect_true("Temps:Dose" %in% f)
-    expect_false("Temps:Dose:Groupe" %in% f)
-    # Effets principaux seuls : ni interaction, ni effet simple, ni graphique.
-    session$setInputs(rmInteractions = "aucune", testRMAnova = 3)
+    # « Inclure les interactions » décoché : ni interaction, ni effet simple,
+    # ni graphique.
+    session$setInputs(interaction = FALSE, testRMAnova = 2)
     expect_false(any(grepl(":", values$testResultsDF$Facteur)))
     expect_false("Effet simple" %in% values$rmPostHocData$Role)
     expect_null(values$rmInteractionData)
@@ -29991,17 +29987,19 @@ test_that("MANOVA et PERMANOVA du module lisent le reglage des interactions", {
   vals$data <- df; vals$filteredData <- df
   shiny::testServer(mod_tests_server, args = list(values = vals), {
     session$setInputs(responseVar = c("y1", "y2"), factorVar = c("A", "B"),
-                      interaction = FALSE)
+                      interaction = TRUE)
     session$setInputs(testMANOVA = 1)
     expect_true("A:B" %in% values$manovaParamResults$Effet)
     expect_s3_class(values$manovaTableau, "data.frame")
     expect_true("A:B" %in% values$manovaTableau$Effet)
     expect_true("A:B" %in% values$manovaUnivariees$Effet)
-    session$setInputs(manovaInteractions = "aucune", testMANOVA = 2)
+    session$setInputs(interaction = FALSE, testMANOVA = 2)
     expect_false("A:B" %in% values$manovaParamResults$Effet)
     skip_if_not_installed("vegan")
-    session$setInputs(manovaInteractions = "complet", testPERMANOVA = 1)
+    session$setInputs(interaction = TRUE, testPERMANOVA = 1)
     expect_true("A:B" %in% values$manovaPermanovaResults$Effet)
+    session$setInputs(interaction = FALSE, testPERMANOVA = 2)
+    expect_false("A:B" %in% values$manovaPermanovaResults$Effet)
     expect_null(values$manovaTableau)
   })
 })
@@ -30070,16 +30068,16 @@ test_that("le post-hoc multivarie compare les cellules croisees selon le reglage
       session$setInputs(multiResponse = c("y1", "y2"), multiFactor = c("A", "B"),
                         testType = "param", multiTest = "bonferroni",
                         multiParamAdjust = "none", posthocInteraction = FALSE,
-                        posthocMultivariate = TRUE, manovaInteractions = reglage); vider()
+                        posthocMultivariate = TRUE, interaction = reglage); vider()
       session$setInputs(runMultiple = 1); vider()
       out <<- values$manovaInteractionPostHoc
     })
     out
   }
-  r <- inter("complet")
+  r <- inter(TRUE)
   expect_false(is.null(r))
   expect_setequal(r$factors, c("A", "B"))
-  expect_null(inter("aucune"))
+  expect_null(inter(FALSE))
 })
 
 test_that("une coupure du websocket ne ferme pas la fenetre Shiny de RStudio", {
@@ -30141,4 +30139,39 @@ console.log(JSON.stringify({ apres_coupure: apres_coupure, apres_12: apres_12,
   expect_identical(v$apres_13, 1L)
   # Page cachee (veille, fenetre en arriere-plan) : on ne renonce jamais.
   expect_identical(lancer("cache")$apres_12, 0L)
+})
+
+test_that("une seule case « Inclure les interactions » pour toutes les analyses", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  src <- paste(readLines(.hstat_module_path("mod_tests.R"), warn = FALSE,
+                         encoding = "UTF-8"), collapse = "\n")
+  html <- as.character(mod_tests_ui("tests"))
+  # Plus de second ni de troisieme reglage d'interaction.
+  expect_false(grepl("manovaInteractions|rmInteractions", src))
+  expect_false(grepl("tests-manovaInteractions|tests-rmInteractions", html, fixed = FALSE))
+  expect_true(grepl("Inclure les interactions<", html, fixed = TRUE))
+  expect_false(grepl("Inclure les interactions (ANOVA", html, fixed = TRUE))
+  # MANOVA, PERMANOVA et mesures repetees lisent la meme case.
+  expect_gte(lengths(regmatches(src, gregexpr(".inter_mode()", src, fixed = TRUE))), 3L)
+  expect_true(grepl('.inter_mode <- function() if (isTRUE(input$interaction)) "complet" else "aucune"',
+                    src, fixed = TRUE))
+
+  # Mesures repetees : la case pose l'interaction, decochee elle la retire.
+  skip_if_not_installed("lmerTest")
+  set.seed(11)
+  d <- expand.grid(S = paste0("s", 1:8), P = c("p1", "p2", "p3"),
+                   stringsAsFactors = FALSE)
+  d$T <- ifelse(d$S %in% paste0("s", 1:4), "t1", "t2")
+  d$y <- stats::rnorm(nrow(d)) + (d$P == "p3") * (d$T == "t2") * 3
+  v <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    session$setInputs(responseVar = "y", rmSubject = "S", rmWithin = "P",
+                      rmBetween = "T", rmEngine = "mixed", interaction = TRUE)
+    session$setInputs(testRMAnova = 1)
+    avec <- paste(capture.output(print(values$testResultsDF)), collapse = "\n")
+    session$setInputs(interaction = FALSE, testRMAnova = 2)
+    sans <- paste(capture.output(print(values$testResultsDF)), collapse = "\n")
+    expect_true(grepl("P:T|T:P", avec))
+    expect_false(grepl("P:T|T:P", sans))
+  })
 })
