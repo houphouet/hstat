@@ -25221,7 +25221,7 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   d <- rbind(ligne("V1", TRUE), ligne("V2", TRUE))
   et <- hstat_posthoc_synthese(d, "ecart_type", 2)$A
   es <- hstat_posthoc_synthese(d, "erreur_type", 2)$A
-  expect_equal(et$A, c(paste0("A", 1:5), "CV (%)", "ddl", "F", "N", "P"))
+  expect_equal(et$A, c(paste0("A", 1:5), "CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P"))
   expect_equal(names(et), c("A", "V1", "V2"))
   # La dispersion change, la moyenne et le groupe non.
   expect_match(et$V1[1], "^[0-9.]+ ± [0-9.]+ a$")
@@ -25231,17 +25231,19 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   expect_false(grepl("NA", et$V1[4]))
   # Les quatre lignes du test, lues sur l'ANOVA elle-meme.
   a <- summary(stats::aov(V1 ~ A, df))[[1]]
-  expect_equal(et$V1[7], paste0(a$Df[1], " ; ", a$Df[2]))
-  expect_equal(et$V1[8], formatC(a[["F value"]][1], format = "f", digits = 2))
-  expect_equal(et$V1[9], "20")
-  expect_equal(et$V1[10], if (a[["Pr(>F)"]][1] < 0.001) "< 0.001" else
+  # Une ligne par degre de liberte : l'effet, puis le residuel.
+  expect_equal(et$V1[7], as.character(a$Df[1]))
+  expect_equal(et$V1[8], as.character(a$Df[2]))
+  expect_equal(et$V1[9], formatC(a[["F value"]][1], format = "f", digits = 2))
+  expect_equal(et$V1[10], "20")
+  expect_equal(et$V1[11], if (a[["Pr(>F)"]][1] < 0.001) "< 0.001" else
     formatC(round(a[["Pr(>F)"]][1], 3), format = "f", digits = 3))
   # Le symbole suit le test : Kruskal-Wallis donne H, et deux tests differents
   # font porter son symbole a chaque case.
   d2 <- rbind(ligne("V1", TRUE), ligne("V2", FALSE))
   t2 <- hstat_posthoc_synthese(d2, "ecart_type", 2)$A
-  expect_equal(t2$A[8], "F / H")
-  expect_match(t2$V2[8], "^H = ")
+  expect_equal(t2$A[9], "F / H")
+  expect_match(t2$V2[9], "^H = ")
   expect_equal(HSTAT_POSTHOC_SYMBOLES[["ANOVA de Welch"]], "W")
   # LES EFFETS SIMPLES ONT LEUR TABLE, apres les effets principaux : leurs
   # modalites vivent sous le facteur TESTE, ecrit avant « | ».
@@ -25258,7 +25260,7 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   fe <- hstat_posthoc_synthese_feuilles(rbind(se, d))$Moyenne_ET_groupe
   expect_equal(names(fe)[-1], c("V1", "V2"))
   expect_true(all(c("A", "A | B=b1") %in% fe[[1]]))
-  expect_equal(nrow(fe), 2 * 11 + 1)
+  expect_equal(nrow(fe), 2 * 12 + 1)
   # LES COLONNES PORTENT LES NOMS EXACTS choisis a l'analyse, a l'ecran comme
   # dans le classeur : espaces, accents et parentheses compris.
   dn <- data.frame(`Traitement fongicide` = c("T1", "T2"), Moyenne = c(1, 2),
@@ -25332,7 +25334,7 @@ test_that("le classeur Excel porte la couleur de chaque groupe, comme l'écran",
     expect_equal(unname(r2[paste(i + 2, 2:3)]), rep(ca[["b"]], 2))
     expect_false(paste(i + 1, 1) %in% names(r2))
   }
-  test <- which(et[[1]] %in% c("CV (%)", "ddl", "F", "N", "P", "A", "A | B=b1")) + 1
+  test <- which(et[[1]] %in% c("CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P", "A", "A | B=b1")) + 1
   expect_false(any(paste(rep(test, each = 3), 1:3) %in% names(r2)))
   # Les memes couleurs dans la feuille de l'erreur-type.
   expect_true(length(remplis(f2, "Moyenne_ES_groupe")) > 0)
@@ -25354,11 +25356,14 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   t1 <- hstat_posthoc_synthese(d, "ecart_type", 2)$G
   # Z n'a pas de ligne de resultat : elle n'entre pas.
   expect_equal(names(t1), c("G", "Y"))
-  expect_equal(t1$G, c("T1", "T2", "CV (%)", "ddl", "t", "N", "P"))
+  expect_equal(t1$G, c("T1", "T2", "CV (%)", "ddl de l'effet", "ddl résiduel", "t", "N", "P"))
+  # Le ddl d'un t est le residuel : la ligne de l'effet reste vide.
+  expect_equal(t1$Y[4], "")
+  expect_true(nzchar(t1$Y[5]))
   # Significatif : la plus grande moyenne prend « a ».
   expect_match(t1$Y[2], " a$"); expect_match(t1$Y[1], " b$")
-  expect_equal(t1$Y[6], "12")
-  expect_equal(t1$Y[5], formatC(unname(tt$statistic), format = "f", digits = 2))
+  expect_equal(t1$Y[7], "12")
+  expect_equal(t1$Y[6], formatC(unname(tt$statistic), format = "f", digits = 2))
   # Non significatif : « a » partout ; non calculable : aucune lettre.
   expect_equal(.hstat_lettres_deux(c(1, 2), 0.4), c("a", "a"))
   expect_true(all(is.na(.hstat_lettres_deux(c(1, 2), NA))))
@@ -25398,8 +25403,8 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   dp <- hstat_synthese_apparie(a, b, c("Avant", "Après"), "Y", tp$statistic,
                                hstat_ddl_fmt(tp$parameter), tp$p.value, "t")
   tp1 <- hstat_posthoc_synthese(dp, "erreur_type", 2)[[1]]
-  expect_equal(tp1[[1]], c("Avant", "Après", "CV (%)", "ddl", "t", "N", "P"))
-  expect_equal(tp1$Y[6], "4")
+  expect_equal(tp1[[1]], c("Avant", "Après", "CV (%)", "ddl de l'effet", "ddl résiduel", "t", "N", "P"))
+  expect_equal(tp1$Y[7], "4")
   expect_match(tp1$Y[1], paste0("^6.50 ± ", formatC(stats::sd(a) / 2, format = "f", digits = 2)))
 
   # Le module pose la synthese pour chaque famille, et la masque quand le
@@ -25434,8 +25439,8 @@ test_that("Module des tests : la synthese suit le test lance, et se masque apres
     t <- hstat_posthoc_synthese(s, "ecart_type", 2)$Traitement
     # Les colonnes portent les noms exacts des variables choisies.
     expect_equal(names(t), c("Traitement", "Rendement", "Hauteur"))
-    expect_equal(t$Traitement[5], "t")
-    expect_equal(t$Rendement[6], "12")
+    expect_equal(t$Traitement[6], "t")
+    expect_equal(t$Rendement[7], "12")
     # Un test qui ne produit pas de synthese la masque : elle ne parle plus
     # de ce qu'on voit.
     session$setInputs(testNormalityRaw = 1)
@@ -25452,11 +25457,11 @@ test_that("Module des tests : la synthese suit le test lance, et se masque apres
                       interaction = FALSE)
     session$setInputs(testANOVA = 1)
     t <- hstat_posthoc_synthese(.synthese_courante(), "ecart_type", 2)$Traitement
-    expect_equal(t$Traitement, c("T1", "T2", "T3", "CV (%)", "ddl", "F", "N", "P"))
+    expect_equal(t$Traitement, c("T1", "T2", "T3", "CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P"))
     a <- summary(stats::aov(Rendement ~ Traitement, d))[[1]]
-    expect_equal(t$Rendement[7], "18")
-    expect_equal(t$Rendement[6], formatC(a[["F value"]][1], format = "f", digits = 2))
-    expect_equal(t$Rendement[5], "2 ; 15")
+    expect_equal(t$Rendement[8], "18")
+    expect_equal(t$Rendement[7], formatC(a[["F value"]][1], format = "f", digits = 2))
+    expect_equal(t$Rendement[5:6], c("2", "15"))
   })
 })
 
@@ -25527,7 +25532,7 @@ test_that("Synthese : le CV (%) de l'essai precede le ddl, le meme sous ET et ES
   d <- hstat_synthese_groupes(df, "Y", "G", res, "F")
   et <- hstat_posthoc_synthese(d, "ecart_type", 3)[[1]]
   es <- hstat_posthoc_synthese(d, "erreur_type", 3)[[1]]
-  expect_equal(et$G[4:5], c("CV (%)", "ddl"))
+  expect_equal(et$G[4:5], c("CV (%)", "ddl de l'effet"))
   # Effectifs INEGAUX : la variance mise en commun (sqrt(CMe)) se distingue
   # alors de la moyenne des ecarts-types, et la moyenne generale ponderee de
   # la moyenne des moyennes.
@@ -30209,7 +30214,13 @@ test_that("milliers separes par une espace, ddl par « ; », taille des valeurs 
   bv <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),
                           "Y", 12, "5, 243.2", 0.01, "F", lettres = FALSE)
   tv <- hstat_posthoc_synthese(bv, "ecart_type", 1)[[1]]
-  expect_true("5 ; 243.2" %in% tv[["Y"]])
+  expect_equal(tv[["Y"]][match(HSTAT_SYNTH_DDL, tv[[1]])], c("5", "243.2"))
+  # Un ddl par ligne, jamais les deux dans la meme case.
+  expect_false(any(grepl(";", tv[["Y"]], fixed = TRUE)))
+  expect_equal(.hstat_synth_ddl_lignes("22", "t"), c("", "22"))
+  expect_equal(.hstat_synth_ddl_lignes(3, "H"), c("3", ""))
+  expect_equal(.hstat_synth_ddl_lignes(NA), c("", ""))
+  expect_true(all(HSTAT_SYNTH_DDL %in% hstat_i18n_load()$fr))
   # 3. La taille des valeurs de la synthese en graphique se regle, et la
   # hauteur de la figure suit.
   b <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),

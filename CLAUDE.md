@@ -14230,3 +14230,20 @@ le font échouer.
 Deux tests de la synthèse attendaient encore « 4, 15 » et « 2, 15 » : ils
 suivent la nouvelle écriture « ; » (1.90.1). Suite complète : 992 tests,
 0 échec.
+
+## Un degré de liberté par ligne dans les synthèses (1.91.0)
+
+Demandé à l'écran : « une ligne pour chaque degré de liberté, ne pas mettre
+les deux valeurs dans la même cellule ». La ligne « ddl » des synthèses
+post-hoc et de tests (écran, figure, classeur) devient deux lignes,
+`HSTAT_SYNTH_DDL` : **« ddl de l'effet »** (numérateur) puis **« ddl
+résiduel »** (dénominateur). `.hstat_synth_ddl_lignes()` coupe le ddl stocké
+sur « ; » (sur la virgule pour un ddl ancien). Un test à un seul ddl le pose
+sur la ligne qui lui revient : le résiduel pour un t (t² = F(1, ddl)), celui
+de l'effet pour H, χ² et Friedman ; l'autre case reste vide. Une table porte
+désormais six lignes de test (`attr(tab, "n_stat") <- 6L`), que lisent le
+rendu HTML et la figure. La synthèse du χ² d'adéquation, qui n'a qu'un ddl,
+garde sa ligne unique.
+
+Les tableaux de résultats gardent leur colonne `ddl` à « ; », que
+l'interprétation et les exports lisent tels quels.

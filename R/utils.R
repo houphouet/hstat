@@ -5264,6 +5264,26 @@ HSTAT_POSTHOC_SYMBOLES <- c("ANOVA" = "F", "ANOVA de Welch" = "W",
 # INTRA-GROUPE mis en commun, rapporte a la moyenne generale.
 HSTAT_SYNTH_CV <- "CV (%)"
 
+# Les deux degres de liberte d'un test vont sur DEUX lignes : celui de
+# l'effet (numerateur) et le residuel (denominateur). Un seul ddl va sur la
+# ligne qui lui revient : le residuel pour un t (t² = F(1, ddl)), celui de
+# l'effet pour H, chi² et Friedman.
+HSTAT_SYNTH_DDL <- c("ddl de l'effet", "ddl résiduel")
+
+.hstat_synth_ddl_lignes <- function(ddl, symbole = NA_character_) {
+  ddl <- as.character(ddl %||% NA)[1]
+  if (is.na(ddl) || !nzchar(trimws(ddl))) return(c("", ""))
+  ddl <- trimws(ddl)
+  # « ; » separe les deux ddl ; une virgule ne le fait que s'il n'y a pas de
+  # point-virgule (ddl ancien, « 5, 243.2 »).
+  morceaux <- trimws(strsplit(ddl, if (grepl(";", ddl, fixed = TRUE)) ";" else ",",
+                              fixed = TRUE)[[1]])
+  morceaux <- morceaux[nzchar(morceaux)]
+  if (length(morceaux) >= 2L) return(morceaux[1:2])
+  if (!length(morceaux)) return(c("", ""))
+  if (identical(as.character(symbole), "t")) c("", morceaux) else c(morceaux, "")
+}
+
 .hstat_synth_cv <- function(sv) {
   m <- suppressWarnings(as.numeric(sv$Moyenne))
   n <- suppressWarnings(as.numeric(sv$N %||% rep(NA_real_, length(m))))
@@ -5333,9 +5353,10 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
     sym_uniq <- unique(sym[!is.na(sym)])
     lab_stat <- if (length(sym_uniq) == 1L) sym_uniq else
       if (length(sym_uniq)) paste(sym_uniq, collapse = " / ") else tr("Statistique")
-    tab <- data.frame(x = c(niv, HSTAT_SYNTH_CV, tr("ddl"), lab_stat, "N", "P"),
+    tab <- data.frame(x = c(niv, HSTAT_SYNTH_CV, tr(HSTAT_SYNTH_DDL), lab_stat, "N", "P"),
                       stringsAsFactors = FALSE, check.names = FALSE)
     names(tab) <- f
+    attr(tab, "n_stat") <- 6L
     # Le groupe de chaque case, a part.
     groupes <- matrix("", length(niv), length(vars))
     for (k in seq_along(vars)) {
@@ -5366,12 +5387,7 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
                                                format = "f", digits = dec_stat) else ""
       if (nzchar(stat_txt) && length(sym_uniq) > 1L && !is.na(sym[k]))
         stat_txt <- paste(sym[k], "=", stat_txt)
-      ddl <- as.character(sv$ddl_global[1] %||% NA)
-      # Les deux ddl se separent par « ; » : « 5, 243.2 » se lirait comme
-      # un nombre a separateur de milliers. Une virgule n'est un separateur
-      # que si la chaine ne porte pas deja de point-virgule.
-      ddl <- if (is.na(ddl)) "" else if (grepl(";", ddl, fixed = TRUE))
-        gsub("\\s*;\\s*", " ; ", trimws(ddl)) else gsub("\\s*,\\s*", " ; ", trimws(ddl))
+      ddl <- .hstat_synth_ddl_lignes(sv$ddl_global[1] %||% NA, sym[k])
       # N est l'effectif DU TEST : la somme des groupes, sauf quand l'appelant
       # le pose (des paires comptent une fois, pas deux).
       n_t <- if ("N_test" %in% names(sv)) suppressWarnings(as.numeric(sv$N_test[1])) else NA
