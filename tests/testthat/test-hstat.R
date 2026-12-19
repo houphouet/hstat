@@ -25382,7 +25382,7 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   da <- hstat_synthese_groupes(dfa, "Y", c("G", "B"), ra, "F", cas_complets = c("G", "B"))
   ta <- hstat_posthoc_synthese(da, "ecart_type", 2)
   expect_equal(names(ta), c("G", "B"))
-  expect_equal(ta$G$Y[6], "8")
+  expect_equal(ta$G$Y[7], "8")
 
   # Comparaison a une norme : l'echantillon, puis la reference seule.
   x <- c(11, 12, 13, 12, 11, 13)
@@ -25392,7 +25392,8 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   tr1 <- hstat_posthoc_synthese(dr, "ecart_type", 2)[[1]]
   expect_equal(tr1$Y[2], "10.00 b")
   expect_match(tr1$Y[1], "^12.00 ± [0-9.]+ a$")
-  expect_equal(tr1$Y[4], "5"); expect_equal(tr1$Y[6], "6")
+  # Le ddl d'un t va sur la ligne du residuel.
+  expect_equal(tr1$Y[4], ""); expect_equal(tr1$Y[5], "5"); expect_equal(tr1$Y[7], "6")
   # TOST : pas de lettre (un p petit y conclut a l'equivalence).
   dt <- hstat_synthese_reference(x, "Y", 10, 2, "5", 0.001, "t", lettres = FALSE)
   expect_true(all(is.na(dt$groups)))

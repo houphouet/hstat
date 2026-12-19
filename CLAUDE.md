@@ -14256,3 +14256,6 @@ classeur, et `ddl_global` des trois classeurs post-hoc (`ddl_global_effet`,
 règle des synthèses (le résiduel pour un t), et un tableau sans aucun couple
 garde sa colonne unique. Le stockage interne (`values$testResultsDF`) garde
 « 2 ; 15 » : la synthèse, l'interprétation et les tailles d'effet le lisent.
+
+Un troisième test de synthèse lisait N et le ddl d'un t à leur ancien rang
+(1.92.1) : il suit les deux lignes de ddl.
