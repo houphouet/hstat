@@ -9,10 +9,42 @@
   var DELAIS       = [1000, 2000, 4000, 8000, 15000, 30000]; // recul progressif
   var PING_MS      = 25000;
 
+  var ECHECS_ABANDON = 12; // essais visibles avant de rendre la fenetre a RStudio
+
   var essai        = 0;
+  var echecs       = 0;
   var minuterie    = null;
   var deconnecte   = false;
   var travailEnCours = false;
+
+  // fenetre Shiny de RStudio
+  // A chaque coupure du websocket, Shiny envoie « disconnected » a la fenetre
+  // parente, et RStudio ferme alors sa fenetre Shiny (ou vide le volet Viewer) :
+  // la mise en veille fermait l'application avant toute reprise. Le message est
+  // retenu tant que la reprise est possible.
+  function retenirNotification() {
+    var app = window.Shiny && Shiny.shinyapp;
+    if (!app) return false;
+    if (!app.__hstatNotifRetenue) {
+      app.$notifyDisconnected = function () { /* differe : voir abandonner() */ };
+      app.__hstatNotifRetenue = true;
+    }
+    return true;
+  }
+  if (!retenirNotification()) {
+    var attenteApp = setInterval(function () {
+      if (retenirNotification()) clearInterval(attenteApp);
+    }, 100);
+  }
+
+  // Le serveur ne repond plus apres de nombreux essais page visible : l'application
+  // a ete arretee. RStudio peut alors fermer sa fenetre, comme avant.
+  function abandonner() {
+    try {
+      if (window.parent && window.parent !== window)
+        window.parent.postMessage("disconnected", "*");
+    } catch (e) { /* sans consequence */ }
+  }
 
   // bandeau
   function bandeau() {
@@ -60,6 +92,10 @@
 
     var delai = DELAIS[Math.min(essai, DELAIS.length - 1)];
     essai += 1;
+    // Seuls comptent les essais faits page visible : pendant la veille, les
+    // minuteries sont suspendues et le serveur, lui, attend.
+    if (!document.hidden) echecs += 1;
+    if (echecs === ECHECS_ABANDON) abandonner();
 
     afficher("<b>Connexion interrompue</b> &mdash; l'application est toujours " +
              "ouverte, votre travail n'est pas perdu. Tentative de reprise en " +
@@ -95,9 +131,11 @@
   });
 
   surEvenementShiny("shiny:connected", function () {
+    retenirNotification();
     var reprise = deconnecte;
     deconnecte = false;
     essai = 0;
+    echecs = 0;
     if (minuterie) { clearTimeout(minuterie); minuterie = null; }
     if (!reprise) { masquer(); return; }
     afficher("<b>Connexion retablie.</b> Vous pouvez reprendre votre travail.",
