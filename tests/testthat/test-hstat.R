@@ -30255,3 +30255,48 @@ test_that("milliers separes par une espace, ddl par « ; », taille des valeurs 
   })
   expect_equal(tailles, c(16 / ggplot2::.pt, 16))
 })
+
+test_that("un tableau de resultats donne a chaque ddl sa colonne", {
+  d <- data.frame(Test = c("ANOVA", "ANOVA", "Test t de Welch"),
+                  Variable = c("a", "b", "c"),
+                  ddl = c("2 ; 15", "2 ; 15.42", "22.3"), p_value = c(0.1, 0.2, 0.3),
+                  stringsAsFactors = FALSE)
+  r <- hstat_ddl_colonnes(d)
+  # Les deux colonnes prennent la place de `ddl`, au meme rang.
+  expect_equal(names(r), c("Test", "Variable", "ddl_effet", "ddl_residuel", "p_value"))
+  expect_equal(r$ddl_effet, c(2, 2, NA))
+  expect_equal(r$ddl_residuel, c(15, 15.42, 22.3))
+  # Un ddl ancien a virgule se coupe aussi.
+  expect_equal(hstat_ddl_colonnes(data.frame(ddl = "5, 243.2"))$ddl_residuel, 243.2)
+  # Un tableau sans aucun couple garde sa colonne unique.
+  expect_identical(hstat_ddl_colonnes(d[3, ]), d[3, ])
+  kw <- data.frame(Test = "Kruskal-Wallis", ddl = c("2 ; 9", "3"))
+  expect_equal(hstat_ddl_colonnes(kw)$ddl_effet, c(2, 3))
+  # Une colonne nommee autrement, celle des post-hoc.
+  ph <- data.frame(Test_global = "ANOVA", ddl_global = "4 ; 20", x = 1)
+  expect_equal(names(hstat_ddl_colonnes(ph, "ddl_global", "Test_global")),
+               c("Test_global", "ddl_global_effet", "ddl_global_residuel", "x"))
+  # Le module passe par elle a l'ecran et dans les classeurs.
+  src <- paste(readLines(.hstat_module_path("mod_tests.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("df  <- hstat_ddl_colonnes(values$testResultsDF)", src, fixed = TRUE))
+  expect_true(grepl('"Résultats" = hstat_ddl_colonnes(values$testResultsDF)', src, fixed = TRUE))
+  expect_equal(lengths(regmatches(src, gregexpr('"ddl_global", "Test_global")', src, fixed = TRUE))), 3L)
+  # L'ANOVA du module rend bien deux ddl, que l'ecran coupe en deux colonnes.
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("car")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(3)
+  dd <- data.frame(Traitement = rep(c("T1", "T2", "T3"), each = 6),
+                   Rendement = stats::rnorm(18, 50, 5), stringsAsFactors = FALSE)
+  v <- shiny::reactiveValues(data = dd, cleanData = dd, filteredData = dd)
+  res <- NULL
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    session$setInputs(responseVar = "Rendement", factorVar = "Traitement",
+                      interaction = FALSE)
+    session$setInputs(testANOVA = 1)
+    res <<- hstat_ddl_colonnes(values$testResultsDF)
+  })
+  a <- summary(stats::aov(Rendement ~ Traitement, dd))[[1]]
+  expect_equal(res$ddl_effet[1], a$Df[1])
+  expect_equal(res$ddl_residuel[1], a$Df[2])
+})

@@ -14245,5 +14245,14 @@ désormais six lignes de test (`attr(tab, "n_stat") <- 6L`), que lisent le
 rendu HTML et la figure. La synthèse du χ² d'adéquation, qui n'a qu'un ddl,
 garde sa ligne unique.
 
-Les tableaux de résultats gardent leur colonne `ddl` à « ; », que
-l'interprétation et les exports lisent tels quels.
+### Et une colonne par ddl dans les tableaux de résultats (1.92.0)
+
+Demandé ensuite : « pour tous les tests qui ont deux ddl, il faut préciser ces
+deux ddl avec une colonne distincte ». `hstat_ddl_colonnes()` remplace, au
+même rang, la colonne `ddl` par `ddl_effet` et `ddl_residuel` dès qu'une ligne
+au moins porte deux ddl : tableau « Résultats des tests » à l'écran et dans le
+classeur, et `ddl_global` des trois classeurs post-hoc (`ddl_global_effet`,
+`ddl_global_residuel`). Les deux colonnes sont numériques. Un ddl seul suit la
+règle des synthèses (le résiduel pour un t), et un tableau sans aucun couple
+garde sa colonne unique. Le stockage interne (`values$testResultsDF`) garde
+« 2 ; 15 » : la synthèse, l'interprétation et les tailles d'effet le lisent.

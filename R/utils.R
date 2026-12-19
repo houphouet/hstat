@@ -5270,6 +5270,33 @@ HSTAT_SYNTH_CV <- "CV (%)"
 # l'effet pour H, chi² et Friedman.
 HSTAT_SYNTH_DDL <- c("ddl de l'effet", "ddl résiduel")
 
+# UN TABLEAU DE RESULTATS donne a chaque ddl sa colonne : quand une ligne au
+# moins porte deux ddl (« 2 ; 15 »), la colonne `col` laisse place a
+# `<col>_effet` et `<col>_residuel`, au meme rang. Un ddl seul va sur la
+# colonne qui lui revient (le residuel pour un t), l'autre case reste vide.
+# Un tableau sans aucun couple garde sa colonne unique.
+hstat_ddl_colonnes <- function(df, col = "ddl", test_col = "Test") {
+  if (!is.data.frame(df) || !col %in% names(df) || !NROW(df)) return(df)
+  x <- as.character(df[[col]])
+  deux <- !is.na(x) & grepl("[;,]", x)
+  if (!any(deux)) return(df)
+  tests <- if (test_col %in% names(df)) as.character(df[[test_col]]) else rep(NA_character_, nrow(df))
+  t_seul <- !is.na(tests) & grepl("(^|[^[:alpha:]])t($|[^[:alpha:]])", tests) &
+    !grepl("ANOVA|Kruskal|Friedman|chi|Levene|Bartlett|Fligner", tests, ignore.case = TRUE)
+  m <- vapply(seq_along(x), function(i)
+    .hstat_synth_ddl_lignes(x[i], if (t_seul[i]) "t" else NA_character_), character(2))
+  num <- function(v) { n <- suppressWarnings(as.numeric(v)); if (all(is.na(n) == (v == ""))) n else v }
+  eff <- num(m[1, ]); res <- num(m[2, ])
+  i <- match(col, names(df))
+  avant <- df[, seq_len(i - 1L), drop = FALSE]
+  apres <- df[, setdiff(seq_along(df), seq_len(i)), drop = FALSE]
+  neuf <- data.frame(eff, res, stringsAsFactors = FALSE)
+  names(neuf) <- paste0(col, c("_effet", "_residuel"))
+  out <- cbind(avant, neuf, apres)
+  rownames(out) <- rownames(df)
+  out
+}
+
 .hstat_synth_ddl_lignes <- function(ddl, symbole = NA_character_) {
   ddl <- as.character(ddl %||% NA)[1]
   if (is.na(ddl) || !nzchar(trimws(ddl))) return(c("", ""))

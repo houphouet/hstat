@@ -5493,7 +5493,7 @@ mod_tests_server <- function(id, values) {
   output$testResultsDF <- DT::renderDT({
     shiny::req(values$testResultsDF)
     
-    df  <- values$testResultsDF
+    df  <- hstat_ddl_colonnes(values$testResultsDF)
     log <- values$transformationLog %||% list()
     
     # Colonne "Transformation" : indique la méthode si la variable est transformée
@@ -6116,7 +6116,7 @@ mod_tests_server <- function(id, values) {
       validation$Homogeneity_p <- sapply(values$homogeneityResults,
                                          function(x) x$`Pr(>F)`[1] %||% NA)
     }
-    hstat_tables_non_vides(c(list("Résultats" = values$testResultsDF,
+    hstat_tables_non_vides(c(list("Résultats" = hstat_ddl_colonnes(values$testResultsDF),
                                   "Validation" = validation),
                              hstat_posthoc_synthese_feuilles(.synthese_courante())))
   }, "resultats_tests", "Tests statistiques")
@@ -9291,7 +9291,8 @@ mod_tests_server <- function(id, values) {
   output$downloadMainEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                                "ddl_global", "Test_global")
     c(list("Effets_principaux" = d_exp[d_exp$Type == "main", ]),
       hstat_posthoc_synthese_feuilles(d[d$Type == "main", ], hstat_dec_affichage(
         input$multiRoundResults, input$multiDecimals)))
@@ -9300,14 +9301,16 @@ mod_tests_server <- function(id, values) {
   output$downloadSimpleEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                            "ddl_global", "Test_global")
     list("Effets_simples" = d[d$Type == "simple_effect", ])
   }, "effets_simples", "Effets simples")
   
   output$downloadAllResults <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                                "ddl_global", "Test_global")
     hstat_tables_non_vides(c(list(
       "Effets_principaux" = d_exp[d_exp$Type == "main", ],
       "Effets_simples"    = d_exp[d_exp$Type == "simple_effect", ]),
