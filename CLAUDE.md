@@ -14198,3 +14198,31 @@ coche pour les avoir. Le test lance la MANOVA, la PERMANOVA, les mesures
 répétées et le post-hoc multivarié case cochée puis décochée, et deux
 mutations (mesures répétées ou PERMANOVA qui ignorent la case) le font
 échouer.
+
+## L'espace sépare les milliers, « ; » les deux ddl, et la synthèse règle la taille de ses valeurs (1.90.0)
+
+Signalé à l'écran, capture de « Synthèse : erreur-type » à l'appui : la ligne
+ddl affichait « 5, 243.2 », qui se lit comme « cinq mille deux cent
+quarante-trois » à séparateur de milliers. Deux sources de virgule :
+
+1. **`DT::formatRound` sépare les milliers par une virgule** par défaut. Les
+   huit appels de l'application (dont `hstat_dt_arrondi()`) passent
+   `mark = " "`. Un test lit le rendu que DT engendre et balaie les sources.
+2. **Les deux ddl d'un test étaient joints par une virgule** — ANOVA et Welch
+   (`hstat_omnibus`), test global d'ART, Levene, mesures répétées (afex et
+   lmerTest), MANOVA, comparaisons de génotypes. Ils se séparent par « ; ». La
+   synthèse post-hoc normalisait elle-même le séparateur en « , » : elle écrit
+   désormais « ; », et réécrit un ddl ancien à virgule (session reprise). Une
+   virgule n'y est un séparateur que si la chaîne ne porte pas déjà de
+   point-virgule — un ddl fractionnaire écrit à la française ne serait pas
+   coupé.
+
+**La taille des valeurs de la synthèse en graphique se règle** (« Taille des
+valeurs (pt) », 6 à 24, 10 par défaut), dans les deux onglets de synthèse
+post-hoc et dans celle des génotypes. `hstat_synthese_taille()` borne côté
+serveur, la taille passe en millimètres (`/ ggplot2::.pt`) à
+`hstat_synthese_figure()`, et `hstat_synthese_hauteur()` agrandit chaque ligne
+avec le texte, sans quoi un texte agrandi déborderait sur la case voisine. Le
+test lit la taille sur la figure construite sous `testServer()` ; trois
+mutations (virgule des milliers remise, normalisation retirée, curseur ignoré)
+le font échouer.

@@ -4299,7 +4299,7 @@ hstat_omnibus <- function(df, var, fvar, parametric = TRUE,
       w <- stats::oneway.test(y ~ g, var.equal = FALSE)
       list(p = unname(w$p.value), test = "ANOVA de Welch",
            statistique = unname(w$statistic),
-           ddl = paste(signif(unname(w$parameter[1]), 4), ",",
+           ddl = paste(signif(unname(w$parameter[1]), 4), ";",
                        signif(unname(w$parameter[2]), 4)),
            message = NULL)
     }, error = function(e) NULL)
@@ -4307,7 +4307,7 @@ hstat_omnibus <- function(df, var, fvar, parametric = TRUE,
     r <- tryCatch({
       s <- summary(stats::aov(y ~ g))[[1]]
       list(p = s[["Pr(>F)"]][1], test = "ANOVA", statistique = s[["F value"]][1],
-           ddl = paste(s[["Df"]][1], ",", s[["Df"]][2]), message = NULL)
+           ddl = paste(s[["Df"]][1], ";", s[["Df"]][2]), message = NULL)
     }, error = function(e) NULL)
   } else {
     r <- tryCatch({
@@ -4546,7 +4546,7 @@ hstat_art_omnibus <- function(fit, facteur) {
   ligne <- hstat_art_ligne(fit, facteur)
   if (!nrow(ligne)) return(vide)
   list(p = ligne$p_value[1], test = "ART-ANOVA", statistique = ligne$Statistique[1],
-       ddl = paste(ligne$ddl_num[1], ",", ligne$ddl_den[1]), message = NULL)
+       ddl = paste(ligne$ddl_num[1], ";", ligne$ddl_den[1]), message = NULL)
 }
 
 .hstat_art_lettres <- function(pmat) {
@@ -5367,7 +5367,11 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
       if (nzchar(stat_txt) && length(sym_uniq) > 1L && !is.na(sym[k]))
         stat_txt <- paste(sym[k], "=", stat_txt)
       ddl <- as.character(sv$ddl_global[1] %||% NA)
-      ddl <- if (is.na(ddl)) "" else gsub("\\s*,\\s*", ", ", trimws(ddl))
+      # Les deux ddl se separent par « ; » : « 5, 243.2 » se lirait comme
+      # un nombre a separateur de milliers. Une virgule n'est un separateur
+      # que si la chaine ne porte pas deja de point-virgule.
+      ddl <- if (is.na(ddl)) "" else if (grepl(";", ddl, fixed = TRUE))
+        gsub("\\s*;\\s*", " ; ", trimws(ddl)) else gsub("\\s*,\\s*", " ; ", trimws(ddl))
       # N est l'effectif DU TEST : la somme des groupes, sauf quand l'appelant
       # le pose (des paires comptent une fois, pas deux).
       n_t <- if ("N_test" %in% names(sv)) suppressWarnings(as.numeric(sv$N_test[1])) else NA
@@ -5645,6 +5649,30 @@ hstat_synthese_figure <- function(tabs, couleurs = NULL, taille = 3.4,
   attr(p, "hstat_lignes") <- sum(vapply(tabs, nrow, integer(1)) + 1L)
   attr(p, "hstat_colonnes") <- max(vapply(tabs, ncol, integer(1)))
   p
+}
+
+# Taille du texte d'une synthese en graphique, en points : le champ la
+# borne cote serveur, et la hauteur de la figure suit (une ligne de 28 px a
+# 10 pt, sans quoi un texte agrandi deborderait sur la case voisine).
+HSTAT_SYNTH_TAILLE_DEFAUT <- 10
+HSTAT_SYNTH_TAILLE_MIN <- 6
+HSTAT_SYNTH_TAILLE_MAX <- 24
+
+hstat_synthese_taille_ui <- function(ns, id) {
+  shiny::sliderInput(ns(id), "Taille des valeurs (pt)",
+                     min = HSTAT_SYNTH_TAILLE_MIN, max = HSTAT_SYNTH_TAILLE_MAX,
+                     value = HSTAT_SYNTH_TAILLE_DEFAUT, step = 0.5, width = "300px")
+}
+
+hstat_synthese_taille <- function(x) {
+  hstat_borne_client(x, HSTAT_SYNTH_TAILLE_DEFAUT,
+                     HSTAT_SYNTH_TAILLE_MIN, HSTAT_SYNTH_TAILLE_MAX)
+}
+
+hstat_synthese_hauteur <- function(p, taille_pt = HSTAT_SYNTH_TAILLE_DEFAUT) {
+  n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
+  ligne <- 28 * max(1, taille_pt / HSTAT_SYNTH_TAILLE_DEFAUT)
+  max(300, min(4000, round(60 + ligne * n)))
 }
 
 # Plusieurs tables dans UNE feuille : chacune sous une ligne qui porte son
@@ -12541,8 +12569,8 @@ hstat_cols_entieres <- function(df, tol = 1e-9) {
 hstat_dt_arrondi <- function(d, df, digits = 4) {
   num    <- vapply(df, is.numeric, logical(1))
   entier <- hstat_cols_entieres(df)
-  if (any(num & !entier)) d <- DT::formatRound(d, names(df)[num & !entier], digits)
-  if (any(entier))        d <- DT::formatRound(d, names(df)[entier], 0)
+  if (any(num & !entier)) d <- DT::formatRound(d, names(df)[num & !entier], digits, mark = " ")
+  if (any(entier))        d <- DT::formatRound(d, names(df)[entier], 0, mark = " ")
   d
 }
 

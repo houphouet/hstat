@@ -510,7 +510,7 @@ mod_descriptive_server <- function(id, values) {
       class = 'cell-border stripe hover',
       filter = 'top'
     ) %>%
-      DT::formatRound(columns = which(vapply(values$descStats, is.numeric, logical(1))), digits = dec)
+      DT::formatRound(columns = which(vapply(values$descStats, is.numeric, logical(1))), digits = dec, mark = " ")
   })
   
   output$downloadDesc <- shiny::downloadHandler(

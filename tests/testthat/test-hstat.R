@@ -30175,3 +30175,72 @@ test_that("une seule case « Inclure les interactions » pour toutes les analyse
     expect_false(grepl("P:T|T:P", sans))
   })
 })
+
+test_that("milliers separes par une espace, ddl par « ; », taille des valeurs de la synthese reglable", {
+  skip_if_not_installed("DT")
+  skip_if_not_installed("ggplot2")
+  # 1. Les tableaux arrondis separent les milliers par une espace : le
+  # defaut de DT est la virgule, qui se lit comme une decimale.
+  d <- data.frame(x = c(1234.567, 2.5), n = c(1500, 3))
+  dt <- hstat_dt_arrondi(DT::datatable(d, rownames = FALSE), d, digits = 2)
+  rend <- vapply(dt$x$options$columnDefs, function(cd) as.character(cd$render %||% ""), "")
+  rend <- rend[grepl("formatRound", rend)]
+  expect_length(rend, 2L)
+  expect_true(all(grepl('formatRound\\(data, [0-9]+, 3, " ", "\\."', rend)))
+  # Et aucun formatRound des sources ne reprend le defaut.
+  fichiers <- .hstat_sources_app()
+  skip_if(!length(fichiers), "sources absentes")
+  src <- unlist(lapply(fichiers, readLines, warn = FALSE))
+  code <- sub("#.*$", "", src)
+  appels <- grep("DT::formatRound(", code, fixed = TRUE, value = TRUE)
+  expect_gte(length(appels), 6L)
+  expect_true(all(grepl('mark = " "', appels, fixed = TRUE)))
+  # 2. Les deux ddl d'un test se separent par « ; » : « 5, 243.2 » se lit
+  # comme un nombre a separateur de milliers.
+  set.seed(2)
+  df <- data.frame(g = rep(c("A", "B", "C"), each = 6), y = stats::rnorm(18))
+  a <- hstat_omnibus(df, "y", "g", parametric = TRUE)
+  w <- hstat_omnibus(df, "y", "g", parametric = TRUE, variances = "inegales")
+  expect_match(a$ddl, "^2 ; 15$")
+  expect_match(w$ddl, " ; ", fixed = TRUE)
+  expect_false(grepl(",", w$ddl, fixed = TRUE))
+  expect_false(any(grepl('(ddl|Df|DF)[^\n]*, *"[ ]?,[ ]?", ', code)))
+  # La synthese recoit aussi un ddl ancien, a virgule : elle le reecrit.
+  bv <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),
+                          "Y", 12, "5, 243.2", 0.01, "F", lettres = FALSE)
+  tv <- hstat_posthoc_synthese(bv, "ecart_type", 1)[[1]]
+  expect_true("5 ; 243.2" %in% tv[["Y"]])
+  # 3. La taille des valeurs de la synthese en graphique se regle, et la
+  # hauteur de la figure suit.
+  b <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),
+                         "Y", 12, "1 ; 6", 0.01, "F", lettres = FALSE)
+  tabs <- hstat_posthoc_synthese(b, "ecart_type", 1)
+  taille_texte <- function(p) unique(ggplot2::ggplot_build(p)$data[[2]]$size)
+  expect_equal(taille_texte(hstat_synthese_figure(tabs, taille = 18 / ggplot2::.pt)),
+               18 / ggplot2::.pt)
+  expect_equal(hstat_synthese_taille(NA), HSTAT_SYNTH_TAILLE_DEFAUT)
+  expect_equal(hstat_synthese_taille(999), HSTAT_SYNTH_TAILLE_MAX)
+  p <- hstat_synthese_figure(tabs)
+  expect_gt(hstat_synthese_hauteur(p, 20), hstat_synthese_hauteur(p, 10))
+  # Le module lit le reglage : la figure du post-hoc suit le curseur.
+  skip_if_not_installed("multcompView")
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(5)
+  dd <- data.frame(Traitement = rep(paste0("T", 1:3), each = 5),
+                   Rendement = stats::rnorm(15, 50, 10), stringsAsFactors = FALSE)
+  v <- shiny::reactiveValues(data = dd, cleanData = dd, filteredData = dd)
+  tailles <- NULL
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    vider <- function() try(session$flushReact(), silent = TRUE)
+    session$setInputs(multiResponse = "Rendement", multiFactor = "Traitement",
+                      testType = "param", multiTest = "tukey",
+                      multiParamAdjust = "none", multiProtege = FALSE,
+                      posthocInteraction = FALSE, multiRoundResults = TRUE,
+                      multiDecimals = 2, syntheseEsTaille = 16); vider()
+    session$setInputs(runMultiple = 1); vider()
+    tailles <<- c(taille_texte(synthese_es_fig()),
+                  attr(synthese_es_fig(), "hstat_taille_pt"))
+  })
+  expect_equal(tailles, c(16 / ggplot2::.pt, 16))
+})

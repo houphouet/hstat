@@ -512,7 +512,7 @@ mod_diversity_server <- function(id, values,
         caption = htmltools::tags$caption(
           style = "caption-side: top; font-weight: 600;",
           "Interprétation selon les seuils, avec leur auteur et leur origine")) |>
-        DT::formatRound("Valeur", 4)
+        DT::formatRound("Valeur", 4, mark = " ")
     })
 
     output$divAbondanceTable <- DT::renderDT({

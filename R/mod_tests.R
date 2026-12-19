@@ -1184,6 +1184,7 @@ mod_posthoc_ui <- function(id) {
                                           shiny::uiOutput(ns("syntheseEtTables")))),
                                       shiny::conditionalPanel(ns = ns,
                                         condition = "input.syntheseEtForme == 'graphique'",
+                                        hstat_synthese_taille_ui(ns, "syntheseEtTaille"),
                                         shiny::plotOutput(ns("syntheseEtPlot"), height = "auto"),
                                         hstat_export_plot_ui(ns, "synthEtP", width = 10, height = 7, theme = FALSE)),
                                       shiny::helpText("Chaque case : moyenne ± dispersion et groupe, la case colorée par son groupe. Sous chaque variable : coefficient de variation, degrés de liberté, statistique du test global (F : ANOVA, W : ANOVA de Welch, H : Kruskal-Wallis), effectif N et probabilité P. Les effets simples suivent les effets principaux, une table par niveau du facteur fixé. Les deux synthèses partent aussi dans le classeur Excel, une feuille chacune.")
@@ -1206,6 +1207,7 @@ mod_posthoc_ui <- function(id) {
                                           shiny::uiOutput(ns("syntheseEsTables")))),
                                       shiny::conditionalPanel(ns = ns,
                                         condition = "input.syntheseEsForme == 'graphique'",
+                                        hstat_synthese_taille_ui(ns, "syntheseEsTaille"),
                                         shiny::plotOutput(ns("syntheseEsPlot"), height = "auto"),
                                         hstat_export_plot_ui(ns, "synthEsP", width = 10, height = 7, theme = FALSE)),
                                       shiny::helpText("Chaque case : moyenne ± dispersion et groupe, la case colorée par son groupe. Sous chaque variable : coefficient de variation, degrés de liberté, statistique du test global (F : ANOVA, W : ANOVA de Welch, H : Kruskal-Wallis), effectif N et probabilité P. Les effets simples suivent les effets principaux, une table par niveau du facteur fixé. Les deux synthèses partent aussi dans le classeur Excel, une feuille chacune.")
@@ -2023,7 +2025,7 @@ mod_correlation_server <- function(id, values) {
         options = list(pageLength = 15, scrollX = TRUE))
       num <- names(t)[vapply(t, is.double, logical(1))]
       num <- setdiff(num, c("p_value", "p_ajuste"))
-      if (length(num)) dt <- DT::formatRound(dt, num, 4)
+      if (length(num)) dt <- DT::formatRound(dt, num, 4, mark = " ")
       if ("Groupes" %in% names(t)) {
         g <- sort(unique(stats::na.omit(t$Groupes)))
         if (length(g)) dt <- DT::formatStyle(dt, "Groupes",
@@ -2705,7 +2707,7 @@ mod_tests_server <- function(id, values) {
           Variable = var,
           Facteur = fvar,
           Statistique = round(levene_test$`F value`[1], 4),
-          ddl = paste(levene_test$Df[1], ",", levene_test$Df[2]),
+          ddl = paste(levene_test$Df[1], ";", levene_test$Df[2]),
           p_value = levene_test$`Pr(>F)`[1],
           Interpretation = interpret_test_results("levene", levene_test$`Pr(>F)`[1]),
           stringsAsFactors = FALSE
@@ -3667,7 +3669,7 @@ mod_tests_server <- function(id, values) {
       lignes <- data.frame(
         Test = "ART-ANOVA", Variable = var, Facteur = tab$Facteur,
         Statistique = round(tab$Statistique, 4),
-        ddl = paste(tab$ddl_num, ",", tab$ddl_den),
+        ddl = paste(tab$ddl_num, ";", tab$ddl_den),
         p_value = tab$p_value,
         Interpretation = vapply(tab$p_value, function(p) interpret_test_results("art", p), character(1)),
         stringsAsFactors = FALSE)
@@ -3722,7 +3724,7 @@ mod_tests_server <- function(id, values) {
         Facteur = fvar,
         Statistique = round(r$statistique, 4),
         # LE DENOMINATEUR EST FRACTIONNAIRE, c'est la signature de Welch.
-        ddl = paste(hstat_ddl_fmt(r$ddl1), ",", hstat_ddl_fmt(r$ddl2)),
+        ddl = paste(hstat_ddl_fmt(r$ddl1), ";", hstat_ddl_fmt(r$ddl2)),
         p_value = r$p,
         Interpretation = interpret_test_results("anova", r$p),
         stringsAsFactors = FALSE)
@@ -3796,7 +3798,7 @@ mod_tests_server <- function(id, values) {
             Variable = var,
             Facteur = effect_name,
             Statistique = round(anova_table$`F value`[i], 4),
-            ddl = paste(anova_table$Df[i], ",", anova_table$Df[nrow(anova_table)]),
+            ddl = paste(anova_table$Df[i], ";", anova_table$Df[nrow(anova_table)]),
             p_value = anova_table$`Pr(>F)`[i],
             Interpretation = interpret_test_results("anova", anova_table$`Pr(>F)`[i]),
             stringsAsFactors = FALSE
@@ -3891,7 +3893,7 @@ mod_tests_server <- function(id, values) {
             Variable = var,
             Facteur = "Modèle global",
             Statistique = round(fs[1], 4),
-            ddl = paste(fs[2], ",", fs[3]),
+            ddl = paste(fs[2], ";", fs[3]),
             p_value = stats::pf(fs[1], fs[2], fs[3], lower.tail = FALSE),
             Interpretation = paste("R² =", round(summary_model$r.squared, 4)),
             stringsAsFactors = FALSE
@@ -4545,7 +4547,7 @@ mod_tests_server <- function(id, values) {
               results_list[[paste(var, eff, sep = "_")]] <- data.frame(
                 Test = "rmANOVA (afex)", Variable = var, Facteur = eff,
                 Statistique = round(atab[i, fcol], 4),
-                ddl = if ("num Df" %in% colnames(atab)) paste0(round(atab[i, "num Df"], 1), ", ", round(atab[i, "den Df"], 1)) else NA,
+                ddl = if ("num Df" %in% colnames(atab)) paste0(round(atab[i, "num Df"], 1), " ; ", round(atab[i, "den Df"], 1)) else NA,
                 p_value = pval,
                 Interpretation = interpret_test_results("anova", pval),
                 stringsAsFactors = FALSE)
@@ -4578,7 +4580,7 @@ mod_tests_server <- function(id, values) {
                 results_list[[paste(var, eff, sep = "_")]] <- data.frame(
                   Test = "rmANOVA (mixte)", Variable = var, Facteur = eff,
                   Statistique = if (!is.na(fcol)) round(atab[i, fcol], 4) else NA,
-                  ddl = if ("NumDF" %in% colnames(atab)) paste0(round(atab[i, "NumDF"], 1), ", ", round(atab[i, "DenDF"], 1)) else NA,
+                  ddl = if ("NumDF" %in% colnames(atab)) paste0(round(atab[i, "NumDF"], 1), " ; ", round(atab[i, "DenDF"], 1)) else NA,
                   p_value = pval,
                   Interpretation = if (!is.na(pval)) interpret_test_results("anova", pval) else "Effet (voir modèle)",
                   stringsAsFactors = FALSE)
@@ -7985,7 +7987,7 @@ mod_tests_server <- function(id, values) {
       round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen"),
                               cols_to_show)
       if (length(round_cols) > 0)
-        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
+        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec, mark = " ")
     }
     dt %>%
       DT::formatStyle(
@@ -8022,14 +8024,17 @@ mod_tests_server <- function(id, values) {
     shiny::validate(shiny::need(length(tabs), tr("Aucun résultat à résumer.")))
     coul <- if ("groups" %in% names(d))
       hstat_groupes_couleurs(d$groups[d$Type == "main"], d$groups) else NULL
-    hstat_synthese_figure(tabs, coul,
+    taille <- hstat_synthese_taille(if (dispersion == "ecart_type")
+      input$syntheseEtTaille else input$syntheseEsTaille)
+    p <- hstat_synthese_figure(tabs, coul, taille = taille / ggplot2::.pt,
       titre = if (dispersion == "ecart_type") tr("Moyenne ± écart-type et groupes")
               else tr("Moyenne ± erreur-type et groupes"))
+    if (!is.null(p)) attr(p, "hstat_taille_pt") <- taille
+    p
   }
   .synthese_hauteur <- function(fig) function() {
     p <- tryCatch(fig(), error = function(e) NULL)
-    n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
-    max(300, min(4000, 60 + 28 * n))
+    hstat_synthese_hauteur(p, attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT)
   }
   synthese_et_fig <- shiny::reactive(.synthese_fig("ecart_type"))
   synthese_es_fig <- shiny::reactive(.synthese_fig("erreur_type"))
@@ -8091,7 +8096,7 @@ mod_tests_server <- function(id, values) {
       round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen", "P_interaction"),
                               cols_to_show)
       if (length(round_cols) > 0)
-        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
+        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec, mark = " ")
     }
     dt %>%
       DT::formatStyle(
