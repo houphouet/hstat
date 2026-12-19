@@ -14259,3 +14259,7 @@ garde sa colonne unique. Le stockage interne (`values$testResultsDF`) garde
 
 Un troisième test de synthèse lisait N et le ddl d'un t à leur ancien rang
 (1.92.1) : il suit les deux lignes de ddl.
+
+Le test de la taille des valeurs lance un Tukey sous `testServer()`, qui passe
+par `agricolae::HSD.test` : sans `skip_if_not_installed("agricolae")`, R CMD
+check (qui ne l'installe pas) échouait sur l'environnement (1.92.2).

@@ -30234,7 +30234,9 @@ test_that("milliers separes par une espace, ddl par « ; », taille des valeurs 
   expect_equal(hstat_synthese_taille(999), HSTAT_SYNTH_TAILLE_MAX)
   p <- hstat_synthese_figure(tabs)
   expect_gt(hstat_synthese_hauteur(p, 20), hstat_synthese_hauteur(p, 10))
-  # Le module lit le reglage : la figure du post-hoc suit le curseur.
+  # Le module lit le reglage : la figure du post-hoc suit le curseur. Le
+  # Tukey du module passe par agricolae, que R CMD check n'installe pas.
+  skip_if_not_installed("agricolae")
   skip_if_not_installed("multcompView")
   skip_if_not_installed("shinydashboard")
   suppressMessages(hstat_installer_replis_ui())
