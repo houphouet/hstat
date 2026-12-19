@@ -25231,7 +25231,7 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   expect_false(grepl("NA", et$V1[4]))
   # Les quatre lignes du test, lues sur l'ANOVA elle-meme.
   a <- summary(stats::aov(V1 ~ A, df))[[1]]
-  expect_equal(et$V1[7], paste0(a$Df[1], ", ", a$Df[2]))
+  expect_equal(et$V1[7], paste0(a$Df[1], " ; ", a$Df[2]))
   expect_equal(et$V1[8], formatC(a[["F value"]][1], format = "f", digits = 2))
   expect_equal(et$V1[9], "20")
   expect_equal(et$V1[10], if (a[["Pr(>F)"]][1] < 0.001) "< 0.001" else
@@ -25456,7 +25456,7 @@ test_that("Module des tests : la synthese suit le test lance, et se masque apres
     a <- summary(stats::aov(Rendement ~ Traitement, d))[[1]]
     expect_equal(t$Rendement[7], "18")
     expect_equal(t$Rendement[6], formatC(a[["F value"]][1], format = "f", digits = 2))
-    expect_equal(t$Rendement[5], "2, 15")
+    expect_equal(t$Rendement[5], "2 ; 15")
   })
 })
 

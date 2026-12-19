@@ -14226,3 +14226,7 @@ avec le texte, sans quoi un texte agrandi déborderait sur la case voisine. Le
 test lit la taille sur la figure construite sous `testServer()` ; trois
 mutations (virgule des milliers remise, normalisation retirée, curseur ignoré)
 le font échouer.
+
+Deux tests de la synthèse attendaient encore « 4, 15 » et « 2, 15 » : ils
+suivent la nouvelle écriture « ; » (1.90.1). Suite complète : 992 tests,
+0 échec.
