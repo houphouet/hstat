@@ -9,26 +9,6 @@ mod_viz_ui <- function(id) {
   shiny::tagList(
               .hstat_scope_banner(exact = FALSE),
               shiny::fluidRow(
-                shinydashboard::box(
-                  title = shiny::tagList(shiny::icon("chart-line"), " Visualisation Interactive des Données"),
-                  status = "info",
-                  solidHeader = TRUE,
-                  width = 12,
-                  collapsible = TRUE,
-                  collapsed = TRUE,
-                  shiny::p("Cette interface se met à jour automatiquement à chaque modification. ", 
-                    "Sélectionnez vos variables et ajustez les paramètres pour voir les changements en temps réel.",
-                    style = "font-size: 14px;"),
-                  shiny::tags$ul(
-                    shiny::tags$li(shiny::icon("check-circle", style = "color: #28a745;"), " Sélection automatique des variables"),
-                    shiny::tags$li(shiny::icon("check-circle", style = "color: #28a745;"), " Mise à jour instantanée du graphique"),
-                    shiny::tags$li(shiny::icon("check-circle", style = "color: #28a745;"), " Détection automatique des types de données"),
-                    shiny::tags$li(shiny::icon("check-circle", style = "color: #28a745;"), " Personnalisation en temps réel")
-                  )
-                )
-              ),
-              
-              shiny::fluidRow(
                 
                 shinydashboard::box(
                   title = shiny::tagList(shiny::icon("sliders-h"), " Paramètres de Visualisation"),
@@ -316,101 +296,6 @@ mod_viz_ui <- function(id) {
                   ),
                   
                   shiny::div(
-                    class = "well",
-                    style = "background-color: #fdf6e3; border-left: 4px solid #8a6200; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
-                    shiny::h4(
-                      shiny::icon("palette"), " Variables Supplémentaires",
-                      style = "color: #8a6200; font-weight: bold; margin-top: 0; font-size: 15px;"
-                    ),
-                    
-                    shiny::uiOutput(ns("vizColorVarSelect")),
-                    
-                    # Couleur fixe de la courbe (quand pas de variable couleur)
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "input.vizColorVar == 'Aucun' || input.vizColorVar == null",
-                      shiny::div(
-                        style = "margin-top:8px;padding:10px;background:#ffffff;border-radius:6px;border-left:3px solid #8a6200;",
-                        shiny::h6(shiny::tagList(shiny::icon("paint-brush")," Couleur de la courbe / points"),
-                           style="color:#8a6200;font-weight:bold;margin-top:0;margin-bottom:6px;font-size:12px;"),
-                        colourInput(ns("lineFixedColor"), NULL, value="#2196F3", showColour="background"),
-                        shiny::helpText(style="font-size:11px;color:#666;margin-top:4px;",
-                                 shiny::icon("info-circle"),
-                                 " Couleur appliquée à la courbe, aux points et au lissage.")
-                      )
-                    ),
-                    
-                    shiny::uiOutput(ns("vizFacetVarSelect")),
-                    
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "input.vizFacetVar != 'Aucun' && input.vizFacetVar != null",
-                      shiny::div(
-                        style = "margin-top: 10px; padding: 10px; background-color: #fff3cd; border-left: 3px solid #ffc107; border-radius: 4px;",
-                        shiny::icon("exclamation-triangle", style = "color: #ff9800;"),
-                        shiny::span(
-                          style = "font-size: 12px; color: #856404; margin-left: 5px;",
-                          "Utilisez une variable avec 2-10 catégories maximum et sans valeurs manquantes."
-                        )
-                      )
-                    ),
-                    
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "input.vizFacetVar != 'Aucun' && input.vizFacetVar != null",
-                      shiny::div(
-                        style = "margin-top: 10px;",
-                        shiny::checkboxInput(ns("facetScalesFree"),
-                          shiny::tagList(shiny::icon("expand"), " Échelles libres pour chaque facette"),
-                          value = FALSE
-                        ),
-                        shiny::helpText("Permet à chaque sous-graphique d'avoir ses propres limites d'axes.")
-                      )
-                    )
-                  ),
-                  
-                  shiny::div(
-                    class = "well",
-                    style = "background-color: #e9f7ef; border-left: 4px solid #1b7a43; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
-                    shiny::h4(
-                      shiny::icon("calculator"), " Agrégation des Données",
-                      style = "color: #1b7a43; font-weight: bold; margin-top: 0; font-size: 15px;"
-                    ),
-                    shiny::checkboxInput(ns("useAggregation"),
-                      shiny::tagList(shiny::icon("check-square"), " Activer l'agrégation"),
-                      value = FALSE
-                    ),
-                    
-                    shiny::conditionalPanel(
-              ns = ns,
-                      condition = "input.useAggregation == true",
-                      shiny::selectInput(ns("aggFunction"),
-                        "Fonction d'agrégation :",
-                        choices = c(
-                          "Moyenne" = "mean",
-                          "Médiane" = "median",
-                          "Somme" = "sum",
-                          "Comptage" = "count",
-                          "Minimum" = "min",
-                          "Maximum" = "max",
-                          "Écart-type" = "sd"
-                        ),
-                        selected = "mean"
-                      ),
-                      shiny::uiOutput(ns("groupVarsSelect")),
-                      shiny::div(
-                        style = "margin-top: 10px; padding: 8px; background-color: #d1ecf1; border-radius: 4px;",
-                        shiny::icon("info-circle", style = "color: #0c5460;"),
-                        shiny::span(
-                          style = "font-size: 12px; color: #0c5460; margin-left: 5px;",
-                          "L'agrégation résume vos données selon la fonction choisie."
-                        )
-                      ),
-                      shiny::verbatimTextOutput(ns("aggregationInfo"))
-                    )
-                  ),
-                  
-                  shiny::div(
                     style = "text-align: center; margin-top: 20px;",
                     shiny::actionButton(ns("refreshPlot"),
                       shiny::tagList(shiny::icon("sync-alt"), " Actualiser le Graphique"),
@@ -467,6 +352,106 @@ mod_viz_ui <- function(id) {
                         )
                       )
                     )
+                  )
+                ),
+                # Variables supplementaires et agregation, cote a cote, sous la figure.
+                shiny::fluidRow(
+                  shiny::column(6,
+                  shiny::div(
+                    class = "well",
+                    style = "background-color: #fdf6e3; border-left: 4px solid #8a6200; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    shiny::h4(
+                      shiny::icon("palette"), " Variables Supplémentaires",
+                      style = "color: #8a6200; font-weight: bold; margin-top: 0; font-size: 15px;"
+                    ),
+                    
+                    shiny::uiOutput(ns("vizColorVarSelect")),
+                    
+                    # Couleur fixe de la courbe (quand pas de variable couleur)
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "input.vizColorVar == 'Aucun' || input.vizColorVar == null",
+                      shiny::div(
+                        style = "margin-top:8px;padding:10px;background:#ffffff;border-radius:6px;border-left:3px solid #8a6200;",
+                        shiny::h6(shiny::tagList(shiny::icon("paint-brush")," Couleur de la courbe / points"),
+                           style="color:#8a6200;font-weight:bold;margin-top:0;margin-bottom:6px;font-size:12px;"),
+                        colourInput(ns("lineFixedColor"), NULL, value="#2196F3", showColour="background"),
+                        shiny::helpText(style="font-size:11px;color:#666;margin-top:4px;",
+                                 shiny::icon("info-circle"),
+                                 " Couleur appliquée à la courbe, aux points et au lissage.")
+                      )
+                    ),
+                    
+                    shiny::uiOutput(ns("vizFacetVarSelect")),
+                    
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "input.vizFacetVar != 'Aucun' && input.vizFacetVar != null",
+                      shiny::div(
+                        style = "margin-top: 10px; padding: 10px; background-color: #fff3cd; border-left: 3px solid #ffc107; border-radius: 4px;",
+                        shiny::icon("exclamation-triangle", style = "color: #ff9800;"),
+                        shiny::span(
+                          style = "font-size: 12px; color: #856404; margin-left: 5px;",
+                          "Utilisez une variable avec 2-10 catégories maximum et sans valeurs manquantes."
+                        )
+                      )
+                    ),
+                    
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "input.vizFacetVar != 'Aucun' && input.vizFacetVar != null",
+                      shiny::div(
+                        style = "margin-top: 10px;",
+                        shiny::checkboxInput(ns("facetScalesFree"),
+                          shiny::tagList(shiny::icon("expand"), " Échelles libres pour chaque facette"),
+                          value = FALSE
+                        ),
+                        shiny::helpText("Permet à chaque sous-graphique d'avoir ses propres limites d'axes.")
+                      )
+                    )
+                  )
+                  ),
+                  shiny::column(6,
+                  shiny::div(
+                    class = "well",
+                    style = "background-color: #e9f7ef; border-left: 4px solid #1b7a43; padding: 15px; border-radius: 5px; margin-bottom: 15px;",
+                    shiny::h4(
+                      shiny::icon("calculator"), " Agrégation des Données",
+                      style = "color: #1b7a43; font-weight: bold; margin-top: 0; font-size: 15px;"
+                    ),
+                    shiny::checkboxInput(ns("useAggregation"),
+                      shiny::tagList(shiny::icon("check-square"), " Activer l'agrégation"),
+                      value = FALSE
+                    ),
+                    
+                    shiny::conditionalPanel(
+              ns = ns,
+                      condition = "input.useAggregation == true",
+                      shiny::selectInput(ns("aggFunction"),
+                        "Fonction d'agrégation :",
+                        choices = c(
+                          "Moyenne" = "mean",
+                          "Médiane" = "median",
+                          "Somme" = "sum",
+                          "Comptage" = "count",
+                          "Minimum" = "min",
+                          "Maximum" = "max",
+                          "Écart-type" = "sd"
+                        ),
+                        selected = "mean"
+                      ),
+                      shiny::uiOutput(ns("groupVarsSelect")),
+                      shiny::div(
+                        style = "margin-top: 10px; padding: 8px; background-color: #d1ecf1; border-radius: 4px;",
+                        shiny::icon("info-circle", style = "color: #0c5460;"),
+                        shiny::span(
+                          style = "font-size: 12px; color: #0c5460; margin-left: 5px;",
+                          "L'agrégation résume vos données selon la fonction choisie."
+                        )
+                      ),
+                      shiny::verbatimTextOutput(ns("aggregationInfo"))
+                    )
+                  )
                   )
                 ),
                 shinydashboard::box(

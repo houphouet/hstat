@@ -2616,6 +2616,13 @@ hstat_contraste <- function(a, b) {
 
 # Une couleur de texte assombrie juste assez pour se lire sur son fond (WCAG
 # AA, 4,5:1).
+# Une etiquette sans bord : `label.size = 0` jusqu'a ggplot2 3.5, `linewidth = 0`
+# ensuite, ou `label.size` est ignore en avertissant a chaque trace.
+.hstat_label_sans_bord <- function() {
+  if ("label.size" %in% ggplot2::GeomLabel$parameters(TRUE)) list(label.size = 0)
+  else list(linewidth = 0)
+}
+
 hstat_couleur_lisible <- function(couleur, fond = "#ffffff", ratio = 4.5) {
   ok <- tryCatch({ grDevices::col2rgb(couleur); grDevices::col2rgb(fond); TRUE },
                  error = function(e) FALSE)

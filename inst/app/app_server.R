@@ -5547,7 +5547,7 @@ server <- function(input, output, session) {
           " ", text))
   }
 
-  .mv_badge <- function(st, label) {
+  .mv_badge_niveau <- function(st, label) {
     shiny::div(style = paste0("display:inline-block; background:", mv_col(st),
                        "; color:white; border-radius:4px; padding:2px 8px;",
                        " font-size:11px; margin:2px;"),
@@ -5963,9 +5963,9 @@ server <- function(input, output, session) {
     if (p_st == "err") msgs <- c(msgs, "Le MTMM requiert au moins 4 variables (2 traits \u00d7 2 m\u00e9thodes).")
     lvl <- if ("err" %in% c(n_st, p_st)) "err" else if ("warn" %in% c(n_st, p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- MTMM",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " var.")),
-              .mv_badge("info", "Affectations traits/m\u00e9thodes v\u00e9rifi\u00e9es au lancement")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " var.")),
+              .mv_badge_niveau("info", "Affectations traits/m\u00e9thodes v\u00e9rifi\u00e9es au lancement")), msgs, lvl)
   })
 
   output$mv_pls_controls <- shiny::renderUI({
@@ -6184,9 +6184,9 @@ server <- function(input, output, session) {
     if (p_st == "err") msgs <- c(msgs, "Sélectionnez au moins 2 variables numériques.")
     lvl <- if ("err" %in% c(n_st,p_st)) "err" else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- k-means",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " var.")),
-              .mv_badge("info", paste0("k = ", k))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " var.")),
+              .mv_badge_niveau("info", paste0("k = ", k))), msgs, lvl)
   })
 
   # AFE
@@ -6201,9 +6201,9 @@ server <- function(input, output, session) {
     if (p_st == "err") msgs <- c(msgs, "L'AFE requiert au moins 3 variables observées.")
     lvl <- if ("err" %in% c(n_st,p_st)) "err" else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- AFE",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " var.")),
-              .mv_badge("info", "KMO & Bartlett vérifies au lancement")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " var.")),
+              .mv_badge_niveau("info", "KMO & Bartlett vérifies au lancement")), msgs, lvl)
   })
 
   # AFC confirmatoire
@@ -6217,8 +6217,8 @@ server <- function(input, output, session) {
     if (!mv_has("lavaan")) msgs <- c(msgs, "Package 'lavaan' indisponible -- installation requise.")
     lvl <- if (n_st == "err" || !mv_has("lavaan")) "err" else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- AFC confirmatoire",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(if (mv_has("lavaan")) "ok" else "err", "lavaan")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(if (mv_has("lavaan")) "ok" else "err", "lavaan")), msgs, lvl)
   })
 
   # PLS
@@ -6233,9 +6233,9 @@ server <- function(input, output, session) {
     if (!mv_has("pls")) msgs <- c(msgs, "Package 'pls' indisponible -- installation requise.")
     lvl <- if (p_st == "err" || !mv_has("pls")) "err" else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- PLS / PLS-DA",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, trf("p = %s prédicteurs", p)),
-              .mv_badge(if (mv_has("pls")) "ok" else "err", "pls")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, trf("p = %s prédicteurs", p)),
+              .mv_badge_niveau(if (mv_has("pls")) "ok" else "err", "pls")), msgs, lvl)
   })
 
   # Regression lineaire multiple
@@ -6251,9 +6251,9 @@ server <- function(input, output, session) {
     else if (n_st == "warn") msgs <- c(msgs, trf("Ratio n/p modéré : %s (idéal >=20).", round(ratio, 1)))
     lvl <- if ("err" %in% c(n_st,p_st)) "err" else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- Régression linéaire multiple",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, trf("p = %s prédicteurs", p)),
-              .mv_badge(n_st, paste0("n/p = ", if (is.na(ratio)) "-" else round(ratio,1)))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, trf("p = %s prédicteurs", p)),
+              .mv_badge_niveau(n_st, paste0("n/p = ", if (is.na(ratio)) "-" else round(ratio,1)))), msgs, lvl)
   })
 
   # AFC (correspondances)
@@ -6269,8 +6269,8 @@ server <- function(input, output, session) {
     if (n_st == "warn") msgs <- c(msgs, trf("Effectif faible : n=%s (recommande >=50, effectifs théoriques >=5).", n))
     lvl <- if (v_st == "err") "err" else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- AFC",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(v_st, "2 variables distinctes")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(v_st, "2 variables distinctes")), msgs, lvl)
   })
 
   # ACM
@@ -6285,8 +6285,8 @@ server <- function(input, output, session) {
     if (p_st == "err") msgs <- c(msgs, "L'ACM requiert au moins 2 variables qualitatives.")
     lvl <- if ("err" %in% c(n_st,p_st)) "err" else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- ACM",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " var. quali"))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " var. quali"))), msgs, lvl)
   })
 
   # k-modes
@@ -6304,9 +6304,9 @@ server <- function(input, output, session) {
     lvl <- if ("err" %in% c(n_st,p_st) || !mv_has("klaR")) "err"
            else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- k-modes",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " var. quali")),
-              .mv_badge(if (mv_has("klaR")) "ok" else "err", "klaR")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " var. quali")),
+              .mv_badge_niveau(if (mv_has("klaR")) "ok" else "err", "klaR")), msgs, lvl)
   })
 
   # LCA
@@ -6323,9 +6323,9 @@ server <- function(input, output, session) {
     lvl <- if (p_st == "err" || n_st == "err" || !mv_has("poLCA")) "err"
            else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- LCA",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, paste0("p = ", p, " indicateurs")),
-              .mv_badge(if (mv_has("poLCA")) "ok" else "err", "poLCA")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, paste0("p = ", p, " indicateurs")),
+              .mv_badge_niveau(if (mv_has("poLCA")) "ok" else "err", "poLCA")), msgs, lvl)
   })
 
   # Regression logistique
@@ -6341,8 +6341,8 @@ server <- function(input, output, session) {
     else if (n_st == "warn") msgs <- c(msgs, paste0("Effectif limite (règle des 10 événements/prédicteur à surveiller)."))
     lvl <- if ("err" %in% c(n_st,p_st)) "err" else if ("warn" %in% c(n_st,p_st)) "warn" else "ok"
     .mv_cond_render("Conditions -- Régression logistique",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(p_st, trf("p = %s prédicteurs", p))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(p_st, trf("p = %s prédicteurs", p))), msgs, lvl)
   })
 
   # AFDM
@@ -6361,8 +6361,8 @@ server <- function(input, output, session) {
     if (mix_st == "err") msgs <- c(msgs, "L'AFDM requiert au moins 1 variable quantitative ET 1 qualitative.")
     lvl <- if ("err" %in% c(n_st,mix_st)) "err" else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- AFDM",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(mix_st, paste0(nq, " quanti / ", nc, " quali"))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(mix_st, paste0(nq, " quanti / ", nc, " quali"))), msgs, lvl)
   })
 
   # AFM
@@ -6379,9 +6379,9 @@ server <- function(input, output, session) {
     if (b_st == "err") msgs <- c(msgs, "Définissez au moins 1 variable dans chaque bloc (quanti et quali).")
     lvl <- if ("err" %in% c(n_st,b_st)) "err" else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- AFM",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(b_st, paste0("bloc quanti : ", nq)),
-              .mv_badge(b_st, paste0("bloc quali : ", nc))), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(b_st, paste0("bloc quanti : ", nq)),
+              .mv_badge_niveau(b_st, paste0("bloc quali : ", nc))), msgs, lvl)
   })
 
   # k-prototypes
@@ -6402,9 +6402,9 @@ server <- function(input, output, session) {
     lvl <- if ("err" %in% c(n_st,mix_st) || !mv_has("clustMixType")) "err"
            else if (n_st == "warn") "warn" else "ok"
     .mv_cond_render("Conditions -- k-prototypes",
-      shiny::tagList(.mv_badge(n_st, paste0("n = ", n)),
-              .mv_badge(mix_st, paste0(nq, " quanti / ", nc, " quali")),
-              .mv_badge(if (mv_has("clustMixType")) "ok" else "err", "clustMixType")), msgs, lvl)
+      shiny::tagList(.mv_badge_niveau(n_st, paste0("n = ", n)),
+              .mv_badge_niveau(mix_st, paste0(nq, " quanti / ", nc, " quali")),
+              .mv_badge_niveau(if (mv_has("clustMixType")) "ok" else "err", "clustMixType")), msgs, lvl)
   })
 
   # MOTEURS D'ANALYSE (QUANTI)

@@ -14263,3 +14263,59 @@ Un troisième test de synthèse lisait N et le ddl d'un t à leur ancien rang
 Le test de la taille des valeurs lance un Tukey sous `testServer()`, qui passe
 par `agricolae::HSD.test` : sans `skip_if_not_installed("agricolae")`, R CMD
 check (qui ne l'installe pas) échouait sur l'environnement (1.92.2).
+
+## Seuils, Visualisation et Statistiques descriptives réorganisés (1.93.0)
+
+Demandé à l'écran, en une fois.
+
+**Seuils d'efficacité.** « Moyennes comparées à une valeur seuil » devient
+**« Comparer à une valeur de référence »**. Ses réglages (variable, modalités,
+valeur, sens, barres d'erreur, couleurs, titres) forment un onglet de la boîte
+« Configuration de l'analyse », juste après « Calcul depuis un témoin » ; la
+boîte du même nom, sous le graphique des seuils, ne garde que la figure, la
+note, l'export et le tableau. Le texte d'aide (« Moyenne d'une mesure par
+modalité… ») est retiré.
+
+**Les réglages d'« Apparence & options » habillent les deux figures.**
+`seuil_habillage()` (serveur de `mod_threshold`) pose le thème, les tailles,
+les styles, l'inclinaison des graduations, les traits d'axe, la grille et la
+légende ; `seuil_legende()` traduit la position de la légende (les coins
+compris). Le graphique des seuils et la comparaison les lisent tous deux, puis
+le kit de mise en forme. L'export de la comparaison ne propose plus de thème
+(`theme = FALSE`) : un second sélecteur contredirait le premier, et le test du
+thème au kit nomme l'exception.
+
+**La figure de comparaison** : barres cerclées de noir, et seule la moitié
+extérieure de la barre d'erreur — vers le haut pour une moyenne positive, vers
+le bas pour une négative, la règle déjà suivie par les AGC. En points, la barre
+d'erreur reste entière : un point n'a pas de côté extérieur.
+
+**L'étiquette du seuil ne déclenche plus « Ignoring unknown parameters:
+`label.size` ».** ggplot2 4 a retiré `label.size` des paramètres de
+`geom_label`, au profit de `linewidth`. `.hstat_label_sans_bord()`
+(`R/utils.R`) lit les paramètres que la géométrie valide
+(`GeomLabel$parameters(TRUE)`) et rend l'un ou l'autre ; le bandeau d'obstacle
+du plan d'expérience y passe aussi. Lire `formals(geom_label)` ne suffit pas :
+un paramètre déprécié peut y rester alors que `layer()` le refuse.
+
+**Visualisation des données.** « Variables Supplémentaires » et « Agrégation
+des Données » quittent la colonne des paramètres pour la colonne de la figure,
+côte à côte (deux `column(6)`), entre « Graphique » et « Exporter le
+graphique ». Le bouton « Actualiser le graphique » reste dans les paramètres.
+La boîte d'introduction « Visualisation Interactive des Données » est retirée.
+
+**Statistiques descriptives.** La boîte « Visualisation des Données » est
+retirée avec tout ce qui ne servait qu'à elle : `generate_desc_plot()`, les
+sorties `descPlot*`, l'export `descPl` et la touche Entrée de `descPlotTitle`
+dans `UX.R`. Les tests qui la comptaient parmi les panneaux du kit la
+laissent. **Nettoyage** : « Exemples d'utilisation » du calculateur de
+variables se replie (`details`, fermé par défaut).
+
+**`make_badge` : argument inutilisé.** La revue 1.46.1 avait réuni trois
+copies en `.mv_badge(ok, warn, label)` (`R/utils.R`), mais le serveur gardait
+une fonction locale du **même nom** à deux arguments (`.mv_badge(st, label)`,
+pour le catalogue multivarié). Définie dans le corps de `server`, elle masquait
+celle du socle pour toute fermeture du serveur : les conditions d'application
+de l'ACP, de la HCPC et de l'AFD levaient « argument inutilisé ». La locale
+s'appelle `.mv_badge_niveau`. Le test monte le vrai serveur et rend les trois
+sorties ; il échoue sur l'ancien code.

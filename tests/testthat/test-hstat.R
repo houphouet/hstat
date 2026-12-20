@@ -5846,7 +5846,7 @@ test_that("chaque module porte les quatre familles, et une seule fois", {
   # manquantes), et ses deux jeux de reglages sont legitimes -- ils habillent
   # deux figures differentes. C'est le test qui l'a etabli, pas une hypothese.
   uis <- c(mod_viz_ui = 1L, mod_posthoc_ui = 1L, mod_threshold_ui = 1L,
-           mod_yield_ui = 1L, mod_dl50_ui = 1L, mod_descriptive_ui = 1L,
+           mod_yield_ui = 1L, mod_dl50_ui = 1L,
            mod_explore_ui = 2L, mod_design_ui = 1L, mod_qualitative_ui = 1L,
            mod_ml_ui = 1L, mod_dl_ui = 1L, mod_timeseries_ui = 1L)
 
@@ -5889,7 +5889,7 @@ test_that("un module qui declare la police l'emploie vraiment", {
   # mais jamais utilisee », le plus trompeur des trois defauts.
   root <- .hstat_repo_root(); skip_if(is.na(root))
   for (m in c("mod_yield.R", "mod_tests.R", "mod_threshold.R",
-              "mod_descriptive.R", "mod_explore.R")) {
+              "mod_explore.R")) {
     txt <- paste(readLines(.hstat_module_path(m), warn = FALSE,
                            encoding = "UTF-8"), collapse = "\n")
     expect_true(grepl("base_size = extras$police", txt, fixed = TRUE), label = m)
@@ -9019,6 +9019,10 @@ test_that("chaque graphique exportable offre un choix de theme", {
     # Une synthese en graphique (`hstat_synthese_figure()`) est un tableau
     # dessine : son habillage est fixe, un theme n'y changerait que le fond.
     sans <- sans[!grepl('"synthE[ts]P"|"genSP"', sans)]
+    # La comparaison a une valeur de reference prend le theme d'« Apparence &
+    # options », commun aux deux figures des seuils : un second selecteur
+    # contredirait le premier.
+    sans <- sans[!grepl('"moyG"', sans, fixed = TRUE)]
     if (length(sans) && !any(grepl("hstat_plot_opts_ui\\(", l)))
       manquants <- c(manquants, sprintf("%s : %d bloc(s) sans theme et sans hstat_plot_opts_ui",
                                         basename(f), length(sans)))
@@ -14352,24 +14356,6 @@ test_that("une colonne disparue est reconnue comme telle, pas devinee", {
   expect_true(hstat_cols_pretes(d, c("a", "b")))
   expect_false(hstat_cols_pretes(d, c("a", "ch_Hel")))
   expect_true(hstat_cols_pretes(d, NULL))
-})
-
-test_that("le graphique descriptif attend l'echo plutot que de tomber", {
-  # Le defaut constate a l'ecran : apres un changement de fichier, le
-  # navigateur renvoie encore l'ANCIENNE colonne, et `.data[[input$...]]`
-  # levait « Column `ch_Hel` not found in `.data` » -- un message qui accuse
-  # les donnees pour un simple aller-retour en cours.
-  src <- readLines(.hstat_module_path("mod_descriptive.R"), warn = FALSE)
-  src <- paste(src, collapse = "\n")
-  i_def <- regexpr("generate_desc_plot <- function", src, fixed = TRUE)
-  expect_true(i_def > 0)
-  i_hist <- regexpr("geom_histogram", src, fixed = TRUE)
-  expect_true(i_hist > i_def)
-  corps <- substr(src, i_def, i_hist)
-  expect_true(grepl("hstat_cols_pretes", corps, fixed = TRUE))
-  # LE FACTEUR DE GROUPEMENT COMPTE AUSSI : il nomme lui aussi une colonne du
-  # fichier, et « Aucun » n'en est pas une.
-  expect_true(grepl("descPlotFactor", corps, fixed = TRUE))
 })
 
 # -----------------------------------------------------------------------------
@@ -30302,4 +30288,151 @@ test_that("un tableau de resultats donne a chaque ddl sa colonne", {
   a <- summary(stats::aov(Rendement ~ Traitement, dd))[[1]]
   expect_equal(res$ddl_effet[1], a$Df[1])
   expect_equal(res$ddl_residuel[1], a$Df[2])
+})
+
+test_that("seuils : comparer a une valeur de reference, apres le calcul depuis un temoin, habille par les reglages communs", {
+  skip_if_not_installed("shinydashboard")
+  html <- paste(as.character(mod_threshold_ui("t")), collapse = "")
+  # L'onglet suit « Calcul depuis un temoin », et ses reglages y vivent
+  i_calc <- regexpr(" Calcul depuis un témoin", html, fixed = TRUE)[1]
+  i_onglet <- regexpr(" Comparer à une valeur de référence", html, fixed = TRUE)[1]
+  i_seuil <- regexpr('id="t-moySeuil"', html, fixed = TRUE)[1]
+  i_fig <- regexpr('id="t-thresholdPlot"', html, fixed = TRUE)[1]
+  expect_true(all(c(i_calc, i_onglet, i_seuil) > 0))
+  expect_lt(i_calc, i_onglet)
+  expect_lt(i_seuil, i_fig)
+  # La boite porte le nouveau nom, sans son ancien texte d'aide
+  expect_false(grepl("Moyennes comparées à une valeur seuil", html, fixed = TRUE))
+  expect_false(grepl("Moyenne d'une mesure par modalité", html, fixed = TRUE))
+  # Le theme vient d'« Apparence & options » : l'export n'en propose pas un second
+  expect_false(grepl('id="t-moyGTheme"', html, fixed = TRUE))
+
+  d <- data.frame(Parcelle = rep(c("P1", "P2", "P3"), each = 4),
+                  pH = c(5.0, 5.2, 5.1, 5.3, 6.0, 6.2, 6.1, 6.4, 5.5, 5.7, 5.6, 5.9))
+  r <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "superieur")
+  # Barres cerclees de noir, et seule la moitie haute de la barre d'erreur
+  b <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r, dispersion = "et"))
+  col <- b$data[[which(vapply(b$plot$layers, function(l) inherits(l$geom, "GeomCol"), TRUE))]]
+  expect_true(all(col$colour == "black"))
+  eb <- b$data[[which(vapply(b$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(eb$ymin, r$Moyenne)
+  expect_equal(eb$ymax, r$Moyenne + r$Ecart_type)
+  # Une moyenne negative garde la moitie exterieure, vers le bas
+  rn <- hstat_moyenne_seuil(data.frame(g = rep(c("a", "b"), each = 3),
+                                       y = c(-2, -3, -4, 1, 2, 3)), "y", "g", 0, "superieur")
+  bn <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(rn, dispersion = "et"))
+  ebn <- bn$data[[which(vapply(bn$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(ebn$ymax[1], rn$Moyenne[1])
+  expect_equal(ebn$ymin[1], rn$Moyenne[1] - rn$Ecart_type[1])
+  # En points, la barre d'erreur reste entiere
+  bp <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r, type = "points", dispersion = "et"))
+  ebp <- bp$data[[which(vapply(bp$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(ebp$ymin, r$Moyenne - r$Ecart_type)
+  # L'etiquette du seuil n'a pas de bord, sans parametre que la geometrie ignore
+  expect_true(names(.hstat_label_sans_bord()) %in% c("label.size", "linewidth"))
+  expect_no_warning(ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r)))
+
+  # Les reglages d'« Apparence & options » habillent aussi cette figure
+  v <- shiny::reactiveValues(filteredData = d)
+  shiny::testServer(mod_threshold_server, args = list(values = v), {
+    session$setInputs(moyVar = "pH", moyGroupe = "Parcelle", moySeuil = 5.5,
+                      moySens = "superieur", moyType = "barres", moyDispersion = "es",
+                      moyDec = 2, moyValeurs = TRUE,
+                      thresholdTheme = "classic", thresholdTitleSize = 23,
+                      thresholdAxisTextSize = 17, thresholdShowAxisLines = TRUE,
+                      thresholdBlackAxes = TRUE, thresholdShowTicks = TRUE,
+                      thresholdShowGrid = FALSE, thresholdLabelAngle = 30,
+                      thresholdShowLegend = TRUE, thresholdLegendPosition = "bottom_left",
+                      thresholdXLabelBold = TRUE, thresholdXLabelItalic = FALSE,
+                      thresholdYLabelBold = FALSE, thresholdYLabelItalic = FALSE,
+                      thresholdLegendBold = FALSE, thresholdLegendItalic = FALSE)
+    th <- moy_figure()$theme
+    expect_equal(th$plot.title$size, 23)
+    expect_equal(th$axis.text.y$size, 17)
+    expect_equal(th$axis.text.x$angle, 30)
+    expect_s3_class(th$axis.line, "element_line")
+    expect_identical(th$axis.line$colour, "black")
+    expect_s3_class(th$panel.grid.major, "element_blank")
+    expect_equal(th$legend.position, c(0.05, 0.05))
+    session$setInputs(thresholdShowLegend = FALSE)
+    expect_identical(moy_figure()$theme$legend.position, "none")
+  })
+})
+
+test_that("visualisation : variables supplementaires et agregation cote a cote, sous la figure", {
+  skip_if_not_installed("shinydashboard")
+  ui <- mod_viz_ui("v")
+  html <- paste(as.character(ui), collapse = "")
+  expect_false(grepl("Visualisation Interactive des Données", html, fixed = TRUE))
+  i_graph <- regexpr('id="v-interactivePlot"', html, fixed = TRUE)[1]
+  i_var <- regexpr(" Variables Supplémentaires", html, fixed = TRUE)[1]
+  i_agg <- regexpr(" Agrégation des Données", html, fixed = TRUE)[1]
+  i_exp <- regexpr(" Exporter le graphique", html, fixed = TRUE)[1]
+  expect_true(all(c(i_graph, i_var, i_agg, i_exp) > 0))
+  expect_true(i_graph < i_var && i_var < i_agg && i_agg < i_exp)
+  # Dans la colonne de la figure, chacun dans une demi-colonne
+  for (id in c("vizColorVarSelect$", "useAggregation$")) {
+    p <- .hstat_ancetres(ui, id)[[1]]
+    expect_true(any(grepl("col-sm-8", p)), label = id)
+    expect_true(any(grepl("col-sm-6", p)), label = id)
+  }
+  # Le bouton d'actualisation reste dans les parametres
+  p <- .hstat_ancetres(ui, "refreshPlot$")[[1]]
+  expect_true(any(grepl("col-sm-4", p)))
+})
+
+test_that("statistiques descriptives : plus de boite de visualisation, exemples repliables", {
+  skip_if_not_installed("shinydashboard")
+  html <- paste(as.character(mod_descriptive_ui("d")), collapse = "")
+  expect_false(grepl("Visualisation des Données", html, fixed = TRUE))
+  expect_false(grepl("d-descPlot", html, fixed = TRUE))
+  expect_false(exists("generate_desc_plot", inherits = TRUE))
+  # « Exemples d'utilisation » du calculateur de variables se replie
+  hc <- paste(as.character(mod_clean_ui("c")), collapse = "")
+  i <- regexpr("Exemples d'utilisation", hc, fixed = TRUE)[1]
+  expect_gt(i, 0)
+  avant <- substr(hc, max(1, i - 400), i)
+  expect_true(grepl("<summary", avant, fixed = TRUE))
+  expect_false(grepl("<details[^>]*open", avant))
+})
+
+test_that("les conditions de l'ACP, de la HCPC et de l'AFD trouvent le bon badge", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  # Une fonction locale du serveur nommee `.mv_badge` masquait celle du socle :
+  # « argument inutilise » sous les conditions d'application de l'ACP.
+  src <- .hstat_code_lignes(file.path(root, "inst", "app", "app_server.R"))
+  expect_false(any(grepl("\\.mv_badge\\s*<-\\s*function", src)))
+  expect_true(any(grepl("make_badge <- .mv_badge", src, fixed = TRUE)))
+  b <- as.character(.mv_badge(TRUE, FALSE, "n = 12 observations"))
+  expect_match(b, "n = 12 observations", fixed = TRUE)
+  # Les trois sorties se rendent sur le vrai serveur
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      for (f in c(file.path(root, "R", "utils.R"),
+                  list.files(file.path(root, "R"), pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  testthat::local_mocked_bindings(showNotification = function(...) invisible(NULL),
+                                  .package = "shiny")
+  shiny::testServer(get("server", envir = e), {
+    values$filteredData <- iris
+    session$setInputs(pcaVars = names(iris)[1:4])
+    for (o in c("pcaConditionsCheck", "hcpcConditionsCheck", "afdConditionsCheck")) {
+      h <- tryCatch(output[[o]]$html, error = function(x) x)
+      expect_false(inherits(h, "error"), label = o)
+      if (!inherits(h, "error")) expect_match(as.character(h), "n = 150", fixed = TRUE, label = o)
+    }
+  })
 })

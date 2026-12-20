@@ -295,9 +295,10 @@ mod_clean_ui <- function(id) {
                       placeholder = "ex: (Rendement + Biomasse) / 2   |   sum(Poids, Hauteur)   |   sqrt(Var1 * Var2)"
                     ),
                     
-                    shiny::tags$div(
+                    shiny::tags$details(
                       style = "margin-top:4px; margin-bottom:12px; padding:10px 12px; background:#f0f7ff; border:1px solid #bee3f8; border-radius:6px; font-size:11.5px;",
-                      shiny::tags$b(style="color:#1a56db; font-size:12px;", shiny::icon("calculator"), " Exemples d'utilisation :"),
+                      shiny::tags$summary(style = "cursor:pointer;",
+                        shiny::tags$b(style="color:#1a56db; font-size:12px;", shiny::icon("calculator"), " Exemples d'utilisation :")),
                       shiny::tags$table(
                         style = "width:100%; margin-top:6px; border-collapse:collapse;",
                         shiny::tags$tr(style="background:#dbeafe;",
