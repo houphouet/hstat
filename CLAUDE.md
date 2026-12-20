@@ -14319,3 +14319,9 @@ celle du socle pour toute fermeture du serveur : les conditions d'application
 de l'ACP, de la HCPC et de l'AFD levaient « argument inutilisé ». La locale
 s'appelle `.mv_badge_niveau`. Le test monte le vrai serveur et rend les trois
 sorties ; il échoue sur l'ancien code.
+
+Sous ggplot2 4 (R 4.6 de la CI), une position de légende numérique est rangée
+dans `legend.position.inside`, `legend.position` valant `"inside"` : le test
+qui lisait `legend.position` échouait sous R CMD check (1.93.1).
+`.hstat_legende_position()` (`R/utils.R`) pose l'une ou l'autre forme selon la
+version, pour les deux figures des seuils, et le test lit les deux.

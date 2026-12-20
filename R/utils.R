@@ -2616,6 +2616,14 @@ hstat_contraste <- function(a, b) {
 
 # Une couleur de texte assombrie juste assez pour se lire sur son fond (WCAG
 # AA, 4,5:1).
+# Arguments de `theme()` pour une position de legende : une position numerique
+# (dans le cadre) passe par `legend.position.inside` depuis ggplot2 3.5.
+.hstat_legende_position <- function(position) {
+  if (is.numeric(position) && "legend.position.inside" %in% names(ggplot2::get_element_tree()))
+    list(legend.position = "inside", legend.position.inside = position)
+  else list(legend.position = position)
+}
+
 # Une etiquette sans bord : `label.size = 0` jusqu'a ggplot2 3.5, `linewidth = 0`
 # ensuite, ou `label.size` est ignore en avertissant a chaque trace.
 .hstat_label_sans_bord <- function() {

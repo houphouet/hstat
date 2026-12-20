@@ -30353,7 +30353,10 @@ test_that("seuils : comparer a une valeur de reference, apres le calcul depuis u
     expect_s3_class(th$axis.line, "element_line")
     expect_identical(th$axis.line$colour, "black")
     expect_s3_class(th$panel.grid.major, "element_blank")
-    expect_equal(th$legend.position, c(0.05, 0.05))
+    # Dans le cadre : `legend.position.inside` depuis ggplot2 3.5
+    pos <- if (identical(th$legend.position, "inside")) th$legend.position.inside else th$legend.position
+    expect_equal(pos, c(0.05, 0.05))
+    expect_equal(.hstat_legende_position("bottom"), list(legend.position = "bottom"))
     session$setInputs(thresholdShowLegend = FALSE)
     expect_identical(moy_figure()$theme$legend.position, "none")
   })

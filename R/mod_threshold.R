@@ -1119,11 +1119,11 @@ mod_threshold_server <- function(id, values) {
     leg <- seuil_legende()
     coin <- is.numeric(leg$position)
     p <- p + seuil_habillage(FALSE, extras) +
-      ggplot2::theme(legend.position = leg$position,
+      do.call(ggplot2::theme, c(.hstat_legende_position(leg$position), list(
                      legend.justification = if (coin) leg$justification else NULL,
                      legend.background = if (coin)
                        ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
-                       else ggplot2::element_blank())
+                       else ggplot2::element_blank())))
     p + hstat_plot_extras_theme(extras)
   })
   output$moyPlot <- shiny::renderPlot(moy_figure(), res = 96)
@@ -1930,15 +1930,14 @@ mod_threshold_server <- function(id, values) {
                     subtitle = if (nzchar(sous_titre)) sous_titre else NULL) +
         ech_y +
         seuil_habillage(nzchar(sous_titre), extras) +
-        ggplot2::theme(
-          legend.position = if(show_legend) legend_position else "none",
-          legend.justification = if(show_legend && is.numeric(legend_position)) legend_justification else NULL,
-          legend.background = if(show_legend && is.numeric(legend_position)) {
-            ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
-          } else {
-            ggplot2::element_blank()
-          }
-        )
+        do.call(ggplot2::theme, c(
+          .hstat_legende_position(if (show_legend) legend_position else "none"),
+          list(legend.justification = if(show_legend && is.numeric(legend_position)) legend_justification else NULL,
+               legend.background = if(show_legend && is.numeric(legend_position)) {
+                 ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
+               } else {
+                 ggplot2::element_blank()
+               })))
 
       # Legende : on l'organise en une seule colonne pour que les longues
       # etiquettes (noms de traitements complets) restent lisibles, qu'elle soit
