@@ -5846,7 +5846,7 @@ test_that("chaque module porte les quatre familles, et une seule fois", {
   # manquantes), et ses deux jeux de reglages sont legitimes -- ils habillent
   # deux figures differentes. C'est le test qui l'a etabli, pas une hypothese.
   uis <- c(mod_viz_ui = 1L, mod_posthoc_ui = 1L, mod_threshold_ui = 1L,
-           mod_yield_ui = 1L, mod_dl50_ui = 1L, mod_descriptive_ui = 1L,
+           mod_yield_ui = 1L, mod_dl50_ui = 1L,
            mod_explore_ui = 2L, mod_design_ui = 1L, mod_qualitative_ui = 1L,
            mod_ml_ui = 1L, mod_dl_ui = 1L, mod_timeseries_ui = 1L)
 
@@ -5889,7 +5889,7 @@ test_that("un module qui declare la police l'emploie vraiment", {
   # mais jamais utilisee », le plus trompeur des trois defauts.
   root <- .hstat_repo_root(); skip_if(is.na(root))
   for (m in c("mod_yield.R", "mod_tests.R", "mod_threshold.R",
-              "mod_descriptive.R", "mod_explore.R")) {
+              "mod_explore.R")) {
     txt <- paste(readLines(.hstat_module_path(m), warn = FALSE,
                            encoding = "UTF-8"), collapse = "\n")
     expect_true(grepl("base_size = extras$police", txt, fixed = TRUE), label = m)
@@ -9019,6 +9019,10 @@ test_that("chaque graphique exportable offre un choix de theme", {
     # Une synthese en graphique (`hstat_synthese_figure()`) est un tableau
     # dessine : son habillage est fixe, un theme n'y changerait que le fond.
     sans <- sans[!grepl('"synthE[ts]P"|"genSP"', sans)]
+    # La comparaison a une valeur de reference prend le theme d'« Apparence &
+    # options », commun aux deux figures des seuils : un second selecteur
+    # contredirait le premier.
+    sans <- sans[!grepl('"moyG"', sans, fixed = TRUE)]
     if (length(sans) && !any(grepl("hstat_plot_opts_ui\\(", l)))
       manquants <- c(manquants, sprintf("%s : %d bloc(s) sans theme et sans hstat_plot_opts_ui",
                                         basename(f), length(sans)))
@@ -14352,24 +14356,6 @@ test_that("une colonne disparue est reconnue comme telle, pas devinee", {
   expect_true(hstat_cols_pretes(d, c("a", "b")))
   expect_false(hstat_cols_pretes(d, c("a", "ch_Hel")))
   expect_true(hstat_cols_pretes(d, NULL))
-})
-
-test_that("le graphique descriptif attend l'echo plutot que de tomber", {
-  # Le defaut constate a l'ecran : apres un changement de fichier, le
-  # navigateur renvoie encore l'ANCIENNE colonne, et `.data[[input$...]]`
-  # levait « Column `ch_Hel` not found in `.data` » -- un message qui accuse
-  # les donnees pour un simple aller-retour en cours.
-  src <- readLines(.hstat_module_path("mod_descriptive.R"), warn = FALSE)
-  src <- paste(src, collapse = "\n")
-  i_def <- regexpr("generate_desc_plot <- function", src, fixed = TRUE)
-  expect_true(i_def > 0)
-  i_hist <- regexpr("geom_histogram", src, fixed = TRUE)
-  expect_true(i_hist > i_def)
-  corps <- substr(src, i_def, i_hist)
-  expect_true(grepl("hstat_cols_pretes", corps, fixed = TRUE))
-  # LE FACTEUR DE GROUPEMENT COMPTE AUSSI : il nomme lui aussi une colonne du
-  # fichier, et « Aucun » n'en est pas une.
-  expect_true(grepl("descPlotFactor", corps, fixed = TRUE))
 })
 
 # -----------------------------------------------------------------------------
@@ -24537,7 +24523,7 @@ test_that("le module teste les interactions et publie effets simples et graphiqu
     values$filteredData <- d
     session$setInputs(responseVar = "Y", factorVar = "Temps", rmSubject = "Sujet",
                       rmWithin = c("Temps", "Dose"), rmBetween = "Groupe",
-                      rmEngine = "mixed", rmInteractions = "complet",
+                      rmEngine = "mixed", interaction = TRUE,
                       rmPostHocAdjust = "holm")
     session$setInputs(testRMAnova = 1)
     r <- values$testResultsDF
@@ -24545,13 +24531,9 @@ test_that("le module teste les interactions et publie effets simples et graphiqu
     expect_true("Effet simple" %in% values$rmPostHocData$Role)
     expect_false(is.null(values$rmInteractionData))
     expect_true(length(values$rmPostHocNotes) >= 1)
-    # Ordre 2 : l'interaction triple quitte la table.
-    session$setInputs(rmInteractions = "ordre2", testRMAnova = 2)
-    f <- gsub("`", "", values$testResultsDF$Facteur)
-    expect_true("Temps:Dose" %in% f)
-    expect_false("Temps:Dose:Groupe" %in% f)
-    # Effets principaux seuls : ni interaction, ni effet simple, ni graphique.
-    session$setInputs(rmInteractions = "aucune", testRMAnova = 3)
+    # « Inclure les interactions » décoché : ni interaction, ni effet simple,
+    # ni graphique.
+    session$setInputs(interaction = FALSE, testRMAnova = 2)
     expect_false(any(grepl(":", values$testResultsDF$Facteur)))
     expect_false("Effet simple" %in% values$rmPostHocData$Role)
     expect_null(values$rmInteractionData)
@@ -25225,7 +25207,7 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   d <- rbind(ligne("V1", TRUE), ligne("V2", TRUE))
   et <- hstat_posthoc_synthese(d, "ecart_type", 2)$A
   es <- hstat_posthoc_synthese(d, "erreur_type", 2)$A
-  expect_equal(et$A, c(paste0("A", 1:5), "CV (%)", "ddl", "F", "N", "P"))
+  expect_equal(et$A, c(paste0("A", 1:5), "CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P"))
   expect_equal(names(et), c("A", "V1", "V2"))
   # La dispersion change, la moyenne et le groupe non.
   expect_match(et$V1[1], "^[0-9.]+ ± [0-9.]+ a$")
@@ -25235,17 +25217,19 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   expect_false(grepl("NA", et$V1[4]))
   # Les quatre lignes du test, lues sur l'ANOVA elle-meme.
   a <- summary(stats::aov(V1 ~ A, df))[[1]]
-  expect_equal(et$V1[7], paste0(a$Df[1], ", ", a$Df[2]))
-  expect_equal(et$V1[8], formatC(a[["F value"]][1], format = "f", digits = 2))
-  expect_equal(et$V1[9], "20")
-  expect_equal(et$V1[10], if (a[["Pr(>F)"]][1] < 0.001) "< 0.001" else
+  # Une ligne par degre de liberte : l'effet, puis le residuel.
+  expect_equal(et$V1[7], as.character(a$Df[1]))
+  expect_equal(et$V1[8], as.character(a$Df[2]))
+  expect_equal(et$V1[9], formatC(a[["F value"]][1], format = "f", digits = 2))
+  expect_equal(et$V1[10], "20")
+  expect_equal(et$V1[11], if (a[["Pr(>F)"]][1] < 0.001) "< 0.001" else
     formatC(round(a[["Pr(>F)"]][1], 3), format = "f", digits = 3))
   # Le symbole suit le test : Kruskal-Wallis donne H, et deux tests differents
   # font porter son symbole a chaque case.
   d2 <- rbind(ligne("V1", TRUE), ligne("V2", FALSE))
   t2 <- hstat_posthoc_synthese(d2, "ecart_type", 2)$A
-  expect_equal(t2$A[8], "F / H")
-  expect_match(t2$V2[8], "^H = ")
+  expect_equal(t2$A[9], "F / H")
+  expect_match(t2$V2[9], "^H = ")
   expect_equal(HSTAT_POSTHOC_SYMBOLES[["ANOVA de Welch"]], "W")
   # LES EFFETS SIMPLES ONT LEUR TABLE, apres les effets principaux : leurs
   # modalites vivent sous le facteur TESTE, ecrit avant « | ».
@@ -25262,7 +25246,7 @@ test_that("Post-hoc : la synthese porte moyenne ± dispersion groupe, puis ddl, 
   fe <- hstat_posthoc_synthese_feuilles(rbind(se, d))$Moyenne_ET_groupe
   expect_equal(names(fe)[-1], c("V1", "V2"))
   expect_true(all(c("A", "A | B=b1") %in% fe[[1]]))
-  expect_equal(nrow(fe), 2 * 11 + 1)
+  expect_equal(nrow(fe), 2 * 12 + 1)
   # LES COLONNES PORTENT LES NOMS EXACTS choisis a l'analyse, a l'ecran comme
   # dans le classeur : espaces, accents et parentheses compris.
   dn <- data.frame(`Traitement fongicide` = c("T1", "T2"), Moyenne = c(1, 2),
@@ -25336,7 +25320,7 @@ test_that("le classeur Excel porte la couleur de chaque groupe, comme l'écran",
     expect_equal(unname(r2[paste(i + 2, 2:3)]), rep(ca[["b"]], 2))
     expect_false(paste(i + 1, 1) %in% names(r2))
   }
-  test <- which(et[[1]] %in% c("CV (%)", "ddl", "F", "N", "P", "A", "A | B=b1")) + 1
+  test <- which(et[[1]] %in% c("CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P", "A", "A | B=b1")) + 1
   expect_false(any(paste(rep(test, each = 3), 1:3) %in% names(r2)))
   # Les memes couleurs dans la feuille de l'erreur-type.
   expect_true(length(remplis(f2, "Moyenne_ES_groupe")) > 0)
@@ -25358,11 +25342,14 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   t1 <- hstat_posthoc_synthese(d, "ecart_type", 2)$G
   # Z n'a pas de ligne de resultat : elle n'entre pas.
   expect_equal(names(t1), c("G", "Y"))
-  expect_equal(t1$G, c("T1", "T2", "CV (%)", "ddl", "t", "N", "P"))
+  expect_equal(t1$G, c("T1", "T2", "CV (%)", "ddl de l'effet", "ddl résiduel", "t", "N", "P"))
+  # Le ddl d'un t est le residuel : la ligne de l'effet reste vide.
+  expect_equal(t1$Y[4], "")
+  expect_true(nzchar(t1$Y[5]))
   # Significatif : la plus grande moyenne prend « a ».
   expect_match(t1$Y[2], " a$"); expect_match(t1$Y[1], " b$")
-  expect_equal(t1$Y[6], "12")
-  expect_equal(t1$Y[5], formatC(unname(tt$statistic), format = "f", digits = 2))
+  expect_equal(t1$Y[7], "12")
+  expect_equal(t1$Y[6], formatC(unname(tt$statistic), format = "f", digits = 2))
   # Non significatif : « a » partout ; non calculable : aucune lettre.
   expect_equal(.hstat_lettres_deux(c(1, 2), 0.4), c("a", "a"))
   expect_true(all(is.na(.hstat_lettres_deux(c(1, 2), NA))))
@@ -25381,7 +25368,7 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   da <- hstat_synthese_groupes(dfa, "Y", c("G", "B"), ra, "F", cas_complets = c("G", "B"))
   ta <- hstat_posthoc_synthese(da, "ecart_type", 2)
   expect_equal(names(ta), c("G", "B"))
-  expect_equal(ta$G$Y[6], "8")
+  expect_equal(ta$G$Y[7], "8")
 
   # Comparaison a une norme : l'echantillon, puis la reference seule.
   x <- c(11, 12, 13, 12, 11, 13)
@@ -25391,7 +25378,8 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   tr1 <- hstat_posthoc_synthese(dr, "ecart_type", 2)[[1]]
   expect_equal(tr1$Y[2], "10.00 b")
   expect_match(tr1$Y[1], "^12.00 ± [0-9.]+ a$")
-  expect_equal(tr1$Y[4], "5"); expect_equal(tr1$Y[6], "6")
+  # Le ddl d'un t va sur la ligne du residuel.
+  expect_equal(tr1$Y[4], ""); expect_equal(tr1$Y[5], "5"); expect_equal(tr1$Y[7], "6")
   # TOST : pas de lettre (un p petit y conclut a l'equivalence).
   dt <- hstat_synthese_reference(x, "Y", 10, 2, "5", 0.001, "t", lettres = FALSE)
   expect_true(all(is.na(dt$groups)))
@@ -25402,8 +25390,8 @@ test_that("Synthese des tests a deux modalites, a une norme et apparies", {
   dp <- hstat_synthese_apparie(a, b, c("Avant", "Après"), "Y", tp$statistic,
                                hstat_ddl_fmt(tp$parameter), tp$p.value, "t")
   tp1 <- hstat_posthoc_synthese(dp, "erreur_type", 2)[[1]]
-  expect_equal(tp1[[1]], c("Avant", "Après", "CV (%)", "ddl", "t", "N", "P"))
-  expect_equal(tp1$Y[6], "4")
+  expect_equal(tp1[[1]], c("Avant", "Après", "CV (%)", "ddl de l'effet", "ddl résiduel", "t", "N", "P"))
+  expect_equal(tp1$Y[7], "4")
   expect_match(tp1$Y[1], paste0("^6.50 ± ", formatC(stats::sd(a) / 2, format = "f", digits = 2)))
 
   # Le module pose la synthese pour chaque famille, et la masque quand le
@@ -25438,8 +25426,8 @@ test_that("Module des tests : la synthese suit le test lance, et se masque apres
     t <- hstat_posthoc_synthese(s, "ecart_type", 2)$Traitement
     # Les colonnes portent les noms exacts des variables choisies.
     expect_equal(names(t), c("Traitement", "Rendement", "Hauteur"))
-    expect_equal(t$Traitement[5], "t")
-    expect_equal(t$Rendement[6], "12")
+    expect_equal(t$Traitement[6], "t")
+    expect_equal(t$Rendement[7], "12")
     # Un test qui ne produit pas de synthese la masque : elle ne parle plus
     # de ce qu'on voit.
     session$setInputs(testNormalityRaw = 1)
@@ -25456,11 +25444,11 @@ test_that("Module des tests : la synthese suit le test lance, et se masque apres
                       interaction = FALSE)
     session$setInputs(testANOVA = 1)
     t <- hstat_posthoc_synthese(.synthese_courante(), "ecart_type", 2)$Traitement
-    expect_equal(t$Traitement, c("T1", "T2", "T3", "CV (%)", "ddl", "F", "N", "P"))
+    expect_equal(t$Traitement, c("T1", "T2", "T3", "CV (%)", "ddl de l'effet", "ddl résiduel", "F", "N", "P"))
     a <- summary(stats::aov(Rendement ~ Traitement, d))[[1]]
-    expect_equal(t$Rendement[7], "18")
-    expect_equal(t$Rendement[6], formatC(a[["F value"]][1], format = "f", digits = 2))
-    expect_equal(t$Rendement[5], "2, 15")
+    expect_equal(t$Rendement[8], "18")
+    expect_equal(t$Rendement[7], formatC(a[["F value"]][1], format = "f", digits = 2))
+    expect_equal(t$Rendement[5:6], c("2", "15"))
   })
 })
 
@@ -25531,7 +25519,7 @@ test_that("Synthese : le CV (%) de l'essai precede le ddl, le meme sous ET et ES
   d <- hstat_synthese_groupes(df, "Y", "G", res, "F")
   et <- hstat_posthoc_synthese(d, "ecart_type", 3)[[1]]
   es <- hstat_posthoc_synthese(d, "erreur_type", 3)[[1]]
-  expect_equal(et$G[4:5], c("CV (%)", "ddl"))
+  expect_equal(et$G[4:5], c("CV (%)", "ddl de l'effet"))
   # Effectifs INEGAUX : la variance mise en commun (sqrt(CMe)) se distingue
   # alors de la moyenne des ecarts-types, et la moyenne generale ponderee de
   # la moyenne des moyennes.
@@ -29991,17 +29979,19 @@ test_that("MANOVA et PERMANOVA du module lisent le reglage des interactions", {
   vals$data <- df; vals$filteredData <- df
   shiny::testServer(mod_tests_server, args = list(values = vals), {
     session$setInputs(responseVar = c("y1", "y2"), factorVar = c("A", "B"),
-                      interaction = FALSE)
+                      interaction = TRUE)
     session$setInputs(testMANOVA = 1)
     expect_true("A:B" %in% values$manovaParamResults$Effet)
     expect_s3_class(values$manovaTableau, "data.frame")
     expect_true("A:B" %in% values$manovaTableau$Effet)
     expect_true("A:B" %in% values$manovaUnivariees$Effet)
-    session$setInputs(manovaInteractions = "aucune", testMANOVA = 2)
+    session$setInputs(interaction = FALSE, testMANOVA = 2)
     expect_false("A:B" %in% values$manovaParamResults$Effet)
     skip_if_not_installed("vegan")
-    session$setInputs(manovaInteractions = "complet", testPERMANOVA = 1)
+    session$setInputs(interaction = TRUE, testPERMANOVA = 1)
     expect_true("A:B" %in% values$manovaPermanovaResults$Effet)
+    session$setInputs(interaction = FALSE, testPERMANOVA = 2)
+    expect_false("A:B" %in% values$manovaPermanovaResults$Effet)
     expect_null(values$manovaTableau)
   })
 })
@@ -30070,16 +30060,16 @@ test_that("le post-hoc multivarie compare les cellules croisees selon le reglage
       session$setInputs(multiResponse = c("y1", "y2"), multiFactor = c("A", "B"),
                         testType = "param", multiTest = "bonferroni",
                         multiParamAdjust = "none", posthocInteraction = FALSE,
-                        posthocMultivariate = TRUE, manovaInteractions = reglage); vider()
+                        posthocMultivariate = TRUE, interaction = reglage); vider()
       session$setInputs(runMultiple = 1); vider()
       out <<- values$manovaInteractionPostHoc
     })
     out
   }
-  r <- inter("complet")
+  r <- inter(TRUE)
   expect_false(is.null(r))
   expect_setequal(r$factors, c("A", "B"))
-  expect_null(inter("aucune"))
+  expect_null(inter(FALSE))
 })
 
 test_that("une coupure du websocket ne ferme pas la fenetre Shiny de RStudio", {
@@ -30141,4 +30131,311 @@ console.log(JSON.stringify({ apres_coupure: apres_coupure, apres_12: apres_12,
   expect_identical(v$apres_13, 1L)
   # Page cachee (veille, fenetre en arriere-plan) : on ne renonce jamais.
   expect_identical(lancer("cache")$apres_12, 0L)
+})
+
+test_that("une seule case « Inclure les interactions » pour toutes les analyses", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  src <- paste(readLines(.hstat_module_path("mod_tests.R"), warn = FALSE,
+                         encoding = "UTF-8"), collapse = "\n")
+  html <- as.character(mod_tests_ui("tests"))
+  # Plus de second ni de troisieme reglage d'interaction.
+  expect_false(grepl("manovaInteractions|rmInteractions", src))
+  expect_false(grepl("tests-manovaInteractions|tests-rmInteractions", html, fixed = FALSE))
+  expect_true(grepl("Inclure les interactions<", html, fixed = TRUE))
+  expect_false(grepl("Inclure les interactions (ANOVA", html, fixed = TRUE))
+  # MANOVA, PERMANOVA et mesures repetees lisent la meme case.
+  expect_gte(lengths(regmatches(src, gregexpr(".inter_mode()", src, fixed = TRUE))), 3L)
+  expect_true(grepl('.inter_mode <- function() if (isTRUE(input$interaction)) "complet" else "aucune"',
+                    src, fixed = TRUE))
+
+  # Mesures repetees : la case pose l'interaction, decochee elle la retire.
+  skip_if_not_installed("lmerTest")
+  set.seed(11)
+  d <- expand.grid(S = paste0("s", 1:8), P = c("p1", "p2", "p3"),
+                   stringsAsFactors = FALSE)
+  d$T <- ifelse(d$S %in% paste0("s", 1:4), "t1", "t2")
+  d$y <- stats::rnorm(nrow(d)) + (d$P == "p3") * (d$T == "t2") * 3
+  v <- shiny::reactiveValues(data = d, cleanData = d, filteredData = d)
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    session$setInputs(responseVar = "y", rmSubject = "S", rmWithin = "P",
+                      rmBetween = "T", rmEngine = "mixed", interaction = TRUE)
+    session$setInputs(testRMAnova = 1)
+    avec <- paste(capture.output(print(values$testResultsDF)), collapse = "\n")
+    session$setInputs(interaction = FALSE, testRMAnova = 2)
+    sans <- paste(capture.output(print(values$testResultsDF)), collapse = "\n")
+    expect_true(grepl("P:T|T:P", avec))
+    expect_false(grepl("P:T|T:P", sans))
+  })
+})
+
+test_that("milliers separes par une espace, ddl par « ; », taille des valeurs de la synthese reglable", {
+  skip_if_not_installed("DT")
+  skip_if_not_installed("ggplot2")
+  # 1. Les tableaux arrondis separent les milliers par une espace : le
+  # defaut de DT est la virgule, qui se lit comme une decimale.
+  d <- data.frame(x = c(1234.567, 2.5), n = c(1500, 3))
+  dt <- hstat_dt_arrondi(DT::datatable(d, rownames = FALSE), d, digits = 2)
+  rend <- vapply(dt$x$options$columnDefs, function(cd) as.character(cd$render %||% ""), "")
+  rend <- rend[grepl("formatRound", rend)]
+  expect_length(rend, 2L)
+  expect_true(all(grepl('formatRound\\(data, [0-9]+, 3, " ", "\\."', rend)))
+  # Et aucun formatRound des sources ne reprend le defaut.
+  fichiers <- .hstat_sources_app()
+  skip_if(!length(fichiers), "sources absentes")
+  src <- unlist(lapply(fichiers, readLines, warn = FALSE))
+  code <- sub("#.*$", "", src)
+  appels <- grep("DT::formatRound(", code, fixed = TRUE, value = TRUE)
+  expect_gte(length(appels), 6L)
+  expect_true(all(grepl('mark = " "', appels, fixed = TRUE)))
+  # 2. Les deux ddl d'un test se separent par « ; » : « 5, 243.2 » se lit
+  # comme un nombre a separateur de milliers.
+  set.seed(2)
+  df <- data.frame(g = rep(c("A", "B", "C"), each = 6), y = stats::rnorm(18))
+  a <- hstat_omnibus(df, "y", "g", parametric = TRUE)
+  w <- hstat_omnibus(df, "y", "g", parametric = TRUE, variances = "inegales")
+  expect_match(a$ddl, "^2 ; 15$")
+  expect_match(w$ddl, " ; ", fixed = TRUE)
+  expect_false(grepl(",", w$ddl, fixed = TRUE))
+  expect_false(any(grepl('(ddl|Df|DF)[^\n]*, *"[ ]?,[ ]?", ', code)))
+  # La synthese recoit aussi un ddl ancien, a virgule : elle le reecrit.
+  bv <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),
+                          "Y", 12, "5, 243.2", 0.01, "F", lettres = FALSE)
+  tv <- hstat_posthoc_synthese(bv, "ecart_type", 1)[[1]]
+  expect_equal(tv[["Y"]][match(HSTAT_SYNTH_DDL, tv[[1]])], c("5", "243.2"))
+  # Un ddl par ligne, jamais les deux dans la meme case.
+  expect_false(any(grepl(";", tv[["Y"]], fixed = TRUE)))
+  expect_equal(.hstat_synth_ddl_lignes("22", "t"), c("", "22"))
+  expect_equal(.hstat_synth_ddl_lignes(3, "H"), c("3", ""))
+  expect_equal(.hstat_synth_ddl_lignes(NA), c("", ""))
+  expect_true(all(HSTAT_SYNTH_DDL %in% hstat_i18n_load()$fr))
+  # 3. La taille des valeurs de la synthese en graphique se regle, et la
+  # hauteur de la figure suit.
+  b <- .hstat_synth_bloc("Trait", c("A", "B"), c(10, 5), c(1, 1), c(4, 4),
+                         "Y", 12, "1 ; 6", 0.01, "F", lettres = FALSE)
+  tabs <- hstat_posthoc_synthese(b, "ecart_type", 1)
+  taille_texte <- function(p) unique(ggplot2::ggplot_build(p)$data[[2]]$size)
+  expect_equal(taille_texte(hstat_synthese_figure(tabs, taille = 18 / ggplot2::.pt)),
+               18 / ggplot2::.pt)
+  expect_equal(hstat_synthese_taille(NA), HSTAT_SYNTH_TAILLE_DEFAUT)
+  expect_equal(hstat_synthese_taille(999), HSTAT_SYNTH_TAILLE_MAX)
+  p <- hstat_synthese_figure(tabs)
+  expect_gt(hstat_synthese_hauteur(p, 20), hstat_synthese_hauteur(p, 10))
+  # Le module lit le reglage : la figure du post-hoc suit le curseur. Le
+  # Tukey du module passe par agricolae, que R CMD check n'installe pas.
+  skip_if_not_installed("agricolae")
+  skip_if_not_installed("multcompView")
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(5)
+  dd <- data.frame(Traitement = rep(paste0("T", 1:3), each = 5),
+                   Rendement = stats::rnorm(15, 50, 10), stringsAsFactors = FALSE)
+  v <- shiny::reactiveValues(data = dd, cleanData = dd, filteredData = dd)
+  tailles <- NULL
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    vider <- function() try(session$flushReact(), silent = TRUE)
+    session$setInputs(multiResponse = "Rendement", multiFactor = "Traitement",
+                      testType = "param", multiTest = "tukey",
+                      multiParamAdjust = "none", multiProtege = FALSE,
+                      posthocInteraction = FALSE, multiRoundResults = TRUE,
+                      multiDecimals = 2, syntheseEsTaille = 16); vider()
+    session$setInputs(runMultiple = 1); vider()
+    tailles <<- c(taille_texte(synthese_es_fig()),
+                  attr(synthese_es_fig(), "hstat_taille_pt"))
+  })
+  expect_equal(tailles, c(16 / ggplot2::.pt, 16))
+})
+
+test_that("un tableau de resultats donne a chaque ddl sa colonne", {
+  d <- data.frame(Test = c("ANOVA", "ANOVA", "Test t de Welch"),
+                  Variable = c("a", "b", "c"),
+                  ddl = c("2 ; 15", "2 ; 15.42", "22.3"), p_value = c(0.1, 0.2, 0.3),
+                  stringsAsFactors = FALSE)
+  r <- hstat_ddl_colonnes(d)
+  # Les deux colonnes prennent la place de `ddl`, au meme rang.
+  expect_equal(names(r), c("Test", "Variable", "ddl_effet", "ddl_residuel", "p_value"))
+  expect_equal(r$ddl_effet, c(2, 2, NA))
+  expect_equal(r$ddl_residuel, c(15, 15.42, 22.3))
+  # Un ddl ancien a virgule se coupe aussi.
+  expect_equal(hstat_ddl_colonnes(data.frame(ddl = "5, 243.2"))$ddl_residuel, 243.2)
+  # Un tableau sans aucun couple garde sa colonne unique.
+  expect_identical(hstat_ddl_colonnes(d[3, ]), d[3, ])
+  kw <- data.frame(Test = "Kruskal-Wallis", ddl = c("2 ; 9", "3"))
+  expect_equal(hstat_ddl_colonnes(kw)$ddl_effet, c(2, 3))
+  # Une colonne nommee autrement, celle des post-hoc.
+  ph <- data.frame(Test_global = "ANOVA", ddl_global = "4 ; 20", x = 1)
+  expect_equal(names(hstat_ddl_colonnes(ph, "ddl_global", "Test_global")),
+               c("Test_global", "ddl_global_effet", "ddl_global_residuel", "x"))
+  # Le module passe par elle a l'ecran et dans les classeurs.
+  src <- paste(readLines(.hstat_module_path("mod_tests.R"), warn = FALSE), collapse = "\n")
+  expect_true(grepl("df  <- hstat_ddl_colonnes(values$testResultsDF)", src, fixed = TRUE))
+  expect_true(grepl('"Résultats" = hstat_ddl_colonnes(values$testResultsDF)', src, fixed = TRUE))
+  expect_equal(lengths(regmatches(src, gregexpr('"ddl_global", "Test_global")', src, fixed = TRUE))), 3L)
+  # L'ANOVA du module rend bien deux ddl, que l'ecran coupe en deux colonnes.
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("car")
+  suppressMessages(hstat_installer_replis_ui())
+  set.seed(3)
+  dd <- data.frame(Traitement = rep(c("T1", "T2", "T3"), each = 6),
+                   Rendement = stats::rnorm(18, 50, 5), stringsAsFactors = FALSE)
+  v <- shiny::reactiveValues(data = dd, cleanData = dd, filteredData = dd)
+  res <- NULL
+  shiny::testServer(mod_tests_server, args = list(values = v), {
+    session$setInputs(responseVar = "Rendement", factorVar = "Traitement",
+                      interaction = FALSE)
+    session$setInputs(testANOVA = 1)
+    res <<- hstat_ddl_colonnes(values$testResultsDF)
+  })
+  a <- summary(stats::aov(Rendement ~ Traitement, dd))[[1]]
+  expect_equal(res$ddl_effet[1], a$Df[1])
+  expect_equal(res$ddl_residuel[1], a$Df[2])
+})
+
+test_that("seuils : comparer a une valeur de reference, apres le calcul depuis un temoin, habille par les reglages communs", {
+  skip_if_not_installed("shinydashboard")
+  html <- paste(as.character(mod_threshold_ui("t")), collapse = "")
+  # L'onglet suit « Calcul depuis un temoin », et ses reglages y vivent
+  i_calc <- regexpr(" Calcul depuis un témoin", html, fixed = TRUE)[1]
+  i_onglet <- regexpr(" Comparer à une valeur de référence", html, fixed = TRUE)[1]
+  i_seuil <- regexpr('id="t-moySeuil"', html, fixed = TRUE)[1]
+  i_fig <- regexpr('id="t-thresholdPlot"', html, fixed = TRUE)[1]
+  expect_true(all(c(i_calc, i_onglet, i_seuil) > 0))
+  expect_lt(i_calc, i_onglet)
+  expect_lt(i_seuil, i_fig)
+  # La boite porte le nouveau nom, sans son ancien texte d'aide
+  expect_false(grepl("Moyennes comparées à une valeur seuil", html, fixed = TRUE))
+  expect_false(grepl("Moyenne d'une mesure par modalité", html, fixed = TRUE))
+  # Le theme vient d'« Apparence & options » : l'export n'en propose pas un second
+  expect_false(grepl('id="t-moyGTheme"', html, fixed = TRUE))
+
+  d <- data.frame(Parcelle = rep(c("P1", "P2", "P3"), each = 4),
+                  pH = c(5.0, 5.2, 5.1, 5.3, 6.0, 6.2, 6.1, 6.4, 5.5, 5.7, 5.6, 5.9))
+  r <- hstat_moyenne_seuil(d, "pH", "Parcelle", 5.5, "superieur")
+  # Barres cerclees de noir, et seule la moitie haute de la barre d'erreur
+  b <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r, dispersion = "et"))
+  col <- b$data[[which(vapply(b$plot$layers, function(l) inherits(l$geom, "GeomCol"), TRUE))]]
+  expect_true(all(col$colour == "black"))
+  eb <- b$data[[which(vapply(b$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(eb$ymin, r$Moyenne)
+  expect_equal(eb$ymax, r$Moyenne + r$Ecart_type)
+  # Une moyenne negative garde la moitie exterieure, vers le bas
+  rn <- hstat_moyenne_seuil(data.frame(g = rep(c("a", "b"), each = 3),
+                                       y = c(-2, -3, -4, 1, 2, 3)), "y", "g", 0, "superieur")
+  bn <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(rn, dispersion = "et"))
+  ebn <- bn$data[[which(vapply(bn$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(ebn$ymax[1], rn$Moyenne[1])
+  expect_equal(ebn$ymin[1], rn$Moyenne[1] - rn$Ecart_type[1])
+  # En points, la barre d'erreur reste entiere
+  bp <- ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r, type = "points", dispersion = "et"))
+  ebp <- bp$data[[which(vapply(bp$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), TRUE))]]
+  expect_equal(ebp$ymin, r$Moyenne - r$Ecart_type)
+  # L'etiquette du seuil n'a pas de bord, sans parametre que la geometrie ignore
+  expect_true(names(.hstat_label_sans_bord()) %in% c("label.size", "linewidth"))
+  expect_no_warning(ggplot2::ggplot_build(hstat_moyenne_seuil_figure(r)))
+
+  # Les reglages d'« Apparence & options » habillent aussi cette figure
+  v <- shiny::reactiveValues(filteredData = d)
+  shiny::testServer(mod_threshold_server, args = list(values = v), {
+    session$setInputs(moyVar = "pH", moyGroupe = "Parcelle", moySeuil = 5.5,
+                      moySens = "superieur", moyType = "barres", moyDispersion = "es",
+                      moyDec = 2, moyValeurs = TRUE,
+                      thresholdTheme = "classic", thresholdTitleSize = 23,
+                      thresholdAxisTextSize = 17, thresholdShowAxisLines = TRUE,
+                      thresholdBlackAxes = TRUE, thresholdShowTicks = TRUE,
+                      thresholdShowGrid = FALSE, thresholdLabelAngle = 30,
+                      thresholdShowLegend = TRUE, thresholdLegendPosition = "bottom_left",
+                      thresholdXLabelBold = TRUE, thresholdXLabelItalic = FALSE,
+                      thresholdYLabelBold = FALSE, thresholdYLabelItalic = FALSE,
+                      thresholdLegendBold = FALSE, thresholdLegendItalic = FALSE)
+    th <- moy_figure()$theme
+    expect_equal(th$plot.title$size, 23)
+    expect_equal(th$axis.text.y$size, 17)
+    expect_equal(th$axis.text.x$angle, 30)
+    expect_s3_class(th$axis.line, "element_line")
+    expect_identical(th$axis.line$colour, "black")
+    expect_s3_class(th$panel.grid.major, "element_blank")
+    # Dans le cadre : `legend.position.inside` depuis ggplot2 3.5
+    pos <- if (identical(th$legend.position, "inside")) th$legend.position.inside else th$legend.position
+    expect_equal(pos, c(0.05, 0.05))
+    expect_equal(.hstat_legende_position("bottom"), list(legend.position = "bottom"))
+    session$setInputs(thresholdShowLegend = FALSE)
+    expect_identical(moy_figure()$theme$legend.position, "none")
+  })
+})
+
+test_that("visualisation : variables supplementaires et agregation cote a cote, sous la figure", {
+  skip_if_not_installed("shinydashboard")
+  ui <- mod_viz_ui("v")
+  html <- paste(as.character(ui), collapse = "")
+  expect_false(grepl("Visualisation Interactive des Données", html, fixed = TRUE))
+  i_graph <- regexpr('id="v-interactivePlot"', html, fixed = TRUE)[1]
+  i_var <- regexpr(" Variables Supplémentaires", html, fixed = TRUE)[1]
+  i_agg <- regexpr(" Agrégation des Données", html, fixed = TRUE)[1]
+  i_exp <- regexpr(" Exporter le graphique", html, fixed = TRUE)[1]
+  expect_true(all(c(i_graph, i_var, i_agg, i_exp) > 0))
+  expect_true(i_graph < i_var && i_var < i_agg && i_agg < i_exp)
+  # Dans la colonne de la figure, chacun dans une demi-colonne
+  for (id in c("vizColorVarSelect$", "useAggregation$")) {
+    p <- .hstat_ancetres(ui, id)[[1]]
+    expect_true(any(grepl("col-sm-8", p)), label = id)
+    expect_true(any(grepl("col-sm-6", p)), label = id)
+  }
+  # Le bouton d'actualisation reste dans les parametres
+  p <- .hstat_ancetres(ui, "refreshPlot$")[[1]]
+  expect_true(any(grepl("col-sm-4", p)))
+})
+
+test_that("statistiques descriptives : plus de boite de visualisation, exemples repliables", {
+  skip_if_not_installed("shinydashboard")
+  html <- paste(as.character(mod_descriptive_ui("d")), collapse = "")
+  expect_false(grepl("Visualisation des Données", html, fixed = TRUE))
+  expect_false(grepl("d-descPlot", html, fixed = TRUE))
+  expect_false(exists("generate_desc_plot", inherits = TRUE))
+  # « Exemples d'utilisation » du calculateur de variables se replie
+  hc <- paste(as.character(mod_clean_ui("c")), collapse = "")
+  i <- regexpr("Exemples d'utilisation", hc, fixed = TRUE)[1]
+  expect_gt(i, 0)
+  avant <- substr(hc, max(1, i - 400), i)
+  expect_true(grepl("<summary", avant, fixed = TRUE))
+  expect_false(grepl("<details[^>]*open", avant))
+})
+
+test_that("les conditions de l'ACP, de la HCPC et de l'AFD trouvent le bon badge", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  # Une fonction locale du serveur nommee `.mv_badge` masquait celle du socle :
+  # « argument inutilise » sous les conditions d'application de l'ACP.
+  src <- .hstat_code_lignes(file.path(root, "inst", "app", "app_server.R"))
+  expect_false(any(grepl("\\.mv_badge\\s*<-\\s*function", src)))
+  expect_true(any(grepl("make_badge <- .mv_badge", src, fixed = TRUE)))
+  b <- as.character(.mv_badge(TRUE, FALSE, "n = 12 observations"))
+  expect_match(b, "n = 12 observations", fixed = TRUE)
+  # Les trois sorties se rendent sur le vrai serveur
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      for (f in c(file.path(root, "R", "utils.R"),
+                  list.files(file.path(root, "R"), pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  testthat::local_mocked_bindings(showNotification = function(...) invisible(NULL),
+                                  .package = "shiny")
+  shiny::testServer(get("server", envir = e), {
+    values$filteredData <- iris
+    session$setInputs(pcaVars = names(iris)[1:4])
+    for (o in c("pcaConditionsCheck", "hcpcConditionsCheck", "afdConditionsCheck")) {
+      h <- tryCatch(output[[o]]$html, error = function(x) x)
+      expect_false(inherits(h, "error"), label = o)
+      if (!inherits(h, "error")) expect_match(as.character(h), "n = 150", fixed = TRUE, label = o)
+    }
+  })
 })

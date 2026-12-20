@@ -11,9 +11,10 @@ mod_tests_ui <- function(id) {
                         shiny::column(4,
                                shiny::uiOutput(ns("responseVarSelect")),
                                shiny::uiOutput(ns("factorVarSelect")),
-                               shiny::checkboxInput(ns("interaction"), "Inclure les interactions (ANOVA/Scheirer-Ray-Hare)", FALSE),
-                               shiny::selectInput(ns("manovaInteractions"), "Interactions de la MANOVA et de la PERMANOVA :",
-                                                  choices = HSTAT_RM_INTERACTIONS, selected = "complet"),
+                               shiny::checkboxInput(ns("interaction"), "Inclure les interactions", FALSE),
+                               shiny::div(style = "font-size:11px; color:#5f6b7a; margin:-6px 0 8px 0;",
+                                   shiny::icon("circle-info"),
+                                   shiny::span("Un seul réglage pour toutes les analyses : ANOVA, Scheirer-Ray-Hare, modèles mixtes, mesures répétées, MANOVA, PERMANOVA et post-hoc multivarié. L'ART-ANOVA inclut toujours toutes les interactions.")),
                                shiny::hr(),
                                shiny::div(style = "background-color: #e8f4f8; border-left: 4px solid #17a2b8; padding: 10px;",
                                    shiny::fluidRow(
@@ -95,12 +96,9 @@ mod_tests_ui <- function(id) {
                                                choices = c("Modèle mixte (lmer)" = "mixed",
                                                            "afex (aov classique)" = "afex"),
                                                selected = "mixed"),
-                                   shiny::selectInput(ns("rmInteractions"), "Interactions entre facteurs :",
-                                               choices = HSTAT_RM_INTERACTIONS,
-                                               selected = "complet"),
                                    shiny::div(style = "font-size:10px; color:#5f6b7a; margin:-2px 0 6px 0;",
                                        shiny::icon("circle-info"),
-                                       shiny::span(" Période et Traitement se croisent : leurs interactions sont testées, puis lues par les effets simples (un facteur à chaque niveau des autres). Le moteur afex ajuste toujours le plan factoriel complet.")),
+                                       shiny::span(" Avec « Inclure les interactions » coché, Période et Traitement se croisent : leurs interactions sont testées, puis lues par les effets simples (un facteur à chaque niveau des autres). Le moteur afex ajuste toujours le plan factoriel complet.")),
                                    shiny::selectInput(ns("rmNonParam"), "Test non paramétrique :",
                                                choices = c("Friedman (1 facteur intra)"      = "friedman",
                                                            "Durbin (plans incomplets)"       = "durbin",
@@ -489,7 +487,7 @@ mod_tests_ui <- function(id) {
                                              style = "color:#a95600; margin-top:0;"),
                                           shiny::div(style = "font-size:11px; color:#6c757d; margin-bottom:6px;",
                                               shiny::icon("info-circle"),
-                                              " pseudo-F, R² (part de variance expliquée), p-value par permutations. Interactions selon le réglage « Interactions de la MANOVA et de la PERMANOVA »."),
+                                              " pseudo-F, R² (part de variance expliquée), p-value par permutations. Interactions incluses si « Inclure les interactions » est coché."),
                                           withSpinner(DT::DTOutput(ns("manovaPermanovaTable")), color = "#f39c12"),
                                           shiny::br()
                                         ),
@@ -981,7 +979,7 @@ mod_posthoc_ui <- function(id) {
                                      shiny::icon("info-circle"),
                                      " Décoché par défaut. Cette analyse (permutations) ne se lance PAS automatiquement avec le post-hoc ANOVA ; cochez-la seulement si vous voulez les comparaisons multivariées (nécessite >= 2 variables réponses).",
                                      shiny::tags$br(),
-                                     tr("Avec deux facteurs ou plus, les combinaisons de modalités (interaction) sont comparées aussi, sauf si « Effets principaux seuls » est choisi dans « Interactions de la MANOVA et de la PERMANOVA »."))
+                                     tr("Avec deux facteurs ou plus, les combinaisons de modalités (interaction) sont comparées aussi quand « Inclure les interactions » est coché dans « Tests statistiques »."))
                       ),
                     
                       shiny::hr(),
@@ -1186,6 +1184,7 @@ mod_posthoc_ui <- function(id) {
                                           shiny::uiOutput(ns("syntheseEtTables")))),
                                       shiny::conditionalPanel(ns = ns,
                                         condition = "input.syntheseEtForme == 'graphique'",
+                                        hstat_synthese_taille_ui(ns, "syntheseEtTaille"),
                                         shiny::plotOutput(ns("syntheseEtPlot"), height = "auto"),
                                         hstat_export_plot_ui(ns, "synthEtP", width = 10, height = 7, theme = FALSE)),
                                       shiny::helpText("Chaque case : moyenne ± dispersion et groupe, la case colorée par son groupe. Sous chaque variable : coefficient de variation, degrés de liberté, statistique du test global (F : ANOVA, W : ANOVA de Welch, H : Kruskal-Wallis), effectif N et probabilité P. Les effets simples suivent les effets principaux, une table par niveau du facteur fixé. Les deux synthèses partent aussi dans le classeur Excel, une feuille chacune.")
@@ -1208,6 +1207,7 @@ mod_posthoc_ui <- function(id) {
                                           shiny::uiOutput(ns("syntheseEsTables")))),
                                       shiny::conditionalPanel(ns = ns,
                                         condition = "input.syntheseEsForme == 'graphique'",
+                                        hstat_synthese_taille_ui(ns, "syntheseEsTaille"),
                                         shiny::plotOutput(ns("syntheseEsPlot"), height = "auto"),
                                         hstat_export_plot_ui(ns, "synthEsP", width = 10, height = 7, theme = FALSE)),
                                       shiny::helpText("Chaque case : moyenne ± dispersion et groupe, la case colorée par son groupe. Sous chaque variable : coefficient de variation, degrés de liberté, statistique du test global (F : ANOVA, W : ANOVA de Welch, H : Kruskal-Wallis), effectif N et probabilité P. Les effets simples suivent les effets principaux, une table par niveau du facteur fixé. Les deux synthèses partent aussi dans le classeur Excel, une feuille chacune.")
@@ -2025,7 +2025,7 @@ mod_correlation_server <- function(id, values) {
         options = list(pageLength = 15, scrollX = TRUE))
       num <- names(t)[vapply(t, is.double, logical(1))]
       num <- setdiff(num, c("p_value", "p_ajuste"))
-      if (length(num)) dt <- DT::formatRound(dt, num, 4)
+      if (length(num)) dt <- DT::formatRound(dt, num, 4, mark = " ")
       if ("Groupes" %in% names(t)) {
         g <- sort(unique(stats::na.omit(t$Groupes)))
         if (length(g)) dt <- DT::formatStyle(dt, "Groupes",
@@ -2362,6 +2362,9 @@ mod_tests_server <- function(id, values) {
     # Les données des tests, variables réponse lues comme des mesures.
     .donnees_tests <- function()
       hstat_reponses_converties(values$filteredData, input$responseVar, input$factorVar)
+    # « Inclure les interactions » : la seule case qui decide des interactions
+    # de toutes les analyses a plusieurs facteurs.
+    .inter_mode <- function() if (isTRUE(input$interaction)) "complet" else "aucune"
 
   output$responseVarSelect <- shiny::renderUI({
     shiny::req(values$filteredData)
@@ -2704,7 +2707,7 @@ mod_tests_server <- function(id, values) {
           Variable = var,
           Facteur = fvar,
           Statistique = round(levene_test$`F value`[1], 4),
-          ddl = paste(levene_test$Df[1], ",", levene_test$Df[2]),
+          ddl = paste(levene_test$Df[1], ";", levene_test$Df[2]),
           p_value = levene_test$`Pr(>F)`[1],
           Interpretation = interpret_test_results("levene", levene_test$`Pr(>F)`[1]),
           stringsAsFactors = FALSE
@@ -3666,7 +3669,7 @@ mod_tests_server <- function(id, values) {
       lignes <- data.frame(
         Test = "ART-ANOVA", Variable = var, Facteur = tab$Facteur,
         Statistique = round(tab$Statistique, 4),
-        ddl = paste(tab$ddl_num, ",", tab$ddl_den),
+        ddl = paste(tab$ddl_num, ";", tab$ddl_den),
         p_value = tab$p_value,
         Interpretation = vapply(tab$p_value, function(p) interpret_test_results("art", p), character(1)),
         stringsAsFactors = FALSE)
@@ -3721,7 +3724,7 @@ mod_tests_server <- function(id, values) {
         Facteur = fvar,
         Statistique = round(r$statistique, 4),
         # LE DENOMINATEUR EST FRACTIONNAIRE, c'est la signature de Welch.
-        ddl = paste(hstat_ddl_fmt(r$ddl1), ",", hstat_ddl_fmt(r$ddl2)),
+        ddl = paste(hstat_ddl_fmt(r$ddl1), ";", hstat_ddl_fmt(r$ddl2)),
         p_value = r$p,
         Interpretation = interpret_test_results("anova", r$p),
         stringsAsFactors = FALSE)
@@ -3795,7 +3798,7 @@ mod_tests_server <- function(id, values) {
             Variable = var,
             Facteur = effect_name,
             Statistique = round(anova_table$`F value`[i], 4),
-            ddl = paste(anova_table$Df[i], ",", anova_table$Df[nrow(anova_table)]),
+            ddl = paste(anova_table$Df[i], ";", anova_table$Df[nrow(anova_table)]),
             p_value = anova_table$`Pr(>F)`[i],
             Interpretation = interpret_test_results("anova", anova_table$`Pr(>F)`[i]),
             stringsAsFactors = FALSE
@@ -3890,7 +3893,7 @@ mod_tests_server <- function(id, values) {
             Variable = var,
             Facteur = "Modèle global",
             Statistique = round(fs[1], 4),
-            ddl = paste(fs[2], ",", fs[3]),
+            ddl = paste(fs[2], ";", fs[3]),
             p_value = stats::pf(fs[1], fs[2], fs[3], lower.tail = FALSE),
             Interpretation = paste("R² =", round(summary_model$r.squared, 4)),
             stringsAsFactors = FALSE
@@ -4463,8 +4466,7 @@ mod_tests_server <- function(id, values) {
     between <- input$rmBetween
     engine <- input$rmEngine %||% "mixed"
     adj    <- input$rmPostHocAdjust %||% "holm"
-    inter  <- as.character(input$rmInteractions %||% "complet")[1]
-    if (!inter %in% HSTAT_RM_INTERACTIONS) inter <- "complet"
+    inter  <- .inter_mode()
     
     if (is.null(subj) || !nzchar(subj) || !subj %in% names(df)) {
       shiny::showNotification("Sélectionnez une variable « Sujet / identifiant » (panneau « Mesures répétées »).",
@@ -4488,7 +4490,7 @@ mod_tests_server <- function(id, values) {
     
     if (engine == "afex" && inter != "complet" && length(c(within, between)) >= 2)
       shiny::showNotification(
-        "Le moteur afex ajuste toujours le plan factoriel complet : choisissez le modèle mixte pour retirer des interactions.",
+        "Le moteur afex ajuste toujours le plan factoriel complet : choisissez le modèle mixte pour retirer les interactions.",
         type = "warning", duration = 8)
     
     results_list <- list()
@@ -4545,7 +4547,7 @@ mod_tests_server <- function(id, values) {
               results_list[[paste(var, eff, sep = "_")]] <- data.frame(
                 Test = "rmANOVA (afex)", Variable = var, Facteur = eff,
                 Statistique = round(atab[i, fcol], 4),
-                ddl = if ("num Df" %in% colnames(atab)) paste0(round(atab[i, "num Df"], 1), ", ", round(atab[i, "den Df"], 1)) else NA,
+                ddl = if ("num Df" %in% colnames(atab)) paste0(round(atab[i, "num Df"], 1), " ; ", round(atab[i, "den Df"], 1)) else NA,
                 p_value = pval,
                 Interpretation = interpret_test_results("anova", pval),
                 stringsAsFactors = FALSE)
@@ -4578,7 +4580,7 @@ mod_tests_server <- function(id, values) {
                 results_list[[paste(var, eff, sep = "_")]] <- data.frame(
                   Test = "rmANOVA (mixte)", Variable = var, Facteur = eff,
                   Statistique = if (!is.na(fcol)) round(atab[i, fcol], 4) else NA,
-                  ddl = if ("NumDF" %in% colnames(atab)) paste0(round(atab[i, "NumDF"], 1), ", ", round(atab[i, "DenDF"], 1)) else NA,
+                  ddl = if ("NumDF" %in% colnames(atab)) paste0(round(atab[i, "NumDF"], 1), " ; ", round(atab[i, "DenDF"], 1)) else NA,
                   p_value = pval,
                   Interpretation = if (!is.na(pval)) interpret_test_results("anova", pval) else "Effet (voir modèle)",
                   stringsAsFactors = FALSE)
@@ -4806,7 +4808,7 @@ mod_tests_server <- function(id, values) {
       df_clean <- chk$df_clean
       
       aj <- hstat_manova_ajuster(df_clean, input$responseVar, input$factorVar,
-                                 input$manovaInteractions)
+                                 .inter_mode())
       fit <- aj$fit
       stats_df <- aj$stats
       stats_df <- manova_effect_sizes(stats_df, p = length(input$responseVar))
@@ -4878,9 +4880,7 @@ mod_tests_server <- function(id, values) {
       df_clean <- hstat_cap_df_rows(df_clean, what = "PERMANOVA")
       Y <- as.matrix(df_clean[, input$responseVar, drop = FALSE])
       
-      inter <- as.character(input$manovaInteractions %||% "complet")[1]
-      if (is.na(inter) || !inter %in% HSTAT_RM_INTERACTIONS) inter <- "complet"
-      rhs <- hstat_rm_termes(input$factorVar, inter)
+      rhs <- hstat_rm_termes(input$factorVar, .inter_mode())
       
       d <- vegan::vegdist(Y, method = dist_method)
       fml <- stats::as.formula(paste("d ~", rhs))
@@ -5493,7 +5493,7 @@ mod_tests_server <- function(id, values) {
   output$testResultsDF <- DT::renderDT({
     shiny::req(values$testResultsDF)
     
-    df  <- values$testResultsDF
+    df  <- hstat_ddl_colonnes(values$testResultsDF)
     log <- values$transformationLog %||% list()
     
     # Colonne "Transformation" : indique la méthode si la variable est transformée
@@ -6116,7 +6116,7 @@ mod_tests_server <- function(id, values) {
       validation$Homogeneity_p <- sapply(values$homogeneityResults,
                                          function(x) x$`Pr(>F)`[1] %||% NA)
     }
-    hstat_tables_non_vides(c(list("Résultats" = values$testResultsDF,
+    hstat_tables_non_vides(c(list("Résultats" = hstat_ddl_colonnes(values$testResultsDF),
                                   "Validation" = validation),
                              hstat_posthoc_synthese_feuilles(.synthese_courante())))
   }, "resultats_tests", "Tests statistiques")
@@ -7479,11 +7479,10 @@ mod_tests_server <- function(id, values) {
       # comparer les cellules croisees (combinaisons de niveaux) pour apprecier
       # simultanement le facteur fixe et le facteur evalue.
       values$manovaInteractionPostHoc <- NULL
-      # La MANOVA porte ses interactions : les cellules croisees se comparent
-      # aussi, sauf si l'on a demande « Effets principaux seuls ».
-      inter_mv <- as.character(input$manovaInteractions %||% "complet")[1]
+      # Les cellules croisees se comparent aussi quand les interactions sont
+      # incluses (« Inclure les interactions », la case de la MANOVA).
       if (isTRUE(input$posthocMultivariate) && length(input$multiFactor) >= 2 &&
-          (isTRUE(input$posthocInteraction) || !identical(inter_mv, "aucune"))) {
+          (isTRUE(input$posthocInteraction) || isTRUE(input$interaction))) {
         inter_letters <- tryCatch(
           build_letters_interaction(df_mvg, input$multiResponse, input$multiFactor,
                                     parametric = is_param),
@@ -7988,7 +7987,7 @@ mod_tests_server <- function(id, values) {
       round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen"),
                               cols_to_show)
       if (length(round_cols) > 0)
-        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
+        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec, mark = " ")
     }
     dt %>%
       DT::formatStyle(
@@ -8025,14 +8024,17 @@ mod_tests_server <- function(id, values) {
     shiny::validate(shiny::need(length(tabs), tr("Aucun résultat à résumer.")))
     coul <- if ("groups" %in% names(d))
       hstat_groupes_couleurs(d$groups[d$Type == "main"], d$groups) else NULL
-    hstat_synthese_figure(tabs, coul,
+    taille <- hstat_synthese_taille(if (dispersion == "ecart_type")
+      input$syntheseEtTaille else input$syntheseEsTaille)
+    p <- hstat_synthese_figure(tabs, coul, taille = taille / ggplot2::.pt,
       titre = if (dispersion == "ecart_type") tr("Moyenne ± écart-type et groupes")
               else tr("Moyenne ± erreur-type et groupes"))
+    if (!is.null(p)) attr(p, "hstat_taille_pt") <- taille
+    p
   }
   .synthese_hauteur <- function(fig) function() {
     p <- tryCatch(fig(), error = function(e) NULL)
-    n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
-    max(300, min(4000, 60 + 28 * n))
+    hstat_synthese_hauteur(p, attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT)
   }
   synthese_et_fig <- shiny::reactive(.synthese_fig("ecart_type"))
   synthese_es_fig <- shiny::reactive(.synthese_fig("erreur_type"))
@@ -8094,7 +8096,7 @@ mod_tests_server <- function(id, values) {
       round_cols <- intersect(c("Moyenne", "Ecart_type", "Erreur_type", "CV", "Rang_moyen", "P_interaction"),
                               cols_to_show)
       if (length(round_cols) > 0)
-        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec)
+        dt <- dt %>% DT::formatRound(columns = round_cols, digits = dec, mark = " ")
     }
     dt %>%
       DT::formatStyle(
@@ -9289,7 +9291,8 @@ mod_tests_server <- function(id, values) {
   output$downloadMainEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                                "ddl_global", "Test_global")
     c(list("Effets_principaux" = d_exp[d_exp$Type == "main", ]),
       hstat_posthoc_synthese_feuilles(d[d$Type == "main", ], hstat_dec_affichage(
         input$multiRoundResults, input$multiDecimals)))
@@ -9298,14 +9301,16 @@ mod_tests_server <- function(id, values) {
   output$downloadSimpleEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                            "ddl_global", "Test_global")
     list("Effets_simples" = d[d$Type == "simple_effect", ])
   }, "effets_simples", "Effets simples")
   
   output$downloadAllResults <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- d[, setdiff(names(d), "hstat_modalite"), drop = FALSE]
+    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                                "ddl_global", "Test_global")
     hstat_tables_non_vides(c(list(
       "Effets_principaux" = d_exp[d_exp$Type == "main", ],
       "Effets_simples"    = d_exp[d_exp$Type == "simple_effect", ]),

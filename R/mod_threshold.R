@@ -95,6 +95,14 @@ hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
   if (dispersion == "es") { d$bas <- d$Moyenne - d$Erreur_type; d$haut <- d$Moyenne + d$Erreur_type }
   if (dispersion == "et") { d$bas <- d$Moyenne - d$Ecart_type;  d$haut <- d$Moyenne + d$Ecart_type }
   if (dispersion == "ic") { d$bas <- d$IC_inf; d$haut <- d$IC_sup }
+  # Sur des barres, seule la moitie exterieure de la barre d'erreur est tracee :
+  # vers le haut pour une moyenne positive, vers le bas pour une negative.
+  barres <- !identical(type, "points")
+  if (barres) {
+    pos <- d$Moyenne >= 0
+    d$bas  <- ifelse(pos, d$Moyenne, d$bas)
+    d$haut <- ifelse(pos, d$haut, d$Moyenne)
+  }
   if (identical(sens, "aucun")) {
     d$Classe <- factor(ifelse(d$Moyenne >= seuil, "dessus", "dessous"), levels = c("dessus", "dessous"))
     vals <- c(dessus = coul$dessus, dessous = coul$dessous)
@@ -110,14 +118,14 @@ hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
   sommet <- pmax(d$Moyenne, d$haut, na.rm = TRUE)
   d$.y <- sommet
   d$.lab <- formatC(d$Moyenne, format = "f", digits = decimales)
-  etendue <- range(c(sommet, d$bas, seuil, if (!identical(type, "points")) 0), na.rm = TRUE)
+  etendue <- range(c(sommet, d$bas, seuil, if (barres) 0), na.rm = TRUE)
   p <- ggplot2::ggplot(d, ggplot2::aes(x = .data$Modalite, y = .data$Moyenne))
-  if (identical(type, "points"))
+  if (!barres)
     p <- p + ggplot2::geom_point(ggplot2::aes(fill = .data$Classe), shape = 21,
                                  size = 3.5, colour = "white", stroke = 0.8)
   else
     p <- p + ggplot2::geom_col(ggplot2::aes(fill = .data$Classe), width = 0.65,
-                               colour = "#2b2b2b", linewidth = 0.3) +
+                               colour = "black", linewidth = 0.4) +
       ggplot2::expand_limits(y = 0)
   if (!identical(dispersion, "aucune") && any(is.finite(d$bas)))
     p <- p + ggplot2::geom_errorbar(ggplot2::aes(ymin = .data$bas, ymax = .data$haut),
@@ -133,9 +141,10 @@ hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
     else trf("%d modalité(s) sur %d conformes au seuil", n_ok, nrow(d))
   p + ggplot2::geom_hline(yintercept = seuil, colour = coul$seuil, linetype = "dashed",
                           linewidth = 0.8) +
-    ggplot2::annotate("label", x = Inf, y = seuil, label = etiquette, hjust = 1.05,
-                      vjust = -0.3, colour = coul$seuil, fill = "white", size = 3.6,
-                      label.size = 0) +
+    do.call(ggplot2::annotate,
+            c(list("label", x = Inf, y = seuil, label = etiquette, hjust = 1.05,
+                   vjust = -0.3, colour = coul$seuil, fill = "white", size = 3.6),
+              .hstat_label_sans_bord())) +
     ggplot2::expand_limits(y = etendue + c(0, 0.06 * diff(etendue))) +
     ggplot2::scale_fill_manual(values = vals, labels = labs, name = titre_leg, drop = FALSE) +
     ggplot2::labs(title = titre, subtitle = sous, x = xlab %||% (attr(res, "groupe") %||% ""),
@@ -653,6 +662,36 @@ mod_threshold_ui <- function(id) {
                           shiny::br(),
                           shiny::uiOutput(ns("effMessage"))
                         )
+                      ),
+                      # Moyenne d'une mesure par modalite contre une valeur de reference
+                      shiny::tabPanel(shiny::tagList(shiny::icon("ruler-horizontal"), " Comparer à une valeur de référence"),
+                        shiny::div(style = "padding-top:14px;",
+                        shiny::uiOutput(ns("moyVarSelect")),
+                        shiny::uiOutput(ns("moyGroupeSelect")),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::numericInput(ns("moySeuil"), "Valeur seuil",
+                                                               value = 5.5, step = 0.1)),
+                          shiny::column(6, shiny::textInput(ns("moySeuilNom"), "Nom du seuil (facultatif)",
+                                                            placeholder = "ex. pH eau de référence"))),
+                        shiny::selectInput(ns("moySens"), "Sens de la conformité",
+                                           choices = HSTAT_SEUIL_SENS, selected = "superieur"),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::selectInput(ns("moyDispersion"), "Barres d'erreur",
+                                                              choices = HSTAT_SEUIL_DISPERSIONS, selected = "es")),
+                          shiny::column(6, shiny::radioButtons(ns("moyType"), "Représentation",
+                                                               choices = c("Barres verticales" = "barres", "Points et barres d'erreur" = "points"),
+                                                               selected = "barres", inline = TRUE))),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::checkboxInput(ns("moyValeurs"), "Écrire les moyennes sur la figure", value = TRUE)),
+                          shiny::column(6, shiny::numericInput(ns("moyDec"), "Décimales", value = 2, min = 0, max = 6, step = 1))),
+                        colourInput(ns("moyColFav"), "Couleur : conforme, ou au-dessus du seuil", value = "#1b7a43"),
+                        colourInput(ns("moyColDef"), "Couleur : non conforme, ou au-dessous du seuil", value = "#b03a2e"),
+                        colourInput(ns("moyColSeuil"), "Couleur du trait du seuil", value = "#b4500b"),
+                        shiny::textInput(ns("moyTitre"), "Titre du graphique", value = ""),
+                        shiny::fluidRow(
+                          shiny::column(6, shiny::textInput(ns("moyXlab"), "Titre de l'axe X", value = "")),
+                          shiny::column(6, shiny::textInput(ns("moyYlab"), "Titre de l'axe Y", value = "")))
+                        )
                       )
                     )
                 ),
@@ -722,53 +761,19 @@ mod_threshold_ui <- function(id) {
                 )
               ),
               
-              # Moyennes comparees a une valeur seuil (pH eau : 5,5)
+              # Comparer a une valeur de reference (pH eau : 5,5) : les reglages
+              # vivent dans l'onglet du meme nom, l'habillage dans « Apparence & options ».
               shiny::fluidRow(
-                shinydashboard::box(title = shiny::tagList(shiny::icon("ruler-horizontal"), " Moyennes comparées à une valeur seuil"),
+                shinydashboard::box(title = shiny::tagList(shiny::icon("ruler-horizontal"), " Comparer à une valeur de référence"),
                     status = "warning", width = 12, solidHeader = TRUE, collapsible = TRUE,
-                    shiny::fluidRow(
-                      shiny::column(4,
-                        shiny::div(class = "callout callout-info", style = "font-size:13px;",
-                          shiny::icon("circle-info"),
-                          " Moyenne d'une mesure par modalité, comparée à une valeur de référence : par exemple un pH eau dont le seuil moyen est 5,5. Chaque moyenne est testée contre le seuil (test t à un échantillon)."),
-                        shiny::uiOutput(ns("moyVarSelect")),
-                        shiny::uiOutput(ns("moyGroupeSelect")),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::numericInput(ns("moySeuil"), "Valeur seuil",
-                                                               value = 5.5, step = 0.1)),
-                          shiny::column(6, shiny::textInput(ns("moySeuilNom"), "Nom du seuil (facultatif)",
-                                                            placeholder = "ex. pH eau de référence"))),
-                        shiny::selectInput(ns("moySens"), "Sens de la conformité",
-                                           choices = HSTAT_SEUIL_SENS, selected = "superieur"),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::selectInput(ns("moyDispersion"), "Barres d'erreur",
-                                                              choices = HSTAT_SEUIL_DISPERSIONS, selected = "es")),
-                          shiny::column(6, shiny::radioButtons(ns("moyType"), "Représentation",
-                                                               choices = c("Barres verticales" = "barres", "Points et barres d'erreur" = "points"),
-                                                               selected = "barres", inline = TRUE))),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::checkboxInput(ns("moyValeurs"), "Écrire les moyennes sur la figure", value = TRUE)),
-                          shiny::column(6, shiny::numericInput(ns("moyDec"), "Décimales", value = 2, min = 0, max = 6, step = 1))),
-                        shiny::fluidRow(
-                          shiny::column(4, colourInput(ns("moyColFav"), "Couleur : conforme, ou au-dessus du seuil", value = "#1b7a43")),
-                          shiny::column(4, colourInput(ns("moyColDef"), "Couleur : non conforme, ou au-dessous du seuil", value = "#b03a2e")),
-                          shiny::column(4, colourInput(ns("moyColSeuil"), "Couleur du trait du seuil", value = "#b4500b"))),
-                        shiny::textInput(ns("moyTitre"), "Titre du graphique", value = ""),
-                        shiny::fluidRow(
-                          shiny::column(6, shiny::textInput(ns("moyXlab"), "Titre de l'axe X", value = "")),
-                          shiny::column(6, shiny::textInput(ns("moyYlab"), "Titre de l'axe Y", value = "")))
-                      ),
-                      shiny::column(8,
                         shiny::plotOutput(ns("moyPlot"), height = "480px"),
                         shiny::uiOutput(ns("moyNote")),
-                        hstat_export_plot_ui(ns, "moyG", width = 9, height = 6),
+                        hstat_export_plot_ui(ns, "moyG", width = 9, height = 6, theme = FALSE),
                         shiny::hr(),
                         DT::DTOutput(ns("moyTable")),
                         shiny::div(style = "margin-top:8px;",
                           shiny::downloadButton(ns("moyTXlsx"), "Excel", class = "btn-success"),
                           shiny::downloadButton(ns("moyTCsv"), "CSV", class = "btn-info"))
-                      )
-                    )
                 )
               ),
 
@@ -1102,14 +1107,24 @@ mod_threshold_server <- function(id, values) {
     texte <- function(id) { v <- hstat_texte_client(input[[id]]); if (nzchar(v)) v }
     fav <- .hstat_couleur_hex(input$moyColFav, "#1b7a43")
     def <- .hstat_couleur_hex(input$moyColDef, "#b03a2e")
-    hstat_moyenne_seuil_figure(r, type = input$moyType %||% "barres",
+    p <- hstat_moyenne_seuil_figure(r, type = input$moyType %||% "barres",
       dispersion = input$moyDispersion %||% "es",
       couleurs = list(favorable = fav, defavorable = def, dessus = fav, dessous = def,
                       seuil = .hstat_couleur_hex(input$moyColSeuil, "#b4500b")),
       nom_seuil = texte("moySeuilNom"), valeurs = isTRUE(input$moyValeurs),
       decimales = hstat_borne_client(input$moyDec, 2, 0, 6),
-      titre = texte("moyTitre"), xlab = texte("moyXlab"), ylab = texte("moyYlab"),
-      theme = input$moyGTheme %||% "minimal")
+      titre = texte("moyTitre"), xlab = texte("moyXlab"), ylab = texte("moyYlab"))
+    # Les reglages d'« Apparence & options » habillent aussi cette figure.
+    extras <- hstat_plot_extras_lire(input, "threshold", familles = c("police", "cles", "marges"))
+    leg <- seuil_legende()
+    coin <- is.numeric(leg$position)
+    p <- p + seuil_habillage(FALSE, extras) +
+      do.call(ggplot2::theme, c(.hstat_legende_position(leg$position), list(
+                     legend.justification = if (coin) leg$justification else NULL,
+                     legend.background = if (coin)
+                       ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
+                       else ggplot2::element_blank())))
+    p + hstat_plot_extras_theme(extras)
   })
   output$moyPlot <- shiny::renderPlot(moy_figure(), res = 96)
   output$moyNote <- shiny::renderUI({
@@ -1537,6 +1552,73 @@ mod_threshold_server <- function(id, values) {
     })
   })
   
+  # Habillage commun aux deux figures du module (seuils d'efficacite, comparaison
+  # a une valeur de reference) : un reglage d'« Apparence & options » agit sur les deux.
+  seuil_face <- function(gras, italique) {
+    if (isTRUE(gras) && isTRUE(italique)) "bold.italic"
+    else if (isTRUE(gras)) "bold" else if (isTRUE(italique)) "italic" else "plain"
+  }
+  seuil_legende <- function() {
+    pos <- input$thresholdLegendPosition %||% "right"
+    coins <- list(top_right = c(1, 1), top_left = c(0, 1),
+                  bottom_right = c(1, 0), bottom_left = c(0, 0))
+    position <- if (!isTRUE(input$thresholdShowLegend)) "none"
+                else if (pos %in% names(coins)) abs(coins[[pos]] - 0.05)
+                else pos
+    list(position = position,
+         justification = if (pos %in% names(coins)) coins[[pos]] else "center")
+  }
+  seuil_habillage <- function(sous_titre = FALSE,
+                              extras = hstat_plot_extras_lire(input, "threshold",
+                                         familles = c("police", "cles", "marges"))) {
+    hj <- function(x, defaut = 0.5) {
+      v <- suppressWarnings(as.numeric(x %||% defaut)[1])
+      if (isTRUE(is.finite(v))) v else defaut
+    }
+    couleur <- if (isTRUE(input$thresholdBlackAxes)) "black" else "grey50"
+    trait <- function(montrer) if (isTRUE(montrer))
+      ggplot2::element_line(color = couleur, linewidth = 0.5) else ggplot2::element_blank()
+    ang <- input$thresholdLabelAngle %||% 45
+    titre <- input$thresholdTitleSize %||% 16
+    axes <- input$thresholdAxisTextSize %||% 12
+    list(
+      viz_get_theme(input$thresholdTheme %||% "minimal", base_size = extras$police),
+      ggplot2::theme(
+        plot.title = element_markdown(size = titre, hjust = hj(input$thresholdTitlePosition),
+                                      face = input$thresholdTitleStyle %||% "bold"),
+        plot.subtitle = if (isTRUE(sous_titre))
+          element_markdown(size = max(6, titre - 4), hjust = hj(input$thresholdSubtitlePosition),
+                           face = input$thresholdSubtitleStyle %||% "italic", colour = "gray30")
+          else ggplot2::element_blank(),
+        axis.title.x = hstat_axe_titre_lire(input, "threshold", input$thresholdAxisTitleSize %||% 14,
+                                            seuil_face(input$thresholdXLabelBold, input$thresholdXLabelItalic),
+                                            "x", colour = couleur),
+        axis.title.y = hstat_axe_titre_lire(input, "threshold", input$thresholdAxisTitleSize %||% 14,
+                                            seuil_face(input$thresholdYLabelBold, input$thresholdYLabelItalic),
+                                            "y", colour = couleur),
+        axis.text.y = ggplot2::element_text(size = axes, color = couleur,
+                                            face = input$thresholdAxisTextYStyle %||% "plain"),
+        axis.text.x = ggplot2::element_text(angle = ang, hjust = if (ang == 0) 0.5 else 1,
+                                            vjust = 1, color = couleur,
+                                            face = input$thresholdAxisTextXStyle %||% "plain",
+                                            size = axes),
+        axis.line = trait(input$thresholdShowAxisLines),
+        axis.ticks = trait(input$thresholdShowTicks),
+        legend.title = element_markdown(size = input$thresholdLegendSize %||% 10,
+                                        face = seuil_face(input$thresholdLegendBold,
+                                                          input$thresholdLegendItalic)),
+        legend.text = ggplot2::element_text(size = input$thresholdLegendTextSize %||%
+                                              input$thresholdLegendSize %||% 10),
+        panel.grid.major = if (isTRUE(input$thresholdShowGrid))
+          ggplot2::element_line(color = "grey90") else ggplot2::element_blank(),
+        panel.grid.minor = ggplot2::element_blank(),
+        panel.border = if (isTRUE(input$thresholdShowAxisLines))
+          ggplot2::element_rect(color = couleur, fill = NA, linewidth = 0.5)
+          else ggplot2::element_blank()
+      )
+    )
+  }
+
   threshold_plot_reactive <- shiny::reactive({
     shiny::req(threshold_values$data_prepared)
     shiny::req(threshold_values$plot_data)
@@ -1770,65 +1852,11 @@ mod_threshold_server <- function(id, values) {
         "Seuil d'efficacité (%)"
       }
       
-      x_label_face <- if(input$thresholdXLabelBold && input$thresholdXLabelItalic) {
-        "bold.italic"
-      } else if(input$thresholdXLabelBold) {
-        "bold"
-      } else if(input$thresholdXLabelItalic) {
-        "italic"
-      } else {
-        "plain"
-      }
-      
-      y_label_face <- if(input$thresholdYLabelBold && input$thresholdYLabelItalic) {
-        "bold.italic"
-      } else if(input$thresholdYLabelBold) {
-        "bold"
-      } else if(input$thresholdYLabelItalic) {
-        "italic"
-      } else {
-        "plain"
-      }
-      
-      legend_title_face <- if(input$thresholdLegendBold && input$thresholdLegendItalic) {
-        "bold.italic"
-      } else if(input$thresholdLegendBold) {
-        "bold"
-      } else if(input$thresholdLegendItalic) {
-        "italic"
-      } else {
-        "plain"
-      }
-      
+      leg <- seuil_legende()
+      legend_position <- leg$position
+      legend_justification <- leg$justification
       extras <- hstat_plot_extras_lire(input, "threshold",
                                        familles = c("police", "cles", "marges"))
-      axis_color <- if(!is.null(input$thresholdBlackAxes) && input$thresholdBlackAxes) {
-        "black"
-      } else {
-        "grey50"
-      }
-      
-      legend_position <- if(!is.null(input$thresholdShowLegend) && input$thresholdShowLegend) {
-        pos <- input$thresholdLegendPosition %||% "right"
-        if(pos == "top_right") c(0.95, 0.95)
-        else if(pos == "top_left") c(0.05, 0.95)
-        else if(pos == "bottom_right") c(0.95, 0.05)
-        else if(pos == "bottom_left") c(0.05, 0.05)
-        else pos
-      } else {
-        "none"
-      }
-      
-      legend_justification <- if(!is.null(input$thresholdLegendPosition)) {
-        pos <- input$thresholdLegendPosition
-        if(pos == "top_right") c(1, 1)
-        else if(pos == "top_left") c(0, 1)
-        else if(pos == "bottom_right") c(1, 0)
-        else if(pos == "bottom_left") c(0, 0)
-        else "center"
-      } else {
-        "center"
-      }
       
       show_legend <- (is_multiple_y || (input$thresholdUseColor && 
                                           input$thresholdBarColor %in% c("ggplot", "custom", "palette"))) &&
@@ -1897,76 +1925,19 @@ mod_threshold_server <- function(id, values) {
                                      colour = "#374151")
 
       sous_titre <- input$thresholdSubtitle %||% ""
-      hj <- function(x, defaut = 0.5) {
-        v <- suppressWarnings(as.numeric(x %||% defaut)[1])
-        if (isTRUE(is.finite(v))) v else defaut
-      }
 
       p <- p + ggplot2::labs(title = plot_title, x = x_label, y = y_label,
                     subtitle = if (nzchar(sous_titre)) sous_titre else NULL) +
         ech_y +
-        viz_get_theme(input$thresholdTheme %||% "minimal",
-                      base_size = extras$police) +
-        ggplot2::theme(
-          plot.title = element_markdown(size = input$thresholdTitleSize %||% 16, 
-                                        hjust = hj(input$thresholdTitlePosition),
-                                        face = input$thresholdTitleStyle %||% "bold"),
-          plot.subtitle = if (nzchar(sous_titre))
-            element_markdown(size = max(6, (input$thresholdTitleSize %||% 16) - 4),
-                             hjust = hj(input$thresholdSubtitlePosition),
-                             face = input$thresholdSubtitleStyle %||% "italic",
-                             colour = "gray30")
-          else ggplot2::element_blank(),
-          axis.title.x = hstat_axe_titre_lire(input, "threshold",
-                                              input$thresholdAxisTitleSize %||% 14,
-                                              x_label_face, "x", colour = axis_color),
-          axis.title.y = hstat_axe_titre_lire(input, "threshold",
-                                              input$thresholdAxisTitleSize %||% 14,
-                                              y_label_face, "y", colour = axis_color),
-          axis.text.y = ggplot2::element_text(size = input$thresholdAxisTextSize %||% 12,
-                                     color = axis_color,
-                                     face = input$thresholdAxisTextYStyle %||% "plain"),
-          axis.text.x = {
-            ang <- input$thresholdLabelAngle %||% 45
-            ggplot2::element_text(angle = ang,
-                         hjust = if (ang == 0) 0.5 else 1,
-                         vjust = if (ang == 0) 1 else 1,
-                         color = axis_color,
-                         face = input$thresholdAxisTextXStyle %||% "plain",
-                         size = input$thresholdAxisTextSize %||% 12)
-          },
-          axis.line = if(input$thresholdShowAxisLines) {
-            ggplot2::element_line(color = axis_color, linewidth = 0.5)
-          } else {
-            ggplot2::element_blank()
-          },
-          axis.ticks = if(input$thresholdShowTicks) {
-            ggplot2::element_line(color = axis_color, linewidth = 0.5)
-          } else {
-            ggplot2::element_blank()
-          },
-          legend.position = if(show_legend) legend_position else "none",
-          legend.justification = if(show_legend && is.numeric(legend_position)) legend_justification else NULL,
-          legend.background = if(show_legend && is.numeric(legend_position)) {
-            ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
-          } else {
-            ggplot2::element_blank()
-          },
-          legend.title = element_markdown(size = input$thresholdLegendSize %||% 10, face = legend_title_face),
-          legend.text = ggplot2::element_text(size = input$thresholdLegendTextSize %||%
-                                            input$thresholdLegendSize %||% 10),
-          panel.grid.major = if(input$thresholdShowGrid) {
-            ggplot2::element_line(color = "grey90")
-          } else {
-            ggplot2::element_blank()
-          },
-          panel.grid.minor = ggplot2::element_blank(),
-          panel.border = if(input$thresholdShowAxisLines) {
-            ggplot2::element_rect(color = axis_color, fill = NA, linewidth = 0.5)
-          } else {
-            ggplot2::element_blank()
-          }
-        )
+        seuil_habillage(nzchar(sous_titre), extras) +
+        do.call(ggplot2::theme, c(
+          .hstat_legende_position(if (show_legend) legend_position else "none"),
+          list(legend.justification = if(show_legend && is.numeric(legend_position)) legend_justification else NULL,
+               legend.background = if(show_legend && is.numeric(legend_position)) {
+                 ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
+               } else {
+                 ggplot2::element_blank()
+               })))
 
       # Legende : on l'organise en une seule colonne pour que les longues
       # etiquettes (noms de traitements complets) restent lisibles, qu'elle soit

@@ -1647,6 +1647,7 @@ mod_genetique_ui <- function(id) {
                 shiny::conditionalPanel(ns = ns, condition = "input.genSynthForme != 'graphique'",
                   shiny::div(class = "hstat-table-scroll", shiny::uiOutput(ns("genSynthHtml")))),
                 shiny::conditionalPanel(ns = ns, condition = "input.genSynthForme == 'graphique'",
+                  hstat_synthese_taille_ui(ns, "genSynthTaille"),
                   shiny::plotOutput(ns("genSynthPlot"), height = "auto"),
                   hstat_export_plot_ui(ns, "genSP", width = 10, height = 7, theme = FALSE)),
                 shiny::helpText("Chaque case : moyenne ± dispersion et groupe ; deux génotypes qui partagent une lettre ne diffèrent pas au seuil choisi. Le meilleur génotype, selon le sens d'amélioration du caractère, porte la lettre « a ». La case prend la couleur de son groupe. Sous chaque caractère : coefficient de variation, degrés de liberté, F du test des génotypes, effectif N et probabilité P.")),
@@ -1829,7 +1830,7 @@ hstat_gen_comparaisons <- function(d, trait, an = NULL, direction = "augmenter",
                      N = tab$N, groups = tab$groups, Variable = trait, Facteur = tr("Génotype"),
                      Type = "main", Symbole = "F", p_global = an$composantes$p_genotypes,
                      Statistique_globale = an$composantes$F_genotypes,
-                     ddl_global = paste0(format(ddl), ", ", format(dfe)),
+                     ddl_global = paste0(format(ddl), " ; ", format(dfe)),
                      N_test = sum(tab$N), stringsAsFactors = FALSE)
   list(ok = TRUE, table = tab, bloc = bloc, methode = methode, critique = crit, pmat = pm,
        n_groupes = length(unique(unlist(strsplit(stats::na.omit(tab$groups), ""))))) 
@@ -2845,14 +2846,16 @@ mod_genetique_server <- function(id, values) {
     output$genSynthHtml <- shiny::renderUI(hstat_synthese_html(synth_tabs(), synth_couleurs()))
     synth_fig <- shiny::reactive({
       tabs <- synth_tabs()
-      hstat_synthese_figure(tabs, synth_couleurs(),
+      taille <- hstat_synthese_taille(input$genSynthTaille)
+      p <- hstat_synthese_figure(tabs, synth_couleurs(), taille = taille / ggplot2::.pt,
         titre = if (identical(input$genSynthDisp, "erreur_type"))
           tr("Moyenne ± erreur-type et groupes") else tr("Moyenne ± écart-type et groupes"))
+      if (!is.null(p)) attr(p, "hstat_taille_pt") <- taille
+      p
     })
     output$genSynthPlot <- shiny::renderPlot(synth_fig(), height = function() {
       p <- tryCatch(synth_fig(), error = function(e) NULL)
-      n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
-      max(300, min(4000, 60 + 28 * n))
+      hstat_synthese_hauteur(p, attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT)
     })
     output$genSPDl <- hstat_export_plot_handler(input, "genSP", function() synth_fig(),
                                                 fname = "synthese_genotypes")

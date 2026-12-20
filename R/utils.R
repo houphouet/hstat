@@ -2616,6 +2616,21 @@ hstat_contraste <- function(a, b) {
 
 # Une couleur de texte assombrie juste assez pour se lire sur son fond (WCAG
 # AA, 4,5:1).
+# Arguments de `theme()` pour une position de legende : une position numerique
+# (dans le cadre) passe par `legend.position.inside` depuis ggplot2 3.5.
+.hstat_legende_position <- function(position) {
+  if (is.numeric(position) && "legend.position.inside" %in% names(ggplot2::get_element_tree()))
+    list(legend.position = "inside", legend.position.inside = position)
+  else list(legend.position = position)
+}
+
+# Une etiquette sans bord : `label.size = 0` jusqu'a ggplot2 3.5, `linewidth = 0`
+# ensuite, ou `label.size` est ignore en avertissant a chaque trace.
+.hstat_label_sans_bord <- function() {
+  if ("label.size" %in% ggplot2::GeomLabel$parameters(TRUE)) list(label.size = 0)
+  else list(linewidth = 0)
+}
+
 hstat_couleur_lisible <- function(couleur, fond = "#ffffff", ratio = 4.5) {
   ok <- tryCatch({ grDevices::col2rgb(couleur); grDevices::col2rgb(fond); TRUE },
                  error = function(e) FALSE)
@@ -4299,7 +4314,7 @@ hstat_omnibus <- function(df, var, fvar, parametric = TRUE,
       w <- stats::oneway.test(y ~ g, var.equal = FALSE)
       list(p = unname(w$p.value), test = "ANOVA de Welch",
            statistique = unname(w$statistic),
-           ddl = paste(signif(unname(w$parameter[1]), 4), ",",
+           ddl = paste(signif(unname(w$parameter[1]), 4), ";",
                        signif(unname(w$parameter[2]), 4)),
            message = NULL)
     }, error = function(e) NULL)
@@ -4307,7 +4322,7 @@ hstat_omnibus <- function(df, var, fvar, parametric = TRUE,
     r <- tryCatch({
       s <- summary(stats::aov(y ~ g))[[1]]
       list(p = s[["Pr(>F)"]][1], test = "ANOVA", statistique = s[["F value"]][1],
-           ddl = paste(s[["Df"]][1], ",", s[["Df"]][2]), message = NULL)
+           ddl = paste(s[["Df"]][1], ";", s[["Df"]][2]), message = NULL)
     }, error = function(e) NULL)
   } else {
     r <- tryCatch({
@@ -4546,7 +4561,7 @@ hstat_art_omnibus <- function(fit, facteur) {
   ligne <- hstat_art_ligne(fit, facteur)
   if (!nrow(ligne)) return(vide)
   list(p = ligne$p_value[1], test = "ART-ANOVA", statistique = ligne$Statistique[1],
-       ddl = paste(ligne$ddl_num[1], ",", ligne$ddl_den[1]), message = NULL)
+       ddl = paste(ligne$ddl_num[1], ";", ligne$ddl_den[1]), message = NULL)
 }
 
 .hstat_art_lettres <- function(pmat) {
@@ -5264,6 +5279,53 @@ HSTAT_POSTHOC_SYMBOLES <- c("ANOVA" = "F", "ANOVA de Welch" = "W",
 # INTRA-GROUPE mis en commun, rapporte a la moyenne generale.
 HSTAT_SYNTH_CV <- "CV (%)"
 
+# Les deux degres de liberte d'un test vont sur DEUX lignes : celui de
+# l'effet (numerateur) et le residuel (denominateur). Un seul ddl va sur la
+# ligne qui lui revient : le residuel pour un t (t² = F(1, ddl)), celui de
+# l'effet pour H, chi² et Friedman.
+HSTAT_SYNTH_DDL <- c("ddl de l'effet", "ddl résiduel")
+
+# UN TABLEAU DE RESULTATS donne a chaque ddl sa colonne : quand une ligne au
+# moins porte deux ddl (« 2 ; 15 »), la colonne `col` laisse place a
+# `<col>_effet` et `<col>_residuel`, au meme rang. Un ddl seul va sur la
+# colonne qui lui revient (le residuel pour un t), l'autre case reste vide.
+# Un tableau sans aucun couple garde sa colonne unique.
+hstat_ddl_colonnes <- function(df, col = "ddl", test_col = "Test") {
+  if (!is.data.frame(df) || !col %in% names(df) || !NROW(df)) return(df)
+  x <- as.character(df[[col]])
+  deux <- !is.na(x) & grepl("[;,]", x)
+  if (!any(deux)) return(df)
+  tests <- if (test_col %in% names(df)) as.character(df[[test_col]]) else rep(NA_character_, nrow(df))
+  t_seul <- !is.na(tests) & grepl("(^|[^[:alpha:]])t($|[^[:alpha:]])", tests) &
+    !grepl("ANOVA|Kruskal|Friedman|chi|Levene|Bartlett|Fligner", tests, ignore.case = TRUE)
+  m <- vapply(seq_along(x), function(i)
+    .hstat_synth_ddl_lignes(x[i], if (t_seul[i]) "t" else NA_character_), character(2))
+  num <- function(v) { n <- suppressWarnings(as.numeric(v)); if (all(is.na(n) == (v == ""))) n else v }
+  eff <- num(m[1, ]); res <- num(m[2, ])
+  i <- match(col, names(df))
+  avant <- df[, seq_len(i - 1L), drop = FALSE]
+  apres <- df[, setdiff(seq_along(df), seq_len(i)), drop = FALSE]
+  neuf <- data.frame(eff, res, stringsAsFactors = FALSE)
+  names(neuf) <- paste0(col, c("_effet", "_residuel"))
+  out <- cbind(avant, neuf, apres)
+  rownames(out) <- rownames(df)
+  out
+}
+
+.hstat_synth_ddl_lignes <- function(ddl, symbole = NA_character_) {
+  ddl <- as.character(ddl %||% NA)[1]
+  if (is.na(ddl) || !nzchar(trimws(ddl))) return(c("", ""))
+  ddl <- trimws(ddl)
+  # « ; » separe les deux ddl ; une virgule ne le fait que s'il n'y a pas de
+  # point-virgule (ddl ancien, « 5, 243.2 »).
+  morceaux <- trimws(strsplit(ddl, if (grepl(";", ddl, fixed = TRUE)) ";" else ",",
+                              fixed = TRUE)[[1]])
+  morceaux <- morceaux[nzchar(morceaux)]
+  if (length(morceaux) >= 2L) return(morceaux[1:2])
+  if (!length(morceaux)) return(c("", ""))
+  if (identical(as.character(symbole), "t")) c("", morceaux) else c(morceaux, "")
+}
+
 .hstat_synth_cv <- function(sv) {
   m <- suppressWarnings(as.numeric(sv$Moyenne))
   n <- suppressWarnings(as.numeric(sv$N %||% rep(NA_real_, length(m))))
@@ -5333,9 +5395,10 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
     sym_uniq <- unique(sym[!is.na(sym)])
     lab_stat <- if (length(sym_uniq) == 1L) sym_uniq else
       if (length(sym_uniq)) paste(sym_uniq, collapse = " / ") else tr("Statistique")
-    tab <- data.frame(x = c(niv, HSTAT_SYNTH_CV, tr("ddl"), lab_stat, "N", "P"),
+    tab <- data.frame(x = c(niv, HSTAT_SYNTH_CV, tr(HSTAT_SYNTH_DDL), lab_stat, "N", "P"),
                       stringsAsFactors = FALSE, check.names = FALSE)
     names(tab) <- f
+    attr(tab, "n_stat") <- 6L
     # Le groupe de chaque case, a part.
     groupes <- matrix("", length(niv), length(vars))
     for (k in seq_along(vars)) {
@@ -5366,8 +5429,7 @@ hstat_posthoc_synthese <- function(d, dispersion = c("ecart_type", "erreur_type"
                                                format = "f", digits = dec_stat) else ""
       if (nzchar(stat_txt) && length(sym_uniq) > 1L && !is.na(sym[k]))
         stat_txt <- paste(sym[k], "=", stat_txt)
-      ddl <- as.character(sv$ddl_global[1] %||% NA)
-      ddl <- if (is.na(ddl)) "" else gsub("\\s*,\\s*", ", ", trimws(ddl))
+      ddl <- .hstat_synth_ddl_lignes(sv$ddl_global[1] %||% NA, sym[k])
       # N est l'effectif DU TEST : la somme des groupes, sauf quand l'appelant
       # le pose (des paires comptent une fois, pas deux).
       n_t <- if ("N_test" %in% names(sv)) suppressWarnings(as.numeric(sv$N_test[1])) else NA
@@ -5645,6 +5707,30 @@ hstat_synthese_figure <- function(tabs, couleurs = NULL, taille = 3.4,
   attr(p, "hstat_lignes") <- sum(vapply(tabs, nrow, integer(1)) + 1L)
   attr(p, "hstat_colonnes") <- max(vapply(tabs, ncol, integer(1)))
   p
+}
+
+# Taille du texte d'une synthese en graphique, en points : le champ la
+# borne cote serveur, et la hauteur de la figure suit (une ligne de 28 px a
+# 10 pt, sans quoi un texte agrandi deborderait sur la case voisine).
+HSTAT_SYNTH_TAILLE_DEFAUT <- 10
+HSTAT_SYNTH_TAILLE_MIN <- 6
+HSTAT_SYNTH_TAILLE_MAX <- 24
+
+hstat_synthese_taille_ui <- function(ns, id) {
+  shiny::sliderInput(ns(id), "Taille des valeurs (pt)",
+                     min = HSTAT_SYNTH_TAILLE_MIN, max = HSTAT_SYNTH_TAILLE_MAX,
+                     value = HSTAT_SYNTH_TAILLE_DEFAUT, step = 0.5, width = "300px")
+}
+
+hstat_synthese_taille <- function(x) {
+  hstat_borne_client(x, HSTAT_SYNTH_TAILLE_DEFAUT,
+                     HSTAT_SYNTH_TAILLE_MIN, HSTAT_SYNTH_TAILLE_MAX)
+}
+
+hstat_synthese_hauteur <- function(p, taille_pt = HSTAT_SYNTH_TAILLE_DEFAUT) {
+  n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
+  ligne <- 28 * max(1, taille_pt / HSTAT_SYNTH_TAILLE_DEFAUT)
+  max(300, min(4000, round(60 + ligne * n)))
 }
 
 # Plusieurs tables dans UNE feuille : chacune sous une ligne qui porte son
@@ -12541,8 +12627,8 @@ hstat_cols_entieres <- function(df, tol = 1e-9) {
 hstat_dt_arrondi <- function(d, df, digits = 4) {
   num    <- vapply(df, is.numeric, logical(1))
   entier <- hstat_cols_entieres(df)
-  if (any(num & !entier)) d <- DT::formatRound(d, names(df)[num & !entier], digits)
-  if (any(entier))        d <- DT::formatRound(d, names(df)[entier], 0)
+  if (any(num & !entier)) d <- DT::formatRound(d, names(df)[num & !entier], digits, mark = " ")
+  if (any(entier))        d <- DT::formatRound(d, names(df)[entier], 0, mark = " ")
   d
 }
 

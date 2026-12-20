@@ -3120,10 +3120,11 @@ mod_design_server <- function(id, values) {
             ggplot2::annotate("rect", xmin = rect$xmin, xmax = rect$xmax,
                               ymin = rect$ymin, ymax = rect$ymax,
                               fill = ocol, alpha = 0.30, color = ocol, linewidth = 1.1) +
-            ggplot2::annotate("label", x = rect$lx, y = rect$ly, label = olab,
-                              angle = rect$ang, color = "white", fill = ocol,
-                              fontface = "bold", size = (input$dsgGradSize %||% 3.5) * 0.9,
-                              label.size = 0)
+            do.call(ggplot2::annotate,
+                    c(list("label", x = rect$lx, y = rect$ly, label = olab,
+                           angle = rect$ang, color = "white", fill = ocol,
+                           fontface = "bold", size = (input$dsgGradSize %||% 3.5) * 0.9),
+                      .hstat_label_sans_bord()))
         }
       }
       if (isTRUE(input$dsgObstacle) || isTRUE(input$dsgConstraintFactor))

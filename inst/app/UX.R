@@ -423,7 +423,6 @@ ui <- shinydashboard::dashboardPage(
             'plotTitle', 'legendTitle', 'xAxisLabel', 'yAxisLabel',
             'quickPlotTitle', 'quickXLabel', 'quickYLabel',
             'customTitle', 'customSubtitle', 'customLegendTitle',
-            'descPlotTitle',
             'distTitle', 'missingTitle',
             'pcaPlotTitle', 'hcpcClusterTitle', 'hcpcDendTitle',
             'afdIndTitle', 'afdVarTitle',

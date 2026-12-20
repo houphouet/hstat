@@ -14172,3 +14172,156 @@ fait ; il échoue quand on retire la retenue.
 Ce qui reste hors de portée : si c'est **le processus R** qui s'arrête (RStudio
 fermé, session R redémarrée), la fenêtre ne peut pas revenir — c'est le serveur
 qui disparaît, pas la connexion.
+
+## Une seule case « Inclure les interactions » pour toutes les analyses (1.89.0)
+
+Demandé à l'écran : « Inclure les interactions (ANOVA/Scheirer-Ray-Hare) » et
+« Interactions de la MANOVA et de la PERMANOVA » ne font plus qu'un. La case
+« Inclure les interactions » (`interaction`, décochée par défaut) décide des
+interactions de toutes les analyses à plusieurs facteurs : ANOVA,
+Scheirer-Ray-Hare, modèles (généralisés) mixtes, mesures répétées, MANOVA,
+PERMANOVA, et les cellules croisées du post-hoc multivarié. `.inter_mode()`
+(`mod_tests_server`) la traduit en `"complet"` ou `"aucune"` pour
+`hstat_rm_termes()`.
+
+Partis avec elle : le sélecteur `manovaInteractions` et celui des mesures
+répétées, `rmInteractions` — trois réglages pour un même trait, c'est le
+second qui ment. Le choix « interactions d'ordre 2 seulement » n'est plus
+offert dans l'interface ; `HSTAT_RM_INTERACTIONS` et `hstat_rm_termes()` le
+gardent. L'ART-ANOVA inclut toujours toutes les interactions (ARTool refuse un
+modèle additif), et le moteur afex aussi : l'aide sous la case et la
+notification le disent.
+
+Conséquence assumée : la case étant décochée par défaut, la MANOVA, la
+PERMANOVA et les mesures répétées partent désormais sans interaction ; on la
+coche pour les avoir. Le test lance la MANOVA, la PERMANOVA, les mesures
+répétées et le post-hoc multivarié case cochée puis décochée, et deux
+mutations (mesures répétées ou PERMANOVA qui ignorent la case) le font
+échouer.
+
+## L'espace sépare les milliers, « ; » les deux ddl, et la synthèse règle la taille de ses valeurs (1.90.0)
+
+Signalé à l'écran, capture de « Synthèse : erreur-type » à l'appui : la ligne
+ddl affichait « 5, 243.2 », qui se lit comme « cinq mille deux cent
+quarante-trois » à séparateur de milliers. Deux sources de virgule :
+
+1. **`DT::formatRound` sépare les milliers par une virgule** par défaut. Les
+   huit appels de l'application (dont `hstat_dt_arrondi()`) passent
+   `mark = " "`. Un test lit le rendu que DT engendre et balaie les sources.
+2. **Les deux ddl d'un test étaient joints par une virgule** — ANOVA et Welch
+   (`hstat_omnibus`), test global d'ART, Levene, mesures répétées (afex et
+   lmerTest), MANOVA, comparaisons de génotypes. Ils se séparent par « ; ». La
+   synthèse post-hoc normalisait elle-même le séparateur en « , » : elle écrit
+   désormais « ; », et réécrit un ddl ancien à virgule (session reprise). Une
+   virgule n'y est un séparateur que si la chaîne ne porte pas déjà de
+   point-virgule — un ddl fractionnaire écrit à la française ne serait pas
+   coupé.
+
+**La taille des valeurs de la synthèse en graphique se règle** (« Taille des
+valeurs (pt) », 6 à 24, 10 par défaut), dans les deux onglets de synthèse
+post-hoc et dans celle des génotypes. `hstat_synthese_taille()` borne côté
+serveur, la taille passe en millimètres (`/ ggplot2::.pt`) à
+`hstat_synthese_figure()`, et `hstat_synthese_hauteur()` agrandit chaque ligne
+avec le texte, sans quoi un texte agrandi déborderait sur la case voisine. Le
+test lit la taille sur la figure construite sous `testServer()` ; trois
+mutations (virgule des milliers remise, normalisation retirée, curseur ignoré)
+le font échouer.
+
+Deux tests de la synthèse attendaient encore « 4, 15 » et « 2, 15 » : ils
+suivent la nouvelle écriture « ; » (1.90.1). Suite complète : 992 tests,
+0 échec.
+
+## Un degré de liberté par ligne dans les synthèses (1.91.0)
+
+Demandé à l'écran : « une ligne pour chaque degré de liberté, ne pas mettre
+les deux valeurs dans la même cellule ». La ligne « ddl » des synthèses
+post-hoc et de tests (écran, figure, classeur) devient deux lignes,
+`HSTAT_SYNTH_DDL` : **« ddl de l'effet »** (numérateur) puis **« ddl
+résiduel »** (dénominateur). `.hstat_synth_ddl_lignes()` coupe le ddl stocké
+sur « ; » (sur la virgule pour un ddl ancien). Un test à un seul ddl le pose
+sur la ligne qui lui revient : le résiduel pour un t (t² = F(1, ddl)), celui
+de l'effet pour H, χ² et Friedman ; l'autre case reste vide. Une table porte
+désormais six lignes de test (`attr(tab, "n_stat") <- 6L`), que lisent le
+rendu HTML et la figure. La synthèse du χ² d'adéquation, qui n'a qu'un ddl,
+garde sa ligne unique.
+
+### Et une colonne par ddl dans les tableaux de résultats (1.92.0)
+
+Demandé ensuite : « pour tous les tests qui ont deux ddl, il faut préciser ces
+deux ddl avec une colonne distincte ». `hstat_ddl_colonnes()` remplace, au
+même rang, la colonne `ddl` par `ddl_effet` et `ddl_residuel` dès qu'une ligne
+au moins porte deux ddl : tableau « Résultats des tests » à l'écran et dans le
+classeur, et `ddl_global` des trois classeurs post-hoc (`ddl_global_effet`,
+`ddl_global_residuel`). Les deux colonnes sont numériques. Un ddl seul suit la
+règle des synthèses (le résiduel pour un t), et un tableau sans aucun couple
+garde sa colonne unique. Le stockage interne (`values$testResultsDF`) garde
+« 2 ; 15 » : la synthèse, l'interprétation et les tailles d'effet le lisent.
+
+Un troisième test de synthèse lisait N et le ddl d'un t à leur ancien rang
+(1.92.1) : il suit les deux lignes de ddl.
+
+Le test de la taille des valeurs lance un Tukey sous `testServer()`, qui passe
+par `agricolae::HSD.test` : sans `skip_if_not_installed("agricolae")`, R CMD
+check (qui ne l'installe pas) échouait sur l'environnement (1.92.2).
+
+## Seuils, Visualisation et Statistiques descriptives réorganisés (1.93.0)
+
+Demandé à l'écran, en une fois.
+
+**Seuils d'efficacité.** « Moyennes comparées à une valeur seuil » devient
+**« Comparer à une valeur de référence »**. Ses réglages (variable, modalités,
+valeur, sens, barres d'erreur, couleurs, titres) forment un onglet de la boîte
+« Configuration de l'analyse », juste après « Calcul depuis un témoin » ; la
+boîte du même nom, sous le graphique des seuils, ne garde que la figure, la
+note, l'export et le tableau. Le texte d'aide (« Moyenne d'une mesure par
+modalité… ») est retiré.
+
+**Les réglages d'« Apparence & options » habillent les deux figures.**
+`seuil_habillage()` (serveur de `mod_threshold`) pose le thème, les tailles,
+les styles, l'inclinaison des graduations, les traits d'axe, la grille et la
+légende ; `seuil_legende()` traduit la position de la légende (les coins
+compris). Le graphique des seuils et la comparaison les lisent tous deux, puis
+le kit de mise en forme. L'export de la comparaison ne propose plus de thème
+(`theme = FALSE`) : un second sélecteur contredirait le premier, et le test du
+thème au kit nomme l'exception.
+
+**La figure de comparaison** : barres cerclées de noir, et seule la moitié
+extérieure de la barre d'erreur — vers le haut pour une moyenne positive, vers
+le bas pour une négative, la règle déjà suivie par les AGC. En points, la barre
+d'erreur reste entière : un point n'a pas de côté extérieur.
+
+**L'étiquette du seuil ne déclenche plus « Ignoring unknown parameters:
+`label.size` ».** ggplot2 4 a retiré `label.size` des paramètres de
+`geom_label`, au profit de `linewidth`. `.hstat_label_sans_bord()`
+(`R/utils.R`) lit les paramètres que la géométrie valide
+(`GeomLabel$parameters(TRUE)`) et rend l'un ou l'autre ; le bandeau d'obstacle
+du plan d'expérience y passe aussi. Lire `formals(geom_label)` ne suffit pas :
+un paramètre déprécié peut y rester alors que `layer()` le refuse.
+
+**Visualisation des données.** « Variables Supplémentaires » et « Agrégation
+des Données » quittent la colonne des paramètres pour la colonne de la figure,
+côte à côte (deux `column(6)`), entre « Graphique » et « Exporter le
+graphique ». Le bouton « Actualiser le graphique » reste dans les paramètres.
+La boîte d'introduction « Visualisation Interactive des Données » est retirée.
+
+**Statistiques descriptives.** La boîte « Visualisation des Données » est
+retirée avec tout ce qui ne servait qu'à elle : `generate_desc_plot()`, les
+sorties `descPlot*`, l'export `descPl` et la touche Entrée de `descPlotTitle`
+dans `UX.R`. Les tests qui la comptaient parmi les panneaux du kit la
+laissent. **Nettoyage** : « Exemples d'utilisation » du calculateur de
+variables se replie (`details`, fermé par défaut).
+
+**`make_badge` : argument inutilisé.** La revue 1.46.1 avait réuni trois
+copies en `.mv_badge(ok, warn, label)` (`R/utils.R`), mais le serveur gardait
+une fonction locale du **même nom** à deux arguments (`.mv_badge(st, label)`,
+pour le catalogue multivarié). Définie dans le corps de `server`, elle masquait
+celle du socle pour toute fermeture du serveur : les conditions d'application
+de l'ACP, de la HCPC et de l'AFD levaient « argument inutilisé ». La locale
+s'appelle `.mv_badge_niveau`. Le test monte le vrai serveur et rend les trois
+sorties ; il échoue sur l'ancien code.
+
+Sous ggplot2 4 (R 4.6 de la CI), une position de légende numérique est rangée
+dans `legend.position.inside`, `legend.position` valant `"inside"` : le test
+qui lisait `legend.position` échouait sous R CMD check (1.93.1).
+`.hstat_legende_position()` (`R/utils.R`) pose l'une ou l'autre forme selon la
+version, pour les deux figures des seuils, et le test lit les deux.
