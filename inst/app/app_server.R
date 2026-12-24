@@ -1557,7 +1557,6 @@ server <- function(input, output, session) {
     cond_p_min <- 2
     cond_p_rec <- 3
     
-    make_badge <- .mv_badge
     
     n_ok   <- n_obs >= cond_n_rec
     n_warn <- !n_ok && n_obs >= cond_n_min
@@ -1585,8 +1584,8 @@ server <- function(input, output, session) {
           shiny::div(style="margin-bottom:6px;",
               shiny::tags$b(style="font-size:12px; color:#2c3e50;", shiny::icon("clipboard-check"), " Vérification des conditions -- ACP"),
               shiny::tags$br(),
-              make_badge(n_ok, n_warn, paste0("n = ", n_obs, " observations")),
-              make_badge(p_ok, p_warn, trf("p = %s variables", p_vars))
+              .mv_badge(n_ok, n_warn, paste0("n = ", n_obs, " observations")),
+              .mv_badge(p_ok, p_warn, trf("p = %s variables", p_vars))
           ),
           if (length(msgs) > 0)
             shiny::tagList(
@@ -1621,7 +1620,6 @@ server <- function(input, output, session) {
     cond_n_min <- 2 * k
     cond_n_rec <- 10 * k
     
-    make_badge <- .mv_badge
     
     n_ok   <- n_obs >= cond_n_rec
     n_warn <- !n_ok && n_obs >= cond_n_min
@@ -1648,10 +1646,10 @@ server <- function(input, output, session) {
           shiny::div(style="margin-bottom:6px;",
               shiny::tags$b(style="font-size:12px; color:#2c3e50;", shiny::icon("clipboard-check"), " Vérification des conditions -- HCPC"),
               shiny::tags$br(),
-              make_badge(n_ok, n_warn, paste0("n = ", n_obs, " obs.")),
-              make_badge(TRUE, FALSE, paste0("k = ", k, " clusters")),
+              .mv_badge(n_ok, n_warn, paste0("n = ", n_obs, " obs.")),
+              .mv_badge(TRUE, FALSE, paste0("k = ", k, " clusters")),
               if (!is.na(n_comp_retained))
-                make_badge(comp_ok, comp_warn, paste0(n_comp_retained, " comp. retenue(s)"))
+                .mv_badge(comp_ok, comp_warn, paste0(n_comp_retained, " comp. retenue(s)"))
           ),
           if (length(msgs) > 0)
             shiny::tagList(
@@ -1687,7 +1685,6 @@ server <- function(input, output, session) {
     cond_p_min  <- 1
     cond_ratio  <- 10 * p_vars    # n/p >= 10
     
-    make_badge <- .mv_badge
     
     n_ok_abs  <- n_obs > cond_n_abs
     n_ok_rec  <- n_obs >= cond_n_grp
@@ -1715,11 +1712,11 @@ server <- function(input, output, session) {
           shiny::div(style="margin-bottom:6px;",
               shiny::tags$b(style="font-size:12px; color:#2c3e50;", shiny::icon("clipboard-check"), " Vérification des conditions -- AFD"),
               shiny::tags$br(),
-              make_badge(n_ok_abs, n_warn, paste0("n = ", n_obs, " observations")),
-              make_badge(p_ok, FALSE, trf("p = %s variables", p_vars)),
+              .mv_badge(n_ok_abs, n_warn, paste0("n = ", n_obs, " observations")),
+              .mv_badge(p_ok, FALSE, trf("p = %s variables", p_vars)),
               if (!is.na(n_groups))
-                make_badge(g_ok, FALSE, trf("g = %s groupes", n_groups)),
-              make_badge(ratio_ok, ratio_warn, paste0("n/p = ", round(n_obs/max(p_vars,1),1)))
+                .mv_badge(g_ok, FALSE, trf("g = %s groupes", n_groups)),
+              .mv_badge(ratio_ok, ratio_warn, paste0("n/p = ", round(n_obs/max(p_vars,1),1)))
           ),
           if (length(msgs) > 0)
             shiny::tagList(
@@ -1925,7 +1922,7 @@ server <- function(input, output, session) {
     title_sz  <- if (!is.null(input$pcaAxisTitleSize)) input$pcaAxisTitleSize else 14
     bold_on   <- isTRUE(input$pcaBoldText)
     italic_on <- isTRUE(input$pcaItalicText)
-    txt_face  <- if (bold_on && italic_on) "bold.italic" else if (bold_on) "bold" else if (italic_on) "italic" else "plain"
+    txt_face  <- hstat_face(bold_on, italic_on)
     p <- p + ggplot2::theme(
       axis.title = ggplot2::element_text(size = title_sz, colour = "black", face = txt_face),
       axis.text  = ggplot2::element_text(size = axis_sz, colour = "black", face = txt_face),
@@ -5547,12 +5544,6 @@ server <- function(input, output, session) {
           " ", text))
   }
 
-  .mv_badge_niveau <- function(st, label) {
-    shiny::div(style = paste0("display:inline-block; background:", mv_col(st),
-                       "; color:white; border-radius:4px; padding:2px 8px;",
-                       " font-size:11px; margin:2px;"),
-        shiny::icon(mv_ic(st)), " ", label)
-  }
   .mv_cond_render <- function(title, badges, msgs, level) {
     border <- mv_col(level); bg <- switch(level, ok = "#eafaf1", warn = "#fef9ec", "#fdf0ef")
     shiny::tagList(
@@ -6640,16 +6631,17 @@ server <- function(input, output, session) {
                                           type = "closed"),
                       alpha = 0.85, lineend = "round") } +
                 { if (!is.null(ed) && nrow(ed))
-                    ggplot2::geom_label(data = transform(ed, xm = x + 0.62*(xend - x),
+                    do.call(ggplot2::geom_label, c(list(data = transform(ed, xm = x + 0.62*(xend - x),
                                                 ym = y + 0.62*(yend - y)),
-                      ggplot2::aes(x = xm, y = ym, label = sprintf("%.2f", lambda)),
-                      size = 3.1, label.size = 0, alpha = 0.85,
-                      color = "#2c3e50") } +
-                ggplot2::geom_label(data = vdf, ggplot2::aes(x = x, y = y, label = name),
+                      mapping = ggplot2::aes(x = xm, y = ym, label = sprintf("%.2f", lambda)),
+                      size = 3.1, alpha = 0.85,
+                      color = "#2c3e50"), .hstat_label_sans_bord())) } +
+                do.call(ggplot2::geom_label, c(list(data = vdf,
+                           mapping = ggplot2::aes(x = x, y = y, label = name),
                            hjust = 1, fill = "#eaf2f8", color = "#1a5276",
-                           label.size = 0.3, size = mv_lbl_size_var(),
+                           size = mv_lbl_size_var(),
                            fontface = "bold",
-                           label.padding = grid::unit(0.35, "lines")) +
+                           label.padding = grid::unit(0.35, "lines")), .hstat_label_sans_bord(0.3))) +
                 ggplot2::geom_point(data = fdf, ggplot2::aes(x = x, y = y), shape = 21,
                            size = 24, fill = "#fdebd0", color = "#b9770e",
                            stroke = 1) +

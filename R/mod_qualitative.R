@@ -25,8 +25,7 @@ hstat_q_apply_style <- function(p, opts = list()) {
   if (nzchar(trimws(g("legend", ""))))  { labs_args$fill <- g("legend", ""); labs_args$colour <- g("legend", "") }
   if (length(labs_args) > 0) p <- p + do.call(ggplot2::labs, labs_args)
 
-  face <- function(bold, italic)
-    if (bold && italic) "bold.italic" else if (bold) "bold" else if (italic) "italic" else "plain"
+  face <- hstat_face
   x_rot <- g("x_rotation", 45)
   x_hjust <- if (x_rot > 0) 1 else 0.5
   black_axes <- isTRUE(g("black_axes", FALSE))

@@ -12,13 +12,19 @@ cd "${CLAUDE_PROJECT_DIR:-.}"
 
 bib=/usr/local/lib/R/site-library
 hashes="$bib/.hstat-session-start.sha256"
-if ! sha256sum --check --status "$hashes" 2>/dev/null; then
+# DESCRIPTION sans sa ligne Version : chaque commit monte la version, et le
+# hook reinstallerait sinon a chaque session.
+signature() {
+  { cat .claude/hooks/session-start.sh .claude/skills/run-hstat/install-deps.sh
+    grep -v '^Version:' DESCRIPTION; } | sha256sum | cut -d' ' -f1
+}
+if [ "$(cat "$hashes" 2>/dev/null)" != "$(signature)" ]; then
   rm -f "$hashes"
   bash .claude/skills/run-hstat/install-deps.sh
   # Sans ces trois paquets, la suite de tests ne démarre pas.
   Rscript -e 'ok <- vapply(c("testthat", "shiny", "shinydashboard"), requireNamespace, logical(1), quietly = TRUE); if (!all(ok)) { message("absents : ", paste(names(ok)[!ok], collapse = ", ")); quit(status = 1) }'
   mkdir -p "$bib"
-  sha256sum .claude/hooks/session-start.sh .claude/skills/run-hstat/install-deps.sh DESCRIPTION > "$hashes"
+  signature > "$hashes"
 fi
 
 # Les sources sont en UTF-8 : en locale C, R décode mal les accents.

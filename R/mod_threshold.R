@@ -79,12 +79,15 @@ hstat_moyenne_seuil <- function(d, var, groupe = NULL, seuil, sens = "superieur"
   if (!is.na(v) && grepl("^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$", v)) v else defaut
 }
 
+# Les familles du kit de mise en forme que porte le module : l'interface les
+# declare, les deux figures les lisent.
+HSTAT_SEUIL_FAMILLES <- c("police", "cles", "marges")
+
 # Figure : moyennes en barres ou en points, barres d'erreur, trait du seuil.
 hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
                                        couleurs = NULL, nom_seuil = NULL,
                                        valeurs = TRUE, decimales = 2,
-                                       titre = NULL, xlab = NULL, ylab = NULL,
-                                       theme = "minimal", base = 12) {
+                                       titre = NULL, xlab = NULL, ylab = NULL) {
   seuil <- attr(res, "seuil"); sens <- attr(res, "sens") %||% "aucun"
   coul <- utils::modifyList(list(favorable = "#1b7a43", defavorable = "#b03a2e",
                                  dessus = "#1f6fb2", dessous = "#8a6200",
@@ -152,10 +155,7 @@ hstat_moyenne_seuil_figure <- function(res, type = "barres", dispersion = "es",
                   caption = switch(dispersion,
                     es = tr("Barres d'erreur : erreur-type"),
                     et = tr("Barres d'erreur : écart-type"),
-                    ic = tr("Barres d'erreur : intervalle de confiance à 95 %"), NULL)) +
-    viz_get_theme(theme, base_size = base) +
-    ggplot2::theme(legend.position = "bottom",
-                   plot.title = ggplot2::element_text(face = "bold"))
+                    ic = tr("Barres d'erreur : intervalle de confiance à 95 %"), NULL))
 }
 
 mod_threshold_ui <- function(id) {
@@ -553,7 +553,7 @@ mod_threshold_ui <- function(id) {
                     # Le module porte deja « Afficher les lignes d'axes » : il
                     # ne prend du kit que les trois familles qui lui manquaient.
                     hstat_plot_extras_ui(ns, "threshold",
-                                         familles = c("police", "cles", "marges")),
+                                         familles = HSTAT_SEUIL_FAMILLES),
                     
                     shiny::div(style = "background-color: #fce4ec; padding: 12px; border-radius: 6px; margin-bottom: 12px; border: 1px solid #f48fb1;",
                         shiny::h6(shiny::icon("text-height"), " Tailles de texte", 
@@ -1115,16 +1115,8 @@ mod_threshold_server <- function(id, values) {
       decimales = hstat_borne_client(input$moyDec, 2, 0, 6),
       titre = texte("moyTitre"), xlab = texte("moyXlab"), ylab = texte("moyYlab"))
     # Les reglages d'« Apparence & options » habillent aussi cette figure.
-    extras <- hstat_plot_extras_lire(input, "threshold", familles = c("police", "cles", "marges"))
-    leg <- seuil_legende()
-    coin <- is.numeric(leg$position)
-    p <- p + seuil_habillage(FALSE, extras) +
-      do.call(ggplot2::theme, c(.hstat_legende_position(leg$position), list(
-                     legend.justification = if (coin) leg$justification else NULL,
-                     legend.background = if (coin)
-                       ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
-                       else ggplot2::element_blank())))
-    p + hstat_plot_extras_theme(extras)
+    extras <- seuil_extras()
+    p + seuil_habillage(TRUE, extras) + seuil_legende_theme() + hstat_plot_extras_theme(extras)
   })
   output$moyPlot <- shiny::renderPlot(moy_figure(), res = 96)
   output$moyNote <- shiny::renderUI({
@@ -1554,10 +1546,6 @@ mod_threshold_server <- function(id, values) {
   
   # Habillage commun aux deux figures du module (seuils d'efficacite, comparaison
   # a une valeur de reference) : un reglage d'« Apparence & options » agit sur les deux.
-  seuil_face <- function(gras, italique) {
-    if (isTRUE(gras) && isTRUE(italique)) "bold.italic"
-    else if (isTRUE(gras)) "bold" else if (isTRUE(italique)) "italic" else "plain"
-  }
   seuil_legende <- function() {
     pos <- input$thresholdLegendPosition %||% "right"
     coins <- list(top_right = c(1, 1), top_left = c(0, 1),
@@ -1568,9 +1556,20 @@ mod_threshold_server <- function(id, values) {
     list(position = position,
          justification = if (pos %in% names(coins)) coins[[pos]] else "center")
   }
-  seuil_habillage <- function(sous_titre = FALSE,
-                              extras = hstat_plot_extras_lire(input, "threshold",
-                                         familles = c("police", "cles", "marges"))) {
+  seuil_extras <- function()
+    hstat_plot_extras_lire(input, "threshold", familles = HSTAT_SEUIL_FAMILLES)
+  # La legende : position (dans le cadre pour un coin) et fond, pour les deux figures.
+  seuil_legende_theme <- function(montrer = TRUE) {
+    leg <- seuil_legende()
+    pos <- if (isTRUE(montrer)) leg$position else "none"
+    coin <- is.numeric(pos)
+    do.call(ggplot2::theme, c(.hstat_legende_position(pos), list(
+      legend.justification = if (coin) leg$justification else NULL,
+      legend.background = if (coin)
+        ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
+        else ggplot2::element_blank())))
+  }
+  seuil_habillage <- function(sous_titre = FALSE, extras = seuil_extras()) {
     hj <- function(x, defaut = 0.5) {
       v <- suppressWarnings(as.numeric(x %||% defaut)[1])
       if (isTRUE(is.finite(v))) v else defaut
@@ -1578,9 +1577,9 @@ mod_threshold_server <- function(id, values) {
     couleur <- if (isTRUE(input$thresholdBlackAxes)) "black" else "grey50"
     trait <- function(montrer) if (isTRUE(montrer))
       ggplot2::element_line(color = couleur, linewidth = 0.5) else ggplot2::element_blank()
-    ang <- input$thresholdLabelAngle %||% 45
-    titre <- input$thresholdTitleSize %||% 16
-    axes <- input$thresholdAxisTextSize %||% 12
+    ang <- hstat_borne_client(input$thresholdLabelAngle, 45, 0, 90)
+    titre <- hstat_borne_client(input$thresholdTitleSize, 16, 8, 28)
+    axes <- hstat_borne_client(input$thresholdAxisTextSize, 12, 6, 20)
     list(
       viz_get_theme(input$thresholdTheme %||% "minimal", base_size = extras$police),
       ggplot2::theme(
@@ -1591,10 +1590,10 @@ mod_threshold_server <- function(id, values) {
                            face = input$thresholdSubtitleStyle %||% "italic", colour = "gray30")
           else ggplot2::element_blank(),
         axis.title.x = hstat_axe_titre_lire(input, "threshold", input$thresholdAxisTitleSize %||% 14,
-                                            seuil_face(input$thresholdXLabelBold, input$thresholdXLabelItalic),
+                                            hstat_face(input$thresholdXLabelBold, input$thresholdXLabelItalic),
                                             "x", colour = couleur),
         axis.title.y = hstat_axe_titre_lire(input, "threshold", input$thresholdAxisTitleSize %||% 14,
-                                            seuil_face(input$thresholdYLabelBold, input$thresholdYLabelItalic),
+                                            hstat_face(input$thresholdYLabelBold, input$thresholdYLabelItalic),
                                             "y", colour = couleur),
         axis.text.y = ggplot2::element_text(size = axes, color = couleur,
                                             face = input$thresholdAxisTextYStyle %||% "plain"),
@@ -1605,7 +1604,7 @@ mod_threshold_server <- function(id, values) {
         axis.line = trait(input$thresholdShowAxisLines),
         axis.ticks = trait(input$thresholdShowTicks),
         legend.title = element_markdown(size = input$thresholdLegendSize %||% 10,
-                                        face = seuil_face(input$thresholdLegendBold,
+                                        face = hstat_face(input$thresholdLegendBold,
                                                           input$thresholdLegendItalic)),
         legend.text = ggplot2::element_text(size = input$thresholdLegendTextSize %||%
                                               input$thresholdLegendSize %||% 10),
@@ -1852,15 +1851,11 @@ mod_threshold_server <- function(id, values) {
         "Seuil d'efficacité (%)"
       }
       
-      leg <- seuil_legende()
-      legend_position <- leg$position
-      legend_justification <- leg$justification
-      extras <- hstat_plot_extras_lire(input, "threshold",
-                                       familles = c("police", "cles", "marges"))
+      extras <- seuil_extras()
       
       show_legend <- (is_multiple_y || (input$thresholdUseColor && 
                                           input$thresholdBarColor %in% c("ggplot", "custom", "palette"))) &&
-        (!is.character(legend_position) || legend_position != "none")
+        !identical(seuil_legende()$position, "none")
       
       # Graduations de l'axe Y : un pas demande, sinon le choix de ggplot.
       pas_y <- suppressWarnings(as.numeric(input$thresholdYBreakStep %||% NA)[1])
@@ -1930,14 +1925,7 @@ mod_threshold_server <- function(id, values) {
                     subtitle = if (nzchar(sous_titre)) sous_titre else NULL) +
         ech_y +
         seuil_habillage(nzchar(sous_titre), extras) +
-        do.call(ggplot2::theme, c(
-          .hstat_legende_position(if (show_legend) legend_position else "none"),
-          list(legend.justification = if(show_legend && is.numeric(legend_position)) legend_justification else NULL,
-               legend.background = if(show_legend && is.numeric(legend_position)) {
-                 ggplot2::element_rect(fill = "white", color = "grey80", linewidth = 0.5)
-               } else {
-                 ggplot2::element_blank()
-               })))
+        seuil_legende_theme(show_legend)
 
       # Legende : on l'organise en une seule colonne pour que les longues
       # etiquettes (noms de traitements complets) restent lisibles, qu'elle soit

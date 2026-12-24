@@ -2846,16 +2846,14 @@ mod_genetique_server <- function(id, values) {
     output$genSynthHtml <- shiny::renderUI(hstat_synthese_html(synth_tabs(), synth_couleurs()))
     synth_fig <- shiny::reactive({
       tabs <- synth_tabs()
-      taille <- hstat_synthese_taille(input$genSynthTaille)
-      p <- hstat_synthese_figure(tabs, synth_couleurs(), taille = taille / ggplot2::.pt,
+      hstat_synthese_figure(tabs, synth_couleurs(),
+        taille_pt = hstat_synthese_taille(input$genSynthTaille),
         titre = if (identical(input$genSynthDisp, "erreur_type"))
           tr("Moyenne ± erreur-type et groupes") else tr("Moyenne ± écart-type et groupes"))
-      if (!is.null(p)) attr(p, "hstat_taille_pt") <- taille
-      p
     })
     output$genSynthPlot <- shiny::renderPlot(synth_fig(), height = function() {
       p <- tryCatch(synth_fig(), error = function(e) NULL)
-      hstat_synthese_hauteur(p, attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT)
+      hstat_synthese_hauteur(p)
     })
     output$genSPDl <- hstat_export_plot_handler(input, "genSP", function() synth_fig(),
                                                 fname = "synthese_genotypes")

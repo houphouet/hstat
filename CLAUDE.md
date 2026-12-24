@@ -14325,3 +14325,56 @@ dans `legend.position.inside`, `legend.position` valant `"inside"` : le test
 qui lisait `legend.position` échouait sous R CMD check (1.93.1).
 `.hstat_legende_position()` (`R/utils.R`) pose l'une ou l'autre forme selon la
 version, pour les deux figures des seuils, et le test lit les deux.
+
+## Revue 1.93.2 : trois défauts de la 1.93.0, et le code allégé
+
+Revue de code, revue de sécurité et allègement menés sur la PR fusionnée
+(1.89.0–1.93.1), puis un parcours des 24 onglets au navigateur, chaque bouton
+cliqué, et les analyses réelles du pilote : aucune sortie en erreur, aucune
+exception de page. La revue de sécurité n'a rien trouvé d'exploitable.
+
+Trois défauts corrigés, chacun gardé par un test qui échoue sans le correctif :
+
+1. **La figure « Comparer à une valeur de référence » perdait son sous-titre**
+   (« n modalité(s) sur N conformes au seuil ») : l'habillage commun posait
+   `plot.subtitle = element_blank()`. Elle passe `sous_titre = TRUE`.
+2. **L'arrondi effaçait la fraction du ddl de Welch.** Depuis 1.92.0, les
+   colonnes `ddl_effet` et `ddl_residuel` sont numériques, et « Arrondir les
+   résultats » les prenait : 13,33 devenait 13 à 0 décimale. Elles sont
+   exclues de l'arrondi, comme `p_value`.
+3. **Le ddl d'un coefficient de régression linéaire et celui du TOST
+   tombaient dans `ddl_effet`.** Ce sont des t, à un seul ddl, le résiduel :
+   `hstat_ddl_colonnes()` les reconnaît.
+
+Allègement, sans changer ce qui s'affiche :
+
+- **Une seule garde contre le masquage.** Le défaut du badge de l'ACP (une
+  fonction du serveur masquait celle du socle) est gardé en général : un test
+  refuse toute fonction définie dans un corps de serveur ou de module sous le
+  nom d'une fonction de premier niveau de `R/`. `.mv_badge()` porte les quatre
+  niveaux (`niveau =`), `.mv_badge_niveau()` du serveur n'existe plus.
+- **`label.size` ne passe plus qu'au socle** (`.hstat_label_sans_bord(epaisseur)`) :
+  les deux étiquettes du diagramme de pistes avertissaient encore sous
+  ggplot2 4. Un test barre son retour hors de `R/utils.R`.
+- **`hstat_face(gras, italique)`** remplace trois copies (seuils, qualitatif,
+  ACP), dont deux levaient sur une case absente.
+- **Seuils d'efficacité** : un seul thème de légende pour les deux figures
+  (`seuil_legende_theme()`), les familles du kit déclarées une fois
+  (`HSTAT_SEUIL_FAMILLES`), l'angle et les tailles bornés côté serveur, et
+  `hstat_moyenne_seuil_figure()` perd ses arguments `theme` et `base`, que le
+  module recouvrait.
+- **La taille de la synthèse en graphique** se passe en points
+  (`taille_pt`) : la figure garde sa taille, et `hstat_synthese_hauteur(p)` la
+  relit.
+- Retirés : le chargeur `plotLoader` de la Visualisation (masqué, jamais
+  affiché) et neuf clés du dictionnaire laissées par le graphique descriptif.
+
+### Outils de session
+
+- **Le hook de démarrage ne réinstalle plus à chaque commit.** Il hachait
+  `DESCRIPTION` entier, dont la version monte à chaque commit : l'installation
+  (20 à 50 s) repartait à chaque session. Il hache désormais `DESCRIPTION`
+  sans sa ligne `Version:`.
+- **Le pilote saute les boutons d'un bloc replié** et clique sans attendre de
+  navigation (`noWaitAfter`) : « Appliquer les Types », « Charger » (jeu
+  intégré) et « Fusionner » ressortaient « non cliquables » sans défaut réel.
