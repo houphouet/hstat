@@ -25492,7 +25492,9 @@ test_that("Synthese : nom non syntaxique, facteur nomme comme une colonne intern
   expect_true(grepl("hstat_modalite = as.character(.data[[fvar1]])", src, fixed = TRUE))
   expect_true(grepl("hstat_modalite = as.character(.data[[fvar2]])", src, fixed = TRUE))
   # Et elle ne part pas dans les exports.
-  expect_gte(lengths(regmatches(src, gregexpr('setdiff(names(d), "hstat_modalite")', src, fixed = TRUE))), 3L)
+  # (une seule aide, `.posthoc_export()`, sert les trois classeurs post-hoc)
+  expect_gte(lengths(regmatches(src, gregexpr('setdiff(names(d), "hstat_modalite")', src, fixed = TRUE))), 1L)
+  expect_equal(lengths(regmatches(src, gregexpr('.posthoc_export(d)', src, fixed = TRUE))), 3L)
 
   # 3. Un facteur numerique garde l'ordre des nombres.
   dn <- data.frame(Dose = rep(c(10, 2, 20, 5), each = 3), Y = 1:12)
@@ -30261,6 +30263,13 @@ test_that("un tableau de resultats donne a chaque ddl sa colonne", {
   expect_identical(hstat_ddl_colonnes(d[3, ]), d[3, ])
   kw <- data.frame(Test = "Kruskal-Wallis", ddl = c("2 ; 9", "3"))
   expect_equal(hstat_ddl_colonnes(kw)$ddl_effet, c(2, 3))
+  # Le coefficient d'une regression et le TOST sont des t : leur ddl est le residuel.
+  rl <- data.frame(Test = c("Régression linéaire", "Régression linéaire",
+                            "TOST (équivalence à la norme)"),
+                   Facteur = c("Modèle global", "Dose", ""), ddl = c("1 ; 58", "58", "29"))
+  rl <- hstat_ddl_colonnes(rl)
+  expect_equal(rl$ddl_effet, c(1, NA, NA))
+  expect_equal(rl$ddl_residuel, c(58, 58, 29))
   # Une colonne nommee autrement, celle des post-hoc.
   ph <- data.frame(Test_global = "ANOVA", ddl_global = "4 ; 20", x = 1)
   expect_equal(names(hstat_ddl_colonnes(ph, "ddl_global", "Test_global")),
@@ -30269,7 +30278,8 @@ test_that("un tableau de resultats donne a chaque ddl sa colonne", {
   src <- paste(readLines(.hstat_module_path("mod_tests.R"), warn = FALSE), collapse = "\n")
   expect_true(grepl("df  <- hstat_ddl_colonnes(values$testResultsDF)", src, fixed = TRUE))
   expect_true(grepl('"Résultats" = hstat_ddl_colonnes(values$testResultsDF)', src, fixed = TRUE))
-  expect_equal(lengths(regmatches(src, gregexpr('"ddl_global", "Test_global")', src, fixed = TRUE))), 3L)
+  expect_equal(lengths(regmatches(src, gregexpr('"ddl_global", "Test_global")', src, fixed = TRUE))), 1L)
+  expect_equal(lengths(regmatches(src, gregexpr('.posthoc_export(d)', src, fixed = TRUE))), 3L)
   # L'ANOVA du module rend bien deux ddl, que l'ecran coupe en deux colonnes.
   skip_if_not_installed("shinydashboard")
   skip_if_not_installed("car")
@@ -30288,6 +30298,24 @@ test_that("un tableau de resultats donne a chaque ddl sa colonne", {
   a <- summary(stats::aov(Rendement ~ Traitement, dd))[[1]]
   expect_equal(res$ddl_effet[1], a$Df[1])
   expect_equal(res$ddl_residuel[1], a$Df[2])
+  # Arrondir les resultats ne touche pas aux ddl : la fraction de Welch reste.
+  dw <- data.frame(G = rep(c("A", "B", "C"), c(6, 12, 9)),
+                   Y = c(stats::rnorm(6, 10, 1), stats::rnorm(12, 12, 6), stats::rnorm(9, 11, 3)),
+                   stringsAsFactors = FALSE)
+  vw <- shiny::reactiveValues(data = dw, cleanData = dw, filteredData = dw)
+  ecran <- NULL; ddl_w <- NA
+  dt_orig <- DT::datatable
+  testthat::local_mocked_bindings(datatable = function(data, ...) {
+    ecran <<- data; dt_orig(data, ...) }, .package = "DT")
+  shiny::testServer(mod_tests_server, args = list(values = vw), {
+    session$setInputs(responseVar = "Y", factorVar = "G", interaction = FALSE,
+                      testsRoundResults = TRUE, testsDecimals = 0)
+    session$setInputs(testANOVAWelch = 1)
+    ddl_w <<- hstat_ddl_colonnes(values$testResultsDF)$ddl_residuel[1]
+    output$testResultsDF
+  })
+  expect_true(is.finite(ddl_w) && ddl_w != round(ddl_w))
+  expect_equal(ecran$ddl_residuel[1], ddl_w)
 })
 
 test_that("seuils : comparer a une valeur de reference, apres le calcul depuis un temoin, habille par les reglages communs", {
@@ -30357,9 +30385,28 @@ test_that("seuils : comparer a une valeur de reference, apres le calcul depuis u
     pos <- if (identical(th$legend.position, "inside")) th$legend.position.inside else th$legend.position
     expect_equal(pos, c(0.05, 0.05))
     expect_equal(.hstat_legende_position("bottom"), list(legend.position = "bottom"))
+    # Le sous-titre (decompte des modalites conformes) reste affiche.
+    expect_false(inherits(th$plot.subtitle, "element_blank"))
+    expect_true(nzchar(moy_figure()$labels$subtitle %||% ""))
     session$setInputs(thresholdShowLegend = FALSE)
     expect_identical(moy_figure()$theme$legend.position, "none")
   })
+})
+
+test_that("une etiquette passe son bord par le correctif de version, jamais par label.size", {
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  # ggplot2 4 ignore `label.size` en avertissant a chaque trace.
+  fichiers <- c(list.files(file.path(root, "R"), "[.]R$", full.names = TRUE),
+                file.path(root, "inst", "app", c("app_server.R", "UX.R")))
+  fichiers <- setdiff(fichiers, file.path(root, "R", "utils.R"))
+  for (f in fichiers)
+    expect_false(any(grepl("label\\.size\\s*=", .hstat_code_lignes(f))), label = basename(f))
+  b <- .hstat_label_sans_bord(0.3)
+  expect_length(b, 1L)
+  expect_equal(b[[1]], 0.3)
+  expect_no_warning(ggplot2::ggplot_build(
+    ggplot2::ggplot(data.frame(x = 1, y = 1, l = "a"), ggplot2::aes(x, y, label = l)) +
+      do.call(ggplot2::geom_label, .hstat_label_sans_bord(0.3))))
 })
 
 test_that("visualisation : variables supplementaires et agregation cote a cote, sous la figure", {
@@ -30403,11 +30450,34 @@ test_that("les conditions de l'ACP, de la HCPC et de l'AFD trouvent le bon badge
   root <- .hstat_repo_root(); skip_if(is.na(root))
   # Une fonction locale du serveur nommee `.mv_badge` masquait celle du socle :
   # « argument inutilise » sous les conditions d'application de l'ACP.
-  src <- .hstat_code_lignes(file.path(root, "inst", "app", "app_server.R"))
-  expect_false(any(grepl("\\.mv_badge\\s*<-\\s*function", src)))
-  expect_true(any(grepl("make_badge <- .mv_badge", src, fixed = TRUE)))
+  # Garde generale : aucune fonction definie DANS un corps (serveur, module) ne
+  # porte le nom d'une fonction de premier niveau de R/, qu'elle masquerait.
+  sources_r <- c(file.path(root, "R", "utils.R"),
+                 list.files(file.path(root, "R"), "^mod_.*[.]R$", full.names = TRUE))
+  haut <- unlist(lapply(sources_r, function(f) {
+    ex <- parse(f, keep.source = FALSE, encoding = "UTF-8")
+    unlist(lapply(ex, function(x)
+      if (is.call(x) && identical(x[[1]], as.name("<-")) && is.name(x[[2]]) &&
+          is.call(x[[3]]) && identical(x[[3]][[1]], as.name("function")))
+        as.character(x[[2]])))
+  }))
+  expect_gt(length(haut), 500)
+  locales <- function(f) {
+    l <- .hstat_code_lignes(f)
+    m <- regmatches(l, regexec("^[[:space:]]+(\\.?[A-Za-z_][A-Za-z0-9_.]*)[[:space:]]*<-[[:space:]]*function", l))
+    unique(unlist(lapply(m, function(z) if (length(z)) z[2])))
+  }
+  for (f in c(file.path(root, "inst", "app", "app_server.R"), sources_r[-1]))
+    expect_length(intersect(locales(f), haut), 0)
+  # Le detecteur voit bien une definition locale qui masque.
+  tmp <- tempfile(fileext = ".R")
+  writeLines(c("server <- function(input) {", "  .mv_badge <- function(st, label) NULL", "}"), tmp)
+  expect_true(".mv_badge" %in% intersect(locales(tmp), haut))
+  # Une pastille par niveau, ou par les deux drapeaux, et un NA ne leve pas.
   b <- as.character(.mv_badge(TRUE, FALSE, "n = 12 observations"))
   expect_match(b, "n = 12 observations", fixed = TRUE)
+  expect_match(as.character(.mv_badge_niveau("info", "x")), "#2980b9", fixed = TRUE)
+  expect_match(as.character(.mv_badge(NA, NA, "x")), "#e74c3c", fixed = TRUE)
   # Les trois sorties se rendent sur le vrai serveur
   skip_if_not_installed("shinydashboard")
   skip_if_not_installed("DT")

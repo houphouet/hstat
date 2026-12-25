@@ -113,6 +113,11 @@ paquet installé, `HStat::run_hstat()`. Inutile sans écran.
   `window.mvSelectMethod('<titre exact>', 'quanti')`.
 - **Une fenêtre modale laissée ouverte** rend tous les clics suivants « non
   cliquables » : le pilote la referme après chaque clic.
+- **`--click` saute les boutons d'un bloc replié** (`<details>` fermé : jeu
+  intégré, fusion de fichiers) et clique sans attendre de navigation
+  (`noWaitAfter`) : sans cela « Appliquer les Types » ressortait « non
+  cliquable » alors que le clic passe. Épidémiologie rend un refus attendu
+  (« Choisissez au moins une issue ») : aucune issue n'est choisie d'office.
 - **`--click` ne clique que le sous-onglet visible** : un onglet dont les
   boutons sont dans d'autres sous-onglets (Doses & dilutions, Exploration)
   rapporte `boutons_cliqués=0` sans défaut.

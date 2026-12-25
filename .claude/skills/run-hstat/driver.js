@@ -177,11 +177,13 @@ const ANALYSES = {
       await page.screenshot({ path: `${OUT}/${tab}.png`, fullPage: !!opt('full', false) });
       if (opt('click', false)) {
         const ids = await page.evaluate(tab => [...document.getElementById('shiny-tab-' + tab).querySelectorAll('button.action-button, a.action-button')]
-          .filter(b => b.id && b.offsetParent && !b.disabled).map(b => [b.id, (b.innerText || '').trim().slice(0, 50)]), tab);
+          .filter(b => b.id && b.offsetParent && !b.disabled && !b.closest('details:not([open])')).map(b => [b.id, (b.innerText || '').trim().slice(0, 50)]), tab);
+        // Un bouton d'un bloc replié (« details » fermé) n'est pas cliquable sans l'ouvrir : il est sauté.
+        // noWaitAfter : certains clics laissent Playwright attendre une navigation qui ne vient pas.
         for (const [id, txt] of ids) {
           if (DENY.test(id) || DENY.test(txt)) continue;
           await viderNotifs(page);
-          try { await page.locator('#' + id.replace(/([^\w-])/g, '\\$1')).first().click({ timeout: 4000 }); }
+          try { await page.locator('#' + id.replace(/([^\w-])/g, '\\$1')).first().click({ timeout: 4000, noWaitAfter: true }); }
           catch (e) { r.boutons.push({ id, etat: 'non cliquable' }); continue; }
           r.cliques++;
           await idle(page); await sleep(600);

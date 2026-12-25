@@ -5505,7 +5505,7 @@ mod_tests_server <- function(id, values) {
     if (use_round) {
       dec      <- if (!is.null(input$testsDecimals)) input$testsDecimals else 2
       num_cols <- vapply(df, is.numeric, logical(1))
-      num_cols_safe <- num_cols & !names(df) %in% "p_value"
+      num_cols_safe <- num_cols & !names(df) %in% c("p_value", "ddl_effet", "ddl_residuel")
       df[, num_cols_safe] <- lapply(df[, num_cols_safe, drop = FALSE], function(x) round(x, dec))
     }
     
@@ -8024,17 +8024,15 @@ mod_tests_server <- function(id, values) {
     shiny::validate(shiny::need(length(tabs), tr("Aucun résultat à résumer.")))
     coul <- if ("groups" %in% names(d))
       hstat_groupes_couleurs(d$groups[d$Type == "main"], d$groups) else NULL
-    taille <- hstat_synthese_taille(if (dispersion == "ecart_type")
-      input$syntheseEtTaille else input$syntheseEsTaille)
-    p <- hstat_synthese_figure(tabs, coul, taille = taille / ggplot2::.pt,
+    hstat_synthese_figure(tabs, coul,
+      taille_pt = hstat_synthese_taille(if (dispersion == "ecart_type")
+        input$syntheseEtTaille else input$syntheseEsTaille),
       titre = if (dispersion == "ecart_type") tr("Moyenne ± écart-type et groupes")
               else tr("Moyenne ± erreur-type et groupes"))
-    if (!is.null(p)) attr(p, "hstat_taille_pt") <- taille
-    p
   }
   .synthese_hauteur <- function(fig) function() {
     p <- tryCatch(fig(), error = function(e) NULL)
-    hstat_synthese_hauteur(p, attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT)
+    hstat_synthese_hauteur(p)
   }
   synthese_et_fig <- shiny::reactive(.synthese_fig("ecart_type"))
   synthese_es_fig <- shiny::reactive(.synthese_fig("erreur_type"))
@@ -9288,11 +9286,15 @@ mod_tests_server <- function(id, values) {
     shiny::tags$span(type_text, " - ", current_var)
   })
   
+  # Les resultats post-hoc tels qu'ils partent au classeur : sans la colonne
+  # interne des modalites, un ddl par colonne.
+  .posthoc_export <- function(d)
+    hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
+                       "ddl_global", "Test_global")
   output$downloadMainEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
-                                "ddl_global", "Test_global")
+    d_exp <- .posthoc_export(d)
     c(list("Effets_principaux" = d_exp[d_exp$Type == "main", ]),
       hstat_posthoc_synthese_feuilles(d[d$Type == "main", ], hstat_dec_affichage(
         input$multiRoundResults, input$multiDecimals)))
@@ -9301,16 +9303,14 @@ mod_tests_server <- function(id, values) {
   output$downloadSimpleEffects <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
-                            "ddl_global", "Test_global")
+    d <- .posthoc_export(d)
     list("Effets_simples" = d[d$Type == "simple_effect", ])
   }, "effets_simples", "Effets simples")
   
   output$downloadAllResults <- hstat_classeur_handler(function() {
     d <- values$multiResultsMain
     if (is.null(d)) return(NULL)
-    d_exp <- hstat_ddl_colonnes(d[, setdiff(names(d), "hstat_modalite"), drop = FALSE],
-                                "ddl_global", "Test_global")
+    d_exp <- .posthoc_export(d)
     hstat_tables_non_vides(c(list(
       "Effets_principaux" = d_exp[d_exp$Type == "main", ],
       "Effets_simples"    = d_exp[d_exp$Type == "simple_effect", ]),

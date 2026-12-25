@@ -1104,13 +1104,19 @@ hstat_part_equilibre <- function(sizes, seuil = 0.05) {
 }
 
 # Pastille de condition d'une analyse multivariee : verte, orange ou rouge.
-.mv_badge <- function(ok, warn, label) {
-  st <- function(fond) paste0("display:inline-block;background:", fond,
-                              ";color:white;border-radius:4px;padding:2px 8px;font-size:11px;margin:2px;")
-  if (ok)        shiny::div(style = st("#27ae60"), shiny::icon("check"), label)
-  else if (warn) shiny::div(style = st("#f39c12"), shiny::icon("exclamation-triangle"), label)
-  else           shiny::div(style = st("#e74c3c"), shiny::icon("times-circle"), label)
+# Une pastille de condition : `niveau` (ok, warn, err, info) ou, a defaut,
+# les deux drapeaux ok / warn.
+.mv_badge <- function(ok, warn, label,
+                      niveau = if (isTRUE(ok)) "ok" else if (isTRUE(warn)) "warn" else "err") {
+  fond <- switch(niveau, ok = "#27ae60", warn = "#f39c12", err = "#e74c3c",
+                 info = "#2980b9", "#5f6b7a")
+  icone <- switch(niveau, ok = "check-circle", warn = "exclamation-triangle",
+                  err = "times-circle", info = "info-circle", "circle")
+  shiny::div(style = paste0("display:inline-block;background:", fond,
+                            ";color:white;border-radius:4px;padding:2px 8px;font-size:11px;margin:2px;"),
+             shiny::icon(icone), " ", label)
 }
+.mv_badge_niveau <- function(st, label) .mv_badge(NA, NA, label, niveau = st)
 
 # Verdict a trois niveaux sur une statistique bornee.
 hstat_seuil_verdict <- function(x, seuil_ok, seuil_warn) {
@@ -2626,9 +2632,9 @@ hstat_contraste <- function(a, b) {
 
 # Une etiquette sans bord : `label.size = 0` jusqu'a ggplot2 3.5, `linewidth = 0`
 # ensuite, ou `label.size` est ignore en avertissant a chaque trace.
-.hstat_label_sans_bord <- function() {
-  if ("label.size" %in% ggplot2::GeomLabel$parameters(TRUE)) list(label.size = 0)
-  else list(linewidth = 0)
+.hstat_label_sans_bord <- function(epaisseur = 0) {
+  if ("label.size" %in% ggplot2::GeomLabel$parameters(TRUE)) list(label.size = epaisseur)
+  else list(linewidth = epaisseur)
 }
 
 hstat_couleur_lisible <- function(couleur, fond = "#ffffff", ratio = 4.5) {
@@ -5296,7 +5302,11 @@ hstat_ddl_colonnes <- function(df, col = "ddl", test_col = "Test") {
   deux <- !is.na(x) & grepl("[;,]", x)
   if (!any(deux)) return(df)
   tests <- if (test_col %in% names(df)) as.character(df[[test_col]]) else rep(NA_character_, nrow(df))
-  t_seul <- !is.na(tests) & grepl("(^|[^[:alpha:]])t($|[^[:alpha:]])", tests) &
+  # Un t n'a qu'un ddl, le residuel : test t, TOST et coefficient d'une
+  # regression lineaire (la ligne « Modele global » porte, elle, un F a deux ddl).
+  t_seul <- !is.na(tests) &
+    (grepl("(^|[^[:alpha:]])t($|[^[:alpha:]])", tests) |
+     grepl("^TOST|^R\u00e9gression lin\u00e9aire", tests)) &
     !grepl("ANOVA|Kruskal|Friedman|chi|Levene|Bartlett|Fligner", tests, ignore.case = TRUE)
   m <- vapply(seq_along(x), function(i)
     .hstat_synth_ddl_lignes(x[i], if (t_seul[i]) "t" else NA_character_), character(2))
@@ -5652,7 +5662,9 @@ hstat_synthese_html <- function(tabs, couleurs = NULL) {
 # par son groupe, les lignes du test global en gris. Plusieurs tables
 # s'empilent en facettes, chacune sous son intitule.
 hstat_synthese_figure <- function(tabs, couleurs = NULL, taille = 3.4,
-                                  titre = NULL, entete = "#1f3a5f") {
+                                  titre = NULL, entete = "#1f3a5f", taille_pt = NULL) {
+  # `taille` en millimetres (ggplot), `taille_pt` en points (le curseur).
+  if (!is.null(taille_pt)) taille <- taille_pt / ggplot2::.pt
   tabs <- Filter(function(t) is.data.frame(t) && nrow(t) && ncol(t) >= 2, tabs)
   if (!length(tabs)) return(NULL)
   if (is.null(couleurs))
@@ -5705,8 +5717,16 @@ hstat_synthese_figure <- function(tabs, couleurs = NULL, taille = 3.4,
     p <- p + ggplot2::facet_wrap(~Table, ncol = 1, scales = "free")
   if (!is.null(titre)) p <- p + ggplot2::ggtitle(titre)
   attr(p, "hstat_lignes") <- sum(vapply(tabs, nrow, integer(1)) + 1L)
+  attr(p, "hstat_taille_pt") <- taille * ggplot2::.pt
   attr(p, "hstat_colonnes") <- max(vapply(tabs, ncol, integer(1)))
   p
+}
+
+# Le style d'un texte d'apres deux cases, gras et italique ; une case absente
+# (NULL, NA) vaut decochee.
+hstat_face <- function(gras, italique) {
+  if (isTRUE(gras) && isTRUE(italique)) "bold.italic"
+  else if (isTRUE(gras)) "bold" else if (isTRUE(italique)) "italic" else "plain"
 }
 
 # Taille du texte d'une synthese en graphique, en points : le champ la
@@ -5727,7 +5747,8 @@ hstat_synthese_taille <- function(x) {
                      HSTAT_SYNTH_TAILLE_MIN, HSTAT_SYNTH_TAILLE_MAX)
 }
 
-hstat_synthese_hauteur <- function(p, taille_pt = HSTAT_SYNTH_TAILLE_DEFAUT) {
+hstat_synthese_hauteur <- function(p, taille_pt = NULL) {
+  taille_pt <- taille_pt %||% attr(p, "hstat_taille_pt") %||% HSTAT_SYNTH_TAILLE_DEFAUT
   n <- if (is.null(p)) 8 else attr(p, "hstat_lignes") %||% 8
   ligne <- 28 * max(1, taille_pt / HSTAT_SYNTH_TAILLE_DEFAUT)
   max(300, min(4000, round(60 + ligne * n)))

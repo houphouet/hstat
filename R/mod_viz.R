@@ -317,17 +317,6 @@ mod_viz_ui <- function(id) {
                   shiny::div(
                     style = "position: relative; min-height: 500px;",
                     
-                    shiny::div(
-                      id = "plotLoader",
-                      style = "display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; z-index: 1000;",
-                      shiny::div(
-                        style = "font-size: 48px; color: #007bff;",
-                        shiny::icon("spinner", class = "fa-spin")
-                      ),
-                      shiny::p("Chargement du graphique...", 
-                        style = "margin-top: 10px; font-size: 16px; color: #666;")
-                    ),
-                    
                     plotlyOutput(ns("interactivePlot"), height = "600px")
                   ),
                   
