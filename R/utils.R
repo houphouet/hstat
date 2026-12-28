@@ -3876,8 +3876,7 @@ manova_effect_sizes <- function(df, p) {
 #' @param eta2      eta² partiel (optionnel)
 interpret_manova_effect <- function(p_pillai, eta2 = NA) {
   if (is.na(p_pillai)) return("Résultat non disponible")
-  sig <- if (p_pillai < 0.05) "significatif" else "non significatif"
-  base <- trf("Effet multivarié %s (Pillai, p = %s)", sig, round(p_pillai, 6))
+  base <- trf("Effet multivarié %s (Pillai, p %s)", tr(hstat_p_verdict(p_pillai)), hstat_p_egal(p_pillai))
   if (!is.na(eta2)) {
     # « faible » vaut *small* pour une taille d'effet et *weak* pour une force
     # d'association.
@@ -3892,8 +3891,7 @@ interpret_manova_effect <- function(p_pillai, eta2 = NA) {
 
 interpret_permanova_effect <- function(p_value, R2 = NA) {
   if (is.na(p_value)) return("Résultat non disponible")
-  sig <- if (p_value < 0.05) "significatif" else "non significatif"
-  base <- trf("Effet multivarié %s (PERMANOVA, p = %s)", sig, round(p_value, 6))
+  base <- trf("Effet multivarié %s (PERMANOVA, p %s)", tr(hstat_p_verdict(p_value)), hstat_p_egal(p_value))
   if (!is.na(R2)) {
     base <- paste0(base,
       if (R2 < 0.01) trf(" — R² = %s (taille d'effet négligeable)", round(R2, 3))
@@ -4364,8 +4362,8 @@ hstat_cld_proteger <- function(lettres, p_omnibus, seuil = 0.05,
   names(aplat) <- names(lettres)
   attr(aplat, "protege") <- TRUE
   attr(aplat, "message") <- trf(
-    "%s non significatif (p = %s) : aucune différence entre modalités, toutes reçoivent la même lettre. Décochez « post-hoc protégé » pour voir les comparaisons par paires malgré tout.",
-    test %||% tr("Test global"), format(signif(p_omnibus, 4), scientific = FALSE))
+    "%s non significatif (p %s) : aucune différence entre modalités, toutes reçoivent la même lettre. Décochez « post-hoc protégé » pour voir les comparaisons par paires malgré tout.",
+    test %||% tr("Test global"), hstat_p_egal(p_omnibus))
   aplat
 }
 
@@ -5303,10 +5301,11 @@ hstat_ddl_colonnes <- function(df, col = "ddl", test_col = "Test") {
   if (!any(deux)) return(df)
   tests <- if (test_col %in% names(df)) as.character(df[[test_col]]) else rep(NA_character_, nrow(df))
   # Un t n'a qu'un ddl, le residuel : test t, TOST et coefficient d'une
-  # regression lineaire (la ligne « Modele global » porte, elle, un F a deux ddl).
+  # regression lineaire, d'un GLM ou d'un modele mixte (la ligne « Modele global »
+  # porte un F a deux ddl).
   t_seul <- !is.na(tests) &
     (grepl("(^|[^[:alpha:]])t($|[^[:alpha:]])", tests) |
-     grepl("^TOST|^R\u00e9gression lin\u00e9aire", tests)) &
+     grepl("^TOST|^R\u00e9gression lin\u00e9aire|^(GLM|LMM|GLMM)$", tests)) &
     !grepl("ANOVA|Kruskal|Friedman|chi|Levene|Bartlett|Fligner", tests, ignore.case = TRUE)
   m <- vapply(seq_along(x), function(i)
     .hstat_synth_ddl_lignes(x[i], if (t_seul[i]) "t" else NA_character_), character(2))
@@ -6229,14 +6228,14 @@ hstat_shapiro_groupes <- function(d, variables, facteurs,
 # Interprétation du TOST : un p petit y conclut à l'équivalence.
 .hstat_ref_interp_tost <- function(p, m, margin, mu) {
   if (p < 0.05)
-    sprintf(paste0("Équivalence démontrée (p = %s) : la moyenne observée (%s) ",
+    sprintf(paste0("Équivalence démontrée (p %s) : la moyenne observée (%s) ",
                    "est comprise dans la marge de +/- %s autour de la norme (%s)."),
-            hstat_p_txt(p), format(round(m, 4)), format(margin), format(mu))
+            hstat_p_egal(p), format(round(m, 4)), format(margin), format(mu))
   else
-    sprintf(paste0("Équivalence NON démontrée (p = %s) : on ne peut pas ",
+    sprintf(paste0("Équivalence NON démontrée (p %s) : on ne peut pas ",
                    "conclure que la moyenne observée (%s) reste dans la marge ",
                    "de +/- %s autour de la norme (%s)."),
-            hstat_p_txt(p), format(round(m, 4)), format(margin), format(mu))
+            hstat_p_egal(p), format(round(m, 4)), format(margin), format(mu))
 }
 
 # Enveloppe de sortie commune.
@@ -6767,8 +6766,7 @@ hstat_test_apparie <- function(a, b, methode = c("t", "wilcoxon", "signe"),
   verdict <- hstat_p_verdict(res$p.value)
   mesure <- if (methode == "t") tr("la différence moyenne") else tr("la différence médiane")
   # « p = < 2.2e-16 » se lirait mal : le signe fait partie du texte.
-  pf <- hstat_p_txt(res$p.value)
-  ptxt <- if (startsWith(pf, "<")) paste("p", pf) else paste("p =", pf)
+  ptxt <- paste("p", hstat_p_egal(res$p.value))
   interp <- switch(verdict,
     # Deux phrases entieres et non un adjectif en argument.
     "significatif" = trf(if (res$estimate > 0)
@@ -15859,8 +15857,8 @@ hstat_rm_posthoc <- function(modele, within, between = character(0),
       p <- p_effets[[i]]
       if (length(parts) >= 2 && is.finite(p) && p < alpha)
         notes <- c(notes, trf(
-          "L'interaction %s est significative (p = %s) : l'effet de chaque facteur dépend du niveau des autres. Lisez les effets simples ; les comparaisons d'un facteur seul moyennent sur les autres.",
-          paste(parts, collapse = " × "), hstat_p_txt(p)))
+          "L'interaction %s est significative (p %s) : l'effet de chaque facteur dépend du niveau des autres. Lisez les effets simples ; les comparaisons d'un facteur seul moyennent sur les autres.",
+          paste(parts, collapse = " × "), hstat_p_egal(p, alpha)))
     }
   }
   attr(res, "notes") <- notes

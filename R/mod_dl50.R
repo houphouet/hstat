@@ -987,10 +987,10 @@ hstat_dl50_verdict <- function(fit, seuils = HSTAT_DL50_SEUILS, alerte_temoin = 
     ajustement = if (!isTRUE(fit$informatif))
         tr("Ajustement non testable : autant de doses que de paramètres estimés, il ne reste aucun degré de liberté résiduel.")
       else switch(hstat_p_verdict(fit$p_chi2),
-        significatif = trf("Ajustement rejeté à 5 %% (Chi-2 = %.3f, ddl = %d, p = %s) : facteur d'hétérogénéité %.3f appliqué aux variances.",
-                           fit$chi2, fit$ddl, hstat_p_txt(fit$p_chi2), fit$facteur),
-        `non significatif` = trf("Ajustement probit légitime (Chi-2 = %.3f, ddl = %d, p = %s).",
-                                 fit$chi2, fit$ddl, hstat_p_txt(fit$p_chi2)),
+        significatif = trf("Ajustement rejeté à 5 %% (Chi-2 = %.3f, ddl = %d, p %s) : facteur d'hétérogénéité %.3f appliqué aux variances.",
+                           fit$chi2, fit$ddl, hstat_p_egal(fit$p_chi2), fit$facteur),
+        `non significatif` = trf("Ajustement probit légitime (Chi-2 = %.3f, ddl = %d, p %s).",
+                                 fit$chi2, fit$ddl, hstat_p_egal(fit$p_chi2)),
         tr("Test d'ajustement non calculable.")),
     alertes = c(
       # LES COMPTAGES D'UN KT50 NE SONT PAS INDEPENDANTS.
@@ -1370,8 +1370,8 @@ hstat_dl50_fusion <- function(essais, alpha = 0.05) {
   p <- stats::pchisq(chi2, ddl, lower.tail = FALSE)
   if (identical(hstat_p_verdict(p, alpha), "significatif"))
     return(list(ok = FALSE, chi2 = chi2, ddl = ddl, p = p, c_fixe = fixe_c,
-                message = trf("Test d'identité des essais significatif (Chi-2 = %.3f, ddl = %d, p = %s) : les essais diffèrent, les fusionner masquerait cette différence.",
-                              chi2, ddl, hstat_p_txt(p))))
+                message = trf("Test d'identité des essais significatif (Chi-2 = %.3f, ddl = %d, p %s) : les essais diffèrent, les fusionner masquerait cette différence.",
+                              chi2, ddl, hstat_p_egal(p, alpha))))
   ess <- hstat_dl50_essai(
     ag$dose, ag$n, ag$x,
     temoin_n = sum(vapply(essais, function(e) e$n0, numeric(1))),
@@ -1379,8 +1379,8 @@ hstat_dl50_fusion <- function(essais, alpha = 0.05) {
     titre = trf("Fusion de %d essais", length(essais)),
     champs = essais[[1]]$champs)
   list(ok = TRUE, essai = ess, chi2 = chi2, ddl = ddl, p = p, c_fixe = fixe_c,
-       message = trf("Test d'identité non significatif (Chi-2 = %.3f, ddl = %d, p = %s) : la fusion est légitime.",
-                     chi2, ddl, hstat_p_txt(p)))
+       message = trf("Test d'identité non significatif (Chi-2 = %.3f, ddl = %d, p %s) : la fusion est légitime.",
+                     chi2, ddl, hstat_p_egal(p, alpha)))
 }
 
 # LECTURE ET ECRITURE DES FICHIERS
@@ -2275,9 +2275,9 @@ hstat_dl50_graphique <- function(fits, opt = list()) {
       if ("equation" %in% lg)
         trf(hstat_dl50_vocab(f)$equation, .hstat_dl50_nb(f$a), .hstat_dl50_nb(f$b)),
       if ("khi2" %in% lg)
-        trf("χ² = %s (ddl = %d, p = %s)",
+        trf("χ² = %s (ddl = %d, p %s)",
             formatC(f$chi2, format = "f", digits = 2), as.integer(f$ddl),
-            formatC(f$p_chi2, format = "f", digits = 3)),
+            hstat_p_egal(f$p_chi2)),
       if ("naturelle" %in% lg)
         trf(hstat_dl50_vocab(f)$naturelle,
             formatC(100 * f$c, format = "f", digits = 1),
@@ -3716,7 +3716,7 @@ mod_dl50_server <- function(id, values) {
                    if (is.finite(tc)) sprintf("%.2f %%", tc) else "—")
         },
         shiny::p(shiny::strong(tr("Test d'ajustement :")), " ",
-                 sprintf("Chi-2 = %.3f, ddl = %d, p = %s", f$chi2, f$ddl, hstat_p_txt(f$p_chi2)),
+                 sprintf("Chi-2 = %.3f, ddl = %d, p %s", f$chi2, f$ddl, hstat_p_egal(f$p_chi2)),
                  " — ", switch(v,
                    significatif = trf("ajustement rejeté à 5 %% : facteur d'hétérogénéité %.3f appliqué aux variances, quantile de Student retenu.",
                                       f$facteur),
@@ -3901,7 +3901,7 @@ mod_dl50_server <- function(id, values) {
       if (!isTRUE(r$ok)) return(bandeau(r$message))
       shiny::div(style = "margin-top:10px;",
         shiny::p(sprintf("c (EM) = %.4f — c (Abbott) = %.4f", r$c_em, r$c_abbott)),
-        shiny::p(sprintf("Chi-2 = %.4f, ddl = %d, p = %s", r$chi2, r$ddl, hstat_p_txt(r$p))),
+        shiny::p(sprintf("Chi-2 = %.4f, ddl = %d, p %s", r$chi2, r$ddl, hstat_p_egal(r$p))),
         bandeau(r$conseil, if (identical(r$verdict, "significatif"))
           "warning" else "info"))
     })
@@ -4161,8 +4161,8 @@ mod_dl50_server <- function(id, values) {
           shiny::strong(trf("Référence : %s.", attr(r, "reference"))), " ",
           trf("Pente commune : %.4f.", attr(r, "pente_commune")), " ",
           if (!is.na(pa$Chi2))
-            trf("Parallélisme : Chi-2 = %.3f, ddl = %d, p = %s — %s",
-                pa$Chi2, pa$DDL, hstat_p_txt(pa$p), pa$Conclusion)
+            trf("Parallélisme : Chi-2 = %.3f, ddl = %d, p %s — %s",
+                pa$Chi2, pa$DDL, hstat_p_egal(pa$p), pa$Conclusion)
           else pa$Conclusion))
     })
 

@@ -14378,3 +14378,43 @@ Allègement, sans changer ce qui s'affiche :
 - **Le pilote saute les boutons d'un bloc replié** et clique sans attendre de
   navigation (`noWaitAfter`) : « Appliquer les Types », « Charger » (jeu
   intégré) et « Fusionner » ressortaient « non cliquables » sans défaut réel.
+
+## Revue 1.93.3 : les p-values écrites dans une phrase, et le ddl du GLM
+
+Revue de code, de sécurité et allègement menés sur toute l'application, après
+un parcours des 24 onglets au navigateur (chaque bouton cliqué) et les analyses
+réelles du pilote : aucune sortie en erreur. La revue de sécurité n'a rien
+trouvé d'exploitable ; le hook de démarrage et la liste d'autorisations n'ont
+rien demandé.
+
+**Une p-value écrite dans une phrase passe par `hstat_p_egal()`.** Une
+trentaine de phrases écrivaient « p = %s » avec `hstat_p_txt()` — quatre
+décimales fixes : « p = 0.0500 < 0,05 : association significative » (un chiffre
+contraire au verdict), ou « p = < 2.2e-16 ». Elles écrivent « p %s » avec
+`hstat_p_egal()`, au seuil de la phrase (0,001, 0,01, α), clés du dictionnaire
+comprises : corrélation ordinale et comparaison de rangs du qualitatif, tau de
+Kendall, tableaux croisés, test des proportions, MANOVA et PERMANOVA, post-hoc
+protégé, interaction des mesures répétées, TOST, Shapiro-Wilk des différences,
+ajustement, identité, fusion et parallélisme de la DL50, test global de la
+surface du DLNM, Bartlett de l'ACP et de l'AFE, sorties console de normalité et
+d'homogénéité. Les phrases du qualitatif ne répètent plus le seuil (« p = %s <
+0,001 : … ») : le niveau est dans les mots. Le verdict de la MANOVA et de la
+PERMANOVA passe par `hstat_p_verdict()`, et il est traduit.
+
+Un test barre le retour de « p = %s » dans les sources (hors « p = %s
+variables », un nombre de variables) et de la forme `paste0("… p = ",
+hstat_p_txt(…))` ; une mutation sur la ligne du KMO le fait échouer.
+
+**Le GLM écrit le ddl résiduel sur chaque coefficient.** Il posait
+`df.null − df.residual`, le ddl du modèle, alors que le t du coefficient se lit
+à `df.residual` : un facteur à quatre niveaux sur 40 lignes affichait ddl = 3 à
+côté d'une p-value calculée sur 36. Une ligne GLM, LMM ou GLMM range son ddl
+seul dans la colonne du résiduel (`hstat_ddl_colonnes()`). Le test monte le
+serveur sous `testServer()` ; la mutation qui remet l'ancien calcul échoue.
+
+Écarté, et pourquoi : réunir les deux échelles de p-value du qualitatif en une
+aide qui indexe ses gabarits — le balayage de couverture du dictionnaire ne voit
+que les chaînes littérales passées à `trf()` ; porter le type de ddl sur chaque
+ligne de résultat plutôt que de le lire sur le nom du test — six producteurs à
+toucher pour un cas qui ne se mélange pas aujourd'hui.
+

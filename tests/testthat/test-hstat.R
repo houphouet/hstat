@@ -30509,3 +30509,63 @@ test_that("les conditions de l'ACP, de la HCPC et de l'AFD trouvent le bon badge
     }
   })
 })
+
+test_that("Une p-value ecrite dans une phrase passe par hstat_p_egal, jamais « p = %s »", {
+  # « p = %s » recevait hstat_p_txt() : quatre decimales fixes, qui ecrivaient
+  # « p = 0.0500 < 0,05 : significative » (un chiffre contraire au verdict)
+  # ou « p = < 2.2e-16 ».
+  srcs <- .hstat_sources_app()
+  skip_if(!length(srcs), "sources absentes (paquet installe)")
+  fautifs <- character(0)
+  # « p = %s » suivi d'un nombre de variables (« n/p », « p = %s variables »)
+  # n'est pas une p-value.
+  motif <- "(?<![/[:alnum:]])p = %s(?! (variables|pr\u00e9dicteurs))"
+  for (f in srcs) {
+    # Le texte d'abord : seuls les fichiers qui portent « p = » sont analyses.
+    lignes <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    # Une chaine qui finit par « p = » suivie de hstat_p_txt() ecrit la meme
+    # chose par paste0().
+    colle <- grep("p = \",\\s*hstat_p_txt\\(", lignes)
+    if (length(colle)) fautifs <- c(fautifs, paste0(basename(f), ":", colle))
+    if (!any(grepl("p = ", lignes, fixed = TRUE))) next
+    pd <- utils::getParseData(parse(f, keep.source = TRUE, encoding = "UTF-8"))
+    ch <- pd$text[pd$token == "STR_CONST"]
+    ch <- ch[grepl(motif, ch, perl = TRUE)]
+    if (length(ch)) fautifs <- c(fautifs, paste0(basename(f), ": ", substr(ch, 1, 60)))
+  }
+  expect_identical(fautifs, character(0))
+
+  # Une p minuscule s'ecrit « p < 2.2e-16 », jamais « p = < 2.2e-16 ».
+  x <- rep(1:5, each = 40)
+  set.seed(3)
+  r <- hstat_q_ordinal_compare(x, x + stats::rnorm(200, 0, 0.01), second_ordinal = TRUE)
+  txt <- paste(r$interpretation, collapse = " ")
+  expect_match(txt, "p < 2.2e-16", fixed = TRUE)
+  expect_false(grepl("p = <", txt, fixed = TRUE))
+  expect_match(interpret_manova_effect(1e-30, 0.5), "Pillai, p < 2.2e-16", fixed = TRUE)
+  expect_match(interpret_permanova_effect(0.01, 0.2), "p = 0.0100", fixed = TRUE)
+})
+
+test_that("Le GLM ecrit le ddl residuel sur chaque coefficient", {
+  # `df_null - df_resid` posait le ddl du modele (nombre de parametres - 1)
+  # sur chaque coefficient, alors que son t se lit a df.residual.
+  skip_if_not_installed("shinydashboard")
+  set.seed(11)
+  df <- data.frame(A = rep(c("a", "b", "c", "d"), each = 10),
+                   y = stats::rnorm(40) + rep(0:3, each = 10))
+  suppressMessages(hstat_installer_replis_ui())
+  vals <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  vals$data <- df; vals$filteredData <- df
+  shiny::testServer(mod_tests_server, args = list(values = vals), {
+    session$setInputs(responseVar = "y", factorVar = "A", interaction = FALSE)
+    session$setInputs(testGLM = 1)
+    r <- values$testResultsDF
+    r <- r[r$Test == "GLM", , drop = FALSE]
+    expect_equal(nrow(r), 4L)
+    ref <- stats::glm(y ~ A, data = df)$df.residual
+    expect_true(all(as.numeric(r$ddl) == ref))
+  })
+  # Une ligne GLM seule range son ddl dans la colonne du residuel.
+  d <- data.frame(Test = c("GLM", "ANOVA"), ddl = c("36", "3 ; 36"))
+  expect_identical(hstat_ddl_colonnes(d)$ddl_residuel, c(36, 36))
+})
