@@ -3397,8 +3397,8 @@ mod_tests_server <- function(id, values) {
                               j$etiquette, length(p$incomplets),
                               paste(utils::head(p$incomplets, 8), collapse = ", ")))
       if (isTRUE(is.finite(sw) && sw < 0.05))
-        notes <- c(notes, trf("%s : les différences s'écartent de la normalité (Shapiro-Wilk p = %s) ; le Wilcoxon apparié ou le test du signe sont plus sûrs.",
-                              j$etiquette, hstat_p_txt(sw)))
+        notes <- c(notes, trf("%s : les différences s'écartent de la normalité (Shapiro-Wilk p %s) ; le Wilcoxon apparié ou le test du signe sont plus sûrs.",
+                              j$etiquette, hstat_p_egal(sw)))
     }
     if (!length(rows)) {
       shiny::showNotification("Aucun résultat généré.", type = "warning"); return()
@@ -3969,9 +3969,8 @@ mod_tests_server <- function(id, values) {
         # Détection dynamique des colonnes (t value pour gaussian, z value pour autres familles)
         stat_col  <- if ("z value"   %in% colnames(coef_table)) "z value"   else "t value"
         pval_col  <- if ("Pr(>|z|)"  %in% colnames(coef_table)) "Pr(>|z|)"  else "Pr(>|t|)"
-        df_resid   <- model$df.residual
-        df_null    <- model$df.null
-        n_params   <- nrow(coef_table)
+        # Un t de coefficient a le ddl residuel du modele ; un z n'en a pas.
+        ddl_glm   <- if (stat_col == "t value") model$df.residual else NA_integer_
         if (nrow(coef_table) < 1) {
           shiny::showNotification(
             trf("GLM (%s) : le modèle est vide.", var),
@@ -3981,14 +3980,12 @@ mod_tests_server <- function(id, values) {
           # Inclure l'intercept (ligne 1) ET tous les coefficients suivants
           for (i in seq_len(nrow(coef_table))) {
             label <- rownames(coef_table)[i]
-            # ddl : résiduel pour l'intercept, df null - df résiduel pour les facteurs
-            ddl_i <- if (i == 1) df_resid else (df_null - df_resid)
             results_list[[paste(var, label, sep = "_")]] <- data.frame(
               Test = "GLM",
               Variable = var,
               Facteur = label,
               Statistique = round(coef_table[i, stat_col], 4),
-              ddl = ddl_i,
+              ddl = ddl_glm,
               p_value = coef_table[i, pval_col],
               Interpretation = if (i == 1) paste0("Intercept : ", round(coef_table[i, "Estimate"], 4))
               else interpret_test_results("glm", coef_table[i, pval_col]),
@@ -5669,10 +5666,10 @@ mod_tests_server <- function(id, values) {
     if (is.null(norm)) {
       cat("Aucun résultat de normalité disponible pour cette variable.\n")
     } else if ("group1" %in% names(norm)) {
-      cat("Groupe 1 (", norm$group1_name, "): p = ", norm$group1$p.value, "\n")
-      cat("Groupe 2 (", norm$group2_name, "): p = ", norm$group2$p.value, "\n")
+      cat("Groupe 1 (", norm$group1_name, ") : p ", hstat_p_egal(norm$group1$p.value), "\n", sep = "")
+      cat("Groupe 2 (", norm$group2_name, ") : p ", hstat_p_egal(norm$group2$p.value), "\n", sep = "")
     } else {
-      cat("Résidus : p = ", norm$p.value, "\n")
+      cat("Résidus : p ", hstat_p_egal(norm$p.value), "\n", sep = "")
     }
   })
   
@@ -5701,7 +5698,7 @@ mod_tests_server <- function(id, values) {
     if (is.null(hom)) {
       cat("Aucun résultat d'homogénéité disponible pour cette variable.\n")
     } else {
-      cat("p = ", hom$`Pr(>F)`[1], "\n")
+      cat("p ", hstat_p_egal(hom$`Pr(>F)`[1]), "\n", sep = "")
     }
   })
   
@@ -7230,7 +7227,7 @@ mod_tests_server <- function(id, values) {
               interaction_pvalue <- kw_interaction$p.value
               
               shiny::showNotification(
-                trf("Test non-paramétrique (Kruskal-Wallis) pour %s x %s: p = %s", fvar1, fvar2, hstat_p_txt(interaction_pvalue)),
+                trf("Test non-paramétrique (Kruskal-Wallis) pour %s x %s: p %s", fvar1, fvar2, hstat_p_egal(interaction_pvalue)),
                 type = "message", duration = 3
               )
             }
@@ -7239,8 +7236,8 @@ mod_tests_server <- function(id, values) {
             if (!is.na(interaction_pvalue) && interaction_pvalue < 0.05) {
               shiny::showNotification(
                 hstat_lignes_notification(c(
-                  trf("[OK] Interaction significative détectée : %s x %s (p = %s)",
-                      fvar1, fvar2, hstat_p_txt(interaction_pvalue)),
+                  trf("[OK] Interaction significative détectée : %s x %s (p %s)",
+                      fvar1, fvar2, hstat_p_egal(interaction_pvalue)),
                   tr("-> Décomposition bidirectionnelle en cours..."))),
                 type = "warning", duration = 5
               )
@@ -7330,8 +7327,8 @@ mod_tests_server <- function(id, values) {
               )
             } else if (!is.na(interaction_pvalue)) {
               shiny::showNotification(
-                trf("[--] Interaction non significative : %s x %s (p = %s)",
-                    fvar1, fvar2, hstat_p_txt(interaction_pvalue)),
+                trf("[--] Interaction non significative : %s x %s (p %s)",
+                    fvar1, fvar2, hstat_p_egal(interaction_pvalue)),
                 type = "default", duration = 3
               )
             }

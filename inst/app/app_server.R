@@ -2041,15 +2041,7 @@ server <- function(input, output, session) {
       p_val     <- bartlett$p.value          # valeur brute, non arrondie
       # Affichage de la p-value : jamais un "0" trompeur pour les tres
       # petites valeurs ; notation decimale complete ou scientifique.
-      p_display <- if (is.na(p_val)) {
-        "n/d"
-      } else if (p_val == 0 || p_val < 1e-15) {
-        "< 1e-15"
-      } else if (p_val < 1e-4) {
-        format(p_val, scientific = TRUE, digits = 4)
-      } else {
-        format(round(p_val, 6), scientific = FALSE, nsmall = 6)
-      }
+      p_display <- if (is.na(p_val)) "n/d" else hstat_p_txt(p_val)
       
       # KMO (suppressWarnings évite "FUN(min) Inf" quand corrélations <= 0)
       kmo_res  <- suppressWarnings(psych::KMO(R))
@@ -2070,10 +2062,10 @@ server <- function(input, output, session) {
       }
       
       bartlett_interp <- if (p_val < 0.05) {
-        list(txt = trf("Significatif (p = %s) -- La matrice de corrélation n'est pas une matrice identité : l'ACP est justifiée.", p_display), 
+        list(txt = trf("Significatif (p %s) -- La matrice de corrélation n'est pas une matrice identité : l'ACP est justifiée.", hstat_p_egal(p_val)), 
              color = "#27ae60", icon = "check-circle")
       } else {
-        list(txt = trf("Non significatif (p = %s) -- Les variables semblent indépendantes. L'ACP n'apportera pas de structure factorielle utile.", p_display), 
+        list(txt = trf("Non significatif (p %s) -- Les variables semblent indépendantes. L'ACP n'apportera pas de structure factorielle utile.", hstat_p_egal(p_val)), 
              color = "#dc3545", icon = "times-circle")
       }
       
@@ -6600,7 +6592,7 @@ server <- function(input, output, session) {
         list(ok = TRUE, render = render, metrics = metrics,
           note = paste0("AFE : ", nf, " facteurs, rotation ", input$mv_efa_rot, "."),
           summary = c("=== Analyse Factorielle Exploratoire ===",
-            paste0("KMO = ", round(kmo,3), " | Bartlett p = ", hstat_p_txt(bart$p.value)),
+            paste0("KMO = ", round(kmo,3), " | Bartlett p ", hstat_p_egal(bart$p.value)),
             "", "Saturations :", paste(utils::capture.output(round(load,3)), collapse="\n"),
             "", "Communautés :", paste(utils::capture.output(round(comm,3)), collapse="\n")),
           plotfn = function() {

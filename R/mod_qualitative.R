@@ -798,9 +798,9 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
   # Interprétation globale
   worst <- names(tab)[which.max(abs(resid_p))]
   interp <- c(
-    trf("Test %s des proportions %s de \"%s\" : p = %s -- %s.",
+    trf("Test %s des proportions %s de \"%s\" : p %s -- %s.",
             if (method == "multinomial") "multinomial exact" else tr("du Khi-deux d'ajustement"),
-            p0_lab, var_name, hstat_p_txt(p_final),
+            p0_lab, var_name, hstat_p_egal(p_final),
             if (!is.na(p_final) && p_final < 0.05)
               tr("la répartition observée diffère significativement de la répartition attendue")
             else tr("la répartition observée est compatible avec la répartition attendue")),
@@ -1031,8 +1031,8 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
     if (cramer_v < 0.6) "relativement forte" else "forte")
   sig <- tr(if (!is.na(pval) && pval < 0.05) "significative" else "non significative")
   interp <- c(
-    trf("Association %s entre %s et %s (Khi-deux = %.2f, ddl = %d, p = %s).",
-            sig, xname, yname, chi2, as.integer(ddl), hstat_p_txt(pval)),
+    trf("Association %s entre %s et %s (Khi-deux = %.2f, ddl = %d, p %s).",
+            sig, xname, yname, chi2, as.integer(ddl), hstat_p_egal(pval)),
     trf("Force de l'association (V de Cramér = %.3f) : %s.", cramer_v, force),
     if (!isTRUE(expected_ok))
       "Certains effectifs théoriques sont < 5 : le test exact de Fisher est plus fiable ici." else
@@ -1433,11 +1433,11 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
     signif_sp <- !is.na(pval_sp) && pval_sp < 0.05
     # Interprétation de la p-value (seuils usuels)
     pval_interp <- if (is.na(pval_sp)) tr("p-value non calculable.")
-      else if (pval_sp < 0.001) trf("p = %s < 0,001 : association très hautement significative.", hstat_p_txt(pval_sp))
-      else if (pval_sp < 0.01)  trf("p = %s < 0,01 : association hautement significative.", hstat_p_txt(pval_sp))
-      else if (pval_sp < 0.05)  trf("p = %s < 0,05 : association significative.", hstat_p_txt(pval_sp))
-      else if (pval_sp < 0.10)  trf("p = %s : tendance non significative au seuil de 5 %% (marginale).", hstat_p_txt(pval_sp))
-      else trf("p = %s >= 0,05 : association non significative.", hstat_p_txt(pval_sp))
+      else if (pval_sp < 0.001) trf("p %s : association très hautement significative.", hstat_p_egal(pval_sp, 0.001))
+      else if (pval_sp < 0.01)  trf("p %s : association hautement significative.", hstat_p_egal(pval_sp, 0.01))
+      else if (pval_sp < 0.05)  trf("p %s : association significative.", hstat_p_egal(pval_sp))
+      else if (pval_sp < 0.10)  trf("p %s : tendance non significative au seuil de 5 %% (marginale).", hstat_p_egal(pval_sp))
+      else trf("p %s : association non significative.", hstat_p_egal(pval_sp))
     r2 <- round(100 * rho^2, 1)
     interp <- if (signif_sp) c(
       # Cas SIGNIFICATIF
@@ -1447,8 +1447,8 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
       trf("On rejette l'hypothèse d'indépendance : lorsque « %s » augmente, « %s » tend à %s.",
               xname, gname, if (rho > 0) "augmenter" else "diminuer"),
       trf("Le rho² suggère qu'environ %.1f %% de la variation des rangs est partagée entre les deux variables.", r2),
-      trf("Le tau de Kendall (%.3f, p = %s) confirme la concordance des rangs ; il est plus robuste pour de petits échantillons.",
-              tau, hstat_p_txt(kd$p.value)))
+      trf("Le tau de Kendall (%.3f, p %s) confirme la concordance des rangs ; il est plus robuste pour de petits échantillons.",
+              tau, hstat_p_egal(kd$p.value)))
     else c(
       # Cas NON SIGNIFICATIF
       trf("Corrélation ordinale NON significative entre « %s » et « %s » : rhô de Spearman = %.3f (%s, %s).",
@@ -1457,7 +1457,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
       trf("On ne peut pas conclure à une association monotone entre « %s » et « %s » : la relation observée (rhô = %.3f) est compatible avec le hasard.",
               xname, gname, rho),
       "Absence de significativité ne signifie pas absence de lien : un échantillon plus grand ou une relation non monotone pourraient changer la conclusion.",
-      trf("Le tau de Kendall (%.3f, p = %s) va dans le même sens.", tau, hstat_p_txt(kd$p.value)))
+      trf("Le tau de Kendall (%.3f, p %s) va dans le même sens.", tau, hstat_p_egal(kd$p.value)))
     console <- c(utils::capture.output(print(sp)), "",
                  utils::capture.output(print(kd)))
     plot_fn <- function() {
@@ -1536,10 +1536,10 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
     stringsAsFactors = FALSE)
   sig <- if (!is.na(pval) && pval < 0.05) "significative" else "non significative"
   pval_txt <- if (is.na(pval)) "non calculable"
-    else if (pval < 0.001) trf("p = %s < 0,001 : différence très hautement significative.", hstat_p_txt(pval))
-    else if (pval < 0.01)  trf("p = %s < 0,01 : différence hautement significative.", hstat_p_txt(pval))
-    else if (pval < 0.05)  trf("p = %s < 0,05 : différence significative.", hstat_p_txt(pval))
-    else trf("p = %s >= 0,05 : différence non significative.", hstat_p_txt(pval))
+    else if (pval < 0.001) trf("p %s : différence très hautement significative.", hstat_p_egal(pval, 0.001))
+    else if (pval < 0.01)  trf("p %s : différence hautement significative.", hstat_p_egal(pval, 0.01))
+    else if (pval < 0.05)  trf("p %s : différence significative.", hstat_p_egal(pval))
+    else trf("p %s : différence non significative.", hstat_p_egal(pval))
   # Groupe aux rangs les plus élevés / faibles
   hi_g <- summary_df$Groupe[which.max(summary_df$Rang_moyen)]
   lo_g <- summary_df$Groupe[which.min(summary_df$Rang_moyen)]

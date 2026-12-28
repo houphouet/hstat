@@ -638,8 +638,8 @@ mod_epidemio_server <- function(id, values) {
           l <- paste(l, "|", attr(bg, "message"))
         w <- tryCatch(hstat_epi_dlnm_wald(courant()), error = function(e) NULL)
         if (!is.null(w))
-          l <- paste(l, trf("| test global de la surface : χ² = %.2f (%d ddl), p = %s — %s",
-                            w$chi2, w$ddl, hstat_p_txt(w$p), w$verdict))
+          l <- paste(l, trf("| test global de la surface : χ² = %.2f (%d ddl), p %s — %s",
+                            w$chi2, w$ddl, hstat_p_egal(w$p), w$verdict))
       }
       if (is.null(l)) return(NULL)
       shiny::div(class = "hstat-interpretation", shiny::HTML(hstat_html_escape(l)))
