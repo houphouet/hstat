@@ -10229,6 +10229,151 @@ hstat_nn_erreur <- function(obs, pred, cls) {
   else sqrt(mean((as.numeric(obs) - as.numeric(pred))^2))
 }
 
+# Selection de variables par stabilite (Meinshausen & Buhlmann, 2010)
+# La selection est refaite sur des moities tirees au hasard de l'entrainement ;
+# une variable est retenue si elle ressort dans une part suffisante des tirages.
+HSTAT_STAB_METHODES <- c(
+  "Elastic-Net (glmnet)" = "enet",
+  "Élimination descendante (backward, BIC)" = "backward",
+  "Forêt aléatoire avec variables témoins" = "rf")
+# La selection est refaite des dizaines de fois : lignes par tirage et colonnes
+# bornees selon la methode, et duree totale au-dela de laquelle on s'arrete.
+HSTAT_STAB_MAX_N <- c(enet = 1000L, backward = 1000L, rf = 400L)
+HSTAT_STAB_MAX_COLS <- c(enet = 500L, backward = 100L, rf = 100L)
+HSTAT_STAB_MIN_N <- 15L
+HSTAT_STAB_MAX_S <- 120
+HSTAT_STAB_MIN_B <- 20L
+HSTAT_STAB_COR <- 0.8
+
+# Elimination descendante au BIC d'un modele lineaire, une variable qualitative
+# comptant d'un bloc. L'accroissement de RSS se lit sur la matrice du modele
+# complet : memes choix que step(), sans reajuster chaque sous-modele.
+hstat_backward_bic <- function(x, y, groupe) {
+  n <- length(y)
+  X <- cbind(1, x); g <- c(NA_character_, groupe)
+  q <- qr(X)
+  pose <- sort(q$pivot[seq_len(q$rank)])
+  X <- X[, pose, drop = FALSE]; g <- g[pose]
+  repeat {
+    vars <- unique(g[!is.na(g)])
+    if (!length(vars)) return(character(0))
+    V <- chol2inv(qr.R(qr(X)))
+    b <- V %*% crossprod(X, y)
+    rss <- sum((y - X %*% b)^2)
+    if (rss <= .Machine$double.eps * sum((y - mean(y))^2)) return(vars)
+    gain <- vapply(vars, function(v) {
+      k <- which(g == v)
+      d <- drop(crossprod(b[k], solve(V[k, k, drop = FALSE], b[k])))
+      length(k) * log(n) - n * log1p(d / rss)
+    }, numeric(1))
+    if (max(gain) <= 0) return(vars)
+    garde <- is.na(g) | g != vars[which.max(gain)]
+    X <- X[, garde, drop = FALSE]; g <- g[garde]
+  }
+}
+
+.hstat_stab_enet <- function(x, y, groupe) {
+  fam <- if (!is.factor(y)) "gaussian" else if (nlevels(y) == 2) "binomial" else "multinomial"
+  # glmnet demande deux colonnes : la constante ajoutee n'est jamais retenue
+  if (ncol(x) < 2) x <- cbind(x, 0)
+  m <- suppressWarnings(glmnet::cv.glmnet(x, y, alpha = 0.5, family = fam, nfolds = 5))
+  co <- stats::coef(m, s = "lambda.1se")
+  if (!is.list(co)) co <- list(co)
+  nz <- Reduce(`|`, lapply(co, function(k) as.matrix(k)[-1, 1] != 0))
+  unique(groupe[which(nz[seq_along(groupe)])])
+}
+
+# Une variable ressort si son importance depasse celle de la meilleure copie
+# permutee, qui par construction n'apprend rien sur la cible.
+.hstat_stab_rf <- function(d, y) {
+  tem <- d[sample.int(nrow(d)), , drop = FALSE]
+  for (j in seq_along(tem)) tem[[j]] <- tem[[j]][sample.int(nrow(tem))]
+  names(tem) <- paste0(".temoin_", seq_along(tem))
+  m <- suppressWarnings(randomForest::randomForest(cbind(d, tem), y, ntree = 100,
+                                                     importance = TRUE))
+  im <- randomForest::importance(m, type = 1, scale = FALSE)[, 1]
+  k <- seq_along(d)
+  names(d)[im[k] > max(im[-k], 0)]
+}
+
+# `d` : variables explicatives completes ; `y` : cible numerique ou facteur.
+# `avancer(i, B)` est appele a chaque tirage. Rend le tableau des frequences.
+hstat_stab_selection <- function(d, y, methode = "enet", B = 100L, avancer = NULL) {
+  if (!methode %in% HSTAT_STAB_METHODES) stop(tr("Méthode de sélection inconnue."))
+  cls <- is.factor(y)
+  if (cls) y <- droplevels(y)
+  if (cls && methode == "backward")
+    stop(tr("L'élimination descendante demande une cible numérique : choisissez Elastic-Net ou la forêt aléatoire."))
+  pk <- switch(methode, enet = "glmnet", rf = "randomForest", character(0))
+  for (p in pk) if (!requireNamespace(p, quietly = TRUE)) stop(hstat_pkg_manquant(p))
+  m <- min(floor(length(y) / 2), HSTAT_STAB_MAX_N[[methode]])
+  if (m < HSTAT_STAB_MIN_N)
+    stop(trf("La sélection par stabilité demande au moins %d lignes d'entraînement (%d disponibles).",
+             2L * HSTAT_STAB_MIN_N, length(y)))
+  vars <- names(d)
+  d[] <- lapply(d, function(v) if (is.numeric(v)) v else droplevels(as.factor(v)))
+  variable <- vapply(d, function(v) length(unique(v)) > 1, logical(1))
+  if (!any(variable)) stop(tr("Toutes les variables explicatives sont constantes sur l'entraînement."))
+  u <- d[variable]
+  n_col <- if (methode == "rf") length(u)
+           else sum(vapply(u, function(v) if (is.factor(v)) nlevels(v) - 1L else 1L, integer(1)))
+  if (n_col > HSTAT_STAB_MAX_COLS[[methode]])
+    stop(trf("Trop de variables ou de modalités pour cette méthode de sélection (%d colonnes, %d au plus) : retirez-en, ou essayez une autre méthode.",
+             n_col, HSTAT_STAB_MAX_COLS[[methode]]))
+  if (methode != "rf") {
+    if (methode == "backward" && m <= n_col + 10L)
+      stop(trf("Trop peu de lignes pour l'élimination descendante (%d par tirage pour %d coefficients) : choisissez Elastic-Net.",
+               m, n_col))
+    noms <- names(u); names(u) <- paste0("v", seq_along(u))
+    mm <- stats::model.matrix(~ ., data = u)
+    groupe <- noms[attr(mm, "assign")[-1]]
+    mm <- mm[, -1, drop = FALSE]
+  } else if (any(vapply(u, nlevels, integer(1)) > 53L))
+    stop(tr("La forêt aléatoire n'accepte pas plus de 53 modalités par variable qualitative : choisissez Elastic-Net."))
+  compte <- stats::setNames(numeric(length(vars)), vars)
+  reussis <- 0L; motif <- NULL; debut <- proc.time()[["elapsed"]]
+  for (i in seq_len(B)) {
+    if (i > HSTAT_STAB_MIN_B && proc.time()[["elapsed"]] - debut > HSTAT_STAB_MAX_S) {
+      i <- i - 1L; break
+    }
+    ix <- if (cls) unlist(lapply(split(seq_along(y), y), function(w)
+            w[sample.int(length(w), min(length(w), max(2L, round(m * length(w) / length(y)))))]),
+            use.names = FALSE)
+          else sample.int(length(y), m)
+    r <- tryCatch(switch(methode,
+      enet = .hstat_stab_enet(mm[ix, , drop = FALSE], y[ix], groupe),
+      backward = hstat_backward_bic(mm[ix, , drop = FALSE], y[ix], groupe),
+      rf = .hstat_stab_rf(u[ix, , drop = FALSE], y[ix])), error = function(e) e)
+    if (inherits(r, "error")) motif <- conditionMessage(r)
+    else {
+      reussis <- reussis + 1L
+      compte[r] <- compte[r] + 1
+    }
+    if (is.function(avancer)) avancer(i, B)
+  }
+  if (reussis < i / 2)
+    stop(trf("La sélection a échoué sur %d tirages sur %d : %s", i - reussis, i, motif))
+  o <- order(-compte)
+  list(freq = data.frame(Variable = vars[o], Frequence = unname(compte[o]) / reussis),
+       B = reussis, echecs = i - reussis, interrompu = i < B, lignes = m,
+       constantes = vars[!variable], paires = hstat_stab_correlees(d))
+}
+
+# Paires de variables numeriques tres correlees : elles se partagent les
+# selections, et aucune des deux n'atteint alors le seuil.
+hstat_stab_correlees <- function(d, seuil = HSTAT_STAB_COR) {
+  num <- names(d)[vapply(d, function(v) is.numeric(v) && length(unique(v)) > 1, logical(1))]
+  vide <- data.frame(a = character(0), b = character(0), r = numeric(0))
+  if (length(num) < 2) return(vide)
+  r <- suppressWarnings(stats::cor(d[num]))
+  w <- which(abs(r) >= seuil & upper.tri(r), arr.ind = TRUE)
+  if (!nrow(w)) return(vide)
+  out <- data.frame(a = num[w[, 1]], b = num[w[, 2]], r = r[w])
+  out[order(-abs(out$r)), , drop = FALSE]
+}
+
+hstat_stab_retenues <- function(freq, seuil) freq$Variable[freq$Frequence >= seuil - 1e-9]
+
 # Perceptron multicouche par neuralnet, sur une matrice deja standardisee.
 # La prediction rend la classe et les probabilites, ou la valeur
 # de-standardisee.

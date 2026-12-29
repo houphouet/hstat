@@ -14418,3 +14418,43 @@ que les chaînes littérales passées à `trf()` ; porter le type de ddl sur cha
 ligne de résultat plutôt que de le lire sur le nom du test — six producteurs à
 toucher pour un cas qui ne se mélange pas aujourd'hui.
 
+
+## Machine learning : ne garder que les variables stables (1.94.0)
+
+Demandé : prédire avec les seules variables nécessaires à un modèle stable. La
+case « Ne garder que les variables stables » (`mlStab`) refait une sélection
+sur des moitiés tirées au hasard, puis **tous** les modèles cochés s'ajustent
+sur les variables retenues. Décochée par défaut : rien ne change.
+
+`hstat_stab_selection()` (`R/utils.R`) porte le calcul :
+
+| Méthode | Une variable ressort d'un tirage si… | Cible |
+|---|---|---|
+| `enet` | un de ses coefficients est non nul (alpha 0,5, `lambda.1se`) | toutes |
+| `backward` | elle reste au bout de l'élimination descendante au BIC | numérique |
+| `rf` | son importance par permutation dépasse la meilleure copie permutée | toutes |
+
+- **La sélection ne voit que l'entraînement.** Choisir les variables sur toutes
+  les données rendrait la validation et le test optimistes. Le test modifie la
+  validation et le test et exige des fréquences identiques.
+- **Le modèle entier est ajusté à côté**, même graine et même validation : la
+  colonne « (validation, toutes les variables) » dit ce que la sélection coûte
+  ou rapporte. Cela double le temps d'entraînement.
+- **Une variable qualitative compte d'un bloc**, jamais modalité par modalité.
+- **`hstat_backward_bic()` lit l'accroissement de RSS sur la matrice du modèle
+  complet** au lieu de réajuster chaque sous-modèle ; le test la confronte à
+  `step()`. Pas de version logistique : le critère de Wald y retirerait un
+  prédicteur qui sépare parfaitement les classes.
+- **Deux variables très corrélées se partagent les sélections** et peuvent être
+  écartées toutes deux : les paires (|r| ≥ 0,8) sont nommées.
+- **Aucune variable au seuil** : aucun modèle n'est lancé, mais les fréquences
+  restent affichées.
+- **Bornes** : lignes par tirage et colonnes par méthode (`HSTAT_STAB_MAX_N`,
+  `HSTAT_STAB_MAX_COLS`), et 120 s au plus (`HSTAT_STAB_MAX_S`), l'arrêt étant
+  annoncé. Changer le seuil relit les fréquences sans refaire les tirages.
+- Ridge, Lasso et Elastic-Net demandent deux colonnes : avec une seule variable
+  retenue, `.ml_inapplicable()` les écarte et le dit.
+
+Mesuré sur 18 variables dont 4 utiles, 60 tirages, 8 jeux (utiles retrouvées sur
+4) : à 60 lignes, 3,25 pour `backward` et 2,38 pour `enet` ; 3,75 pour les deux
+à 150 lignes ; 4 à 500. Relations linéaires : elles n'avantagent pas la forêt.

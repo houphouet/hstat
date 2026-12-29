@@ -28948,6 +28948,130 @@ test_that("Machine learning : graine bornee, tache sur les lignes completes, reg
   })
 })
 
+# Selection de variables par stabilite
+.donnees_stab <- function(n = 160, graine = 1) {
+  set.seed(graine)
+  d <- as.data.frame(matrix(rnorm(n * 18), n))
+  names(d) <- sprintf("Var %02d", seq_along(d))
+  d$Rendement <- 2 * d[[1]] + 1.5 * d[[2]] - 1.2 * d[[3]] + rnorm(n)
+  d
+}
+
+test_that("Selection par stabilite : le backward rend les memes choix que step()", {
+  set.seed(4); n <- 80
+  ecartes <- 0
+  for (i in 1:15) {
+    d <- as.data.frame(matrix(rnorm(n * 6), n))
+    d$F <- factor(sample(letters[1:4], n, TRUE))
+    y <- d$V1 + 0.4 * d$V2 + (d$F == "b") * (i %% 3) + rnorm(n)
+    mm <- stats::model.matrix(~ ., d)
+    a <- hstat_backward_bic(mm[, -1], y, names(d)[attr(mm, "assign")[-1]])
+    b <- attr(stats::terms(stats::step(stats::lm(y ~ ., cbind(d, y = y)), direction = "backward",
+                                       k = log(n), trace = 0)), "term.labels")
+    expect_setequal(a, b)
+    ecartes <- ecartes + !("F" %in% a)
+  }
+  # La variable qualitative est tantot gardee, tantot retiree d'un bloc
+  expect_true(ecartes > 0 && ecartes < 15)
+  # Une colonne dupliquee ne fait pas tomber l'inversion
+  x <- cbind(a = d$V1, b = d$V1, c = d$V2)
+  expect_identical(hstat_backward_bic(x, 3 * d$V1 + rnorm(n, 0, .1), colnames(x)), "a")
+})
+
+test_that("Selection par stabilite : les vraies variables ressortent, le bruit non", {
+  d <- .donnees_stab()
+  x <- d[1:18]
+  for (m in c("backward", "enet", "rf")) {
+    if (m == "enet" && !requireNamespace("glmnet", quietly = TRUE)) next
+    if (m == "rf" && !requireNamespace("randomForest", quietly = TRUE)) next
+    set.seed(1); s <- hstat_stab_selection(x, d$Rendement, m, 30)
+    expect_true(all(c("Var 01", "Var 02") %in% hstat_stab_retenues(s$freq, 0.75)), info = m)
+    expect_lte(sum(s$freq$Frequence[!s$freq$Variable %in% names(d)[1:3]] >= 0.75), 1)
+    expect_equal(nrow(s$freq), 18L)
+    expect_equal(s$lignes, 80)
+    set.seed(1); expect_identical(hstat_stab_selection(x, d$Rendement, m, 30)$freq, s$freq)
+  }
+  # Constante et paire correlee nommees ; 100 % garde ce qui ressort toujours
+  x$cst <- 1; x$jumelle <- x[[1]] + rnorm(160, 0, 0.05)
+  s <- hstat_stab_selection(x, d$Rendement, "backward", 20)
+  expect_identical(s$constantes, "cst")
+  expect_identical(unname(unlist(s$paires[1, c("a", "b")])), c("Var 01", "jumelle"))
+  expect_identical(hstat_stab_retenues(data.frame(Variable = c("a", "b"), Frequence = c(1, .99)), 1), "a")
+  # Refus nommes
+  expect_error(hstat_stab_selection(x[1:20, ], d$Rendement[1:20], "backward", 20), "au moins 30 lignes")
+  expect_error(hstat_stab_selection(x, factor(d$Rendement > 0), "backward", 20), "cible numérique")
+  expect_error(hstat_stab_selection(x["cst"], d$Rendement, "backward", 20), "constantes")
+})
+
+test_that("Machine learning : les modeles ne voient que les variables stables, choisies sur l'entrainement", {
+  skip_if_not_installed("glmnet")
+  d <- .donnees_stab(200)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "Rendement", mlPreds = names(d)[1:18], mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = TRUE, mlModels = c("lm", "rpart"), mlCouches = "auto",
+                      mlNeurones = "", mlStab = FALSE, mlStabMeth = "backward",
+                      mlStabSeuil = 75, mlStabB = 30)
+    session$setInputs(mlRun = 1)
+    tout <- fits()$res$lm$metrics_val
+    entier <- fits()$p
+    expect_null(etat()$stab)
+    expect_equal(ncol(comp_df()), 7L)
+    session$setInputs(mlStab = TRUE, mlRun = 2)
+    f <- fits()
+    expect_setequal(f$stab$retenues, names(d)[1:3])
+    expect_setequal(f$p$preds, names(d)[1:3])
+    expect_equal(ncol(f$p$train), 4L)
+    # Meme partition, et la colonne de comparaison est le modele entier
+    expect_identical(rownames(f$p$test), rownames(entier$test))
+    expect_equal(f$res$lm$metrics_val_tout, tout)
+    expect_false(isTRUE(all.equal(f$res$lm$metrics_val, tout)))
+    cmp <- comp_df()
+    expect_equal(cmp[["RMSE (validation, toutes les variables)"]][cmp[["Modèle"]] == .ml_label("lm")],
+                 tout$Valeur[tout$Metrique == "RMSE"])
+    expect_equal(sum(stab_df()[["Variable retenue"]] == tr("Oui")), 3L)
+    expect_s3_class(stab_gg(), "ggplot")
+    # Le simulateur ne demande que les variables gardees
+    session$setInputs(mlShow = "lm")
+    expect_no_match(as.character(output$simForm$html), "Var 09", fixed = TRUE)
+    # Deux variables gardees et presque identiques : la redondance est dite
+    d1 <- d; d1[["Var 04"]] <- d1[["Var 01"]] + d1[["Var 02"]] * 0.3
+    d1$Rendement <- d1$Rendement + 2 * d1[["Var 04"]] + 3 * d1[["Var 02"]]
+    v$cleanData <- d1; session$setInputs(mlStabMeth = "enet", mlStabSeuil = 50, mlRun = 9)
+    expect_true(all(c("Var 01", "Var 04") %in% etat()$stab$retenues))
+    expect_match(as.character(output$mlStabInterp$html), "redondantes", fixed = TRUE)
+    v$cleanData <- d; session$setInputs(mlStabMeth = "backward", mlStabSeuil = 75, mlRun = 10)
+    # Modifier la validation et le test ne change pas la selection
+    freq <- f$stab$freq
+    hors <- c(rownames(f$p$val), rownames(f$p$test))
+    d2 <- d; d2[hors, 1:18] <- d2[rev(hors), 1:18]
+    v$cleanData <- d2; session$setInputs(mlRun = 3)
+    expect_identical(fits()$stab$freq, freq)
+    # Un modele lance seul garde la selection
+    session$setInputs(mlRun1_lm = 1)
+    expect_setequal(fits()$p$preds, names(d)[1:3])
+  })
+})
+
+test_that("Machine learning : aucune variable stable, un motif et les frequences", {
+  set.seed(2)
+  d <- as.data.frame(matrix(rnorm(120 * 5), 120)); d$y <- rnorm(120)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "y", mlPreds = names(d)[1:5], mlPartMode = "auto", mlSeed = 1,
+                      hpAuto = TRUE, mlModels = "lm", mlCouches = "auto", mlNeurones = "",
+                      mlStab = TRUE, mlStabMeth = "backward", mlStabSeuil = 100, mlStabB = 20)
+    session$setInputs(mlRun = 1)
+    expect_error(fits(), "seuil de stabilité", fixed = TRUE)
+    expect_equal(nrow(stab_df()), 5L)
+  })
+  # Une seule colonne : les modeles penalises sont ecartes, pas en echec
+  p <- list(task = "regression", train = data.frame(y = 1:9, x = 1:9), ti = "y", pi = "x")
+  if (requireNamespace("glmnet", quietly = TRUE))
+    expect_match(.ml_inapplicable("ridge", p), "deux variables")
+  expect_null(.ml_inapplicable("lm", p))
+})
+
 test_that("ML et DL : le travail de neuralnet, le SVM et la fenetre du LSTM sont bornes", {
   skip_if_not_installed("neuralnet")
   # Les iterations de neuralnet suivent le budget lignes x poids x iterations
