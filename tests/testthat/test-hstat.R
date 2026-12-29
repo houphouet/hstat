@@ -31001,7 +31001,10 @@ test_that("Un nom de colonne ne s'execute jamais comme du code R", {
     }
     # Les analyses ont tourne : un refus d'entree rendrait le compte a zero sans rien prouver
     expect_gt(nrow(values$testResultsDF), 0L)
-    expect_false(is.null(values$multiResultsMain))
+    # Tukey (agricolae) lit ces noms. emmeans 2 les refuse a l'analyse : il recolle
+    # les noms lui-meme, et c'est l'import qui retire l'accent grave.
+    if (requireNamespace("agricolae", quietly = TRUE))
+      expect_false(is.null(values$multiResultsMain))
   })
   expect_equal(compte, 0L)
 })

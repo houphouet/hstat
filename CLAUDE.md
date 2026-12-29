@@ -14573,6 +14573,10 @@ facettes) et existait depuis le début.
   nettoyage d'entrée, traverse les régressions, MANOVA, PERMANOVA,
   l'épidémiologie et dix-sept boutons du module de tests ; un compteur dit s'il
   s'est exécuté. L'ancienne écriture sert de témoin : elle l'incrémente.
+- **emmeans 2 recolle les noms lui-même** (1.95.3) : un nom à accent grave y
+  lève à l'analyse, sans s'exécuter. Seul l'import protège ce chemin. Le test
+  n'exige donc un post-hoc que par Tukey (agricolae), absent de `R CMD check`,
+  où Bonferroni (emmeans 2.0.5) restait seul et échouait.
 
 Allègement du même lot :
 
