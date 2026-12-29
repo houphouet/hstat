@@ -14522,7 +14522,7 @@ Les en-têtes sont des phrases (« Modèle retenu », « Motif du choix »,
 « Nombre de coefficients ») : « Retenu » ou « Motif » seuls seraient des
 modalités plausibles d'un fichier.
 
-### Revue 1.95.1 : dix défauts du choix automatique
+### Revue 1.95.1 : onze défauts du choix automatique
 
 - **La version « toutes les variables » restait celle d'avant.** La signature
   des modèles gardés ne portait que sur les variables stables : ajouter ou
@@ -14552,3 +14552,48 @@ modalités plausibles d'un fichier.
   plis de la validation croisée.
 - **Le modèle à l'erreur la plus faible est nommé avec sa version** (stables ou
   toutes) : le texte opposait un modèle à lui-même.
+
+### Un nom de colonne ne s'exécute jamais (1.95.2)
+
+Revue de sécurité. Les formules se composaient en collant le nom de la colonne
+entre deux accents graves. Une colonne nommée
+`` Y` + system("…") + `Y `` refermait la citation, et `lm()` exécutait le reste
+du nom : un fichier piégé faisait tourner du code R sur le serveur, donc dans le
+processus de toutes les sessions. Le défaut touchait une quarantaine de
+formules (tests, post-hoc, multivarié, épidémiologie, mesures répétées,
+facettes) et existait depuis le début.
+
+- **`hstat_bt()` est la seule façon de citer un nom** dans une formule : elle
+  échappe l'accent grave et la barre oblique inverse. Un test balaie les
+  chaînes des sources et refuse tout accent grave collé à la main.
+- **`hstat_nom_colonne()` est la seconde barrière**, à l'import et aux
+  renommages : l'accent grave y devient une apostrophe. Elle couvre les paquets
+  qui recollent les noms de leur côté.
+- **Le test mesure l'exécution, pas la chaîne.** Un nom piégé, passé sans le
+  nettoyage d'entrée, traverse les régressions, MANOVA, PERMANOVA,
+  l'épidémiologie et dix-sept boutons du module de tests ; un compteur dit s'il
+  s'est exécuté. L'ancienne écriture sert de témoin : elle l'incrémente.
+
+Allègement du même lot :
+
+- **`.hstat_reg_ajuste()`** ajuste le modèle pour la validation croisée comme
+  pour l'AIC ; `.hstat_reg_formule()` écrit la formule partout. Son
+  environnement est celui de l'appelant : `summary()` d'un `multinom` y relit
+  ses arguments.
+- **`.ml_version(f, clé)`** lit une version (`rf` ou `rf@tout`) : la convention
+  était décodée à sept endroits. `.hstat_metrique()` lit une métrique par son
+  nom (six copies).
+- **Changer le seuil, la méthode ou la case ne réajuste plus les versions
+  « toutes les variables »** : elles ne dépendent pas des variables stables
+  (`sig_tout`).
+- **`hstat_backward_bic()`** met à jour ses coefficients au lieu de refaire un QR
+  par variable retirée ; mêmes sélections.
+
+Deux défauts trouvés en chemin :
+
+- **PLS et AFD gardaient la réponse parmi les prédicteurs.** En PLS, toutes les
+  numériques sont cochées d'office : une réponse numérique s'expliquait
+  elle-même. `mv_predicteurs()` et `afd_vars()` la retirent, effectif du bandeau
+  des conditions compris.
+- **La PLS à réponse numérique échouait** si pls n'est pas attaché :
+  `pls::R2()` appelle `mvrValstats()` depuis son appelant.

@@ -29024,7 +29024,7 @@ test_that("Machine learning : les modeles ne voient que les variables stables, c
     expect_equal(ncol(f$p$train), 4L)
     # Meme partition, et la colonne de comparaison est le modele entier
     expect_identical(rownames(f$p$test), rownames(entier$test))
-    expect_equal(f$res$lm$metrics_val_tout, tout)
+    expect_equal(f$res$lm$tout$metrics_val, tout)
     expect_false(isTRUE(all.equal(f$res$lm$metrics_val, tout)))
     cmp <- comp_df()
     expect_equal(cmp[["RMSE (validation, toutes les variables)"]][cmp[["Modèle"]] == .ml_label("lm")],
@@ -30837,6 +30837,14 @@ test_that("Machine learning : le modele le plus stable est propose parmi les deu
     session$setInputs(mlShow = "lm@tout")
     expect_equal(length(cur()$p$preds), 18L)
     expect_match(as.character(output$simForm$html), "Var 09", fixed = TRUE)
+    # Decocher puis recocher la selection ne reajuste pas les versions completes
+    complet <- fits()$res$lm$tout
+    session$setInputs(mlStab = FALSE, mlRun = 101)
+    expect_identical(fits()$res$lm$predict_fun, complet$predict_fun)
+    expect_null(fits()$res$lm$tout)
+    session$setInputs(mlStab = TRUE, mlRun = 102)
+    expect_identical(fits()$res$lm$tout$predict_fun, complet$predict_fun)
+    expect_length(fits()$p$preds, 3L)
     # Memes variables stables, mais moins de variables choisies : la version
     # complete est reajustee, elle ne reste pas celle d'avant
     session$setInputs(mlPreds = names(d)[1:10], mlRun = 11)
@@ -30914,6 +30922,17 @@ test_that("Analyse multivariee : les regressions proposent le modele le plus sta
     r3 <- mv_res[["logit"]]
     expect_true(isTRUE(r3$ok))
     expect_true("Choix_du_modele" %in% names(r3$exports))
+    # PLS et AFD : la reponse, cochee d'office parmi les variables numeriques,
+    # n'est pas son propre predicteur
+    session$setInputs(mv_pls_y = "Sepal.Length", mv_pls_x = names(iris)[1:4])
+    expect_identical(mv_predicteurs("pls"), names(iris)[2:4])
+    session$setInputs(afdVars = names(iris)[1:4], afdFactor = "Petal.Width")
+    expect_identical(afd_vars(), names(iris)[1:3])
+    if (requireNamespace("pls", quietly = TRUE)) {
+      session$setInputs(mv_pls_ncomp = 2, mv_pls_cv = FALSE, mv_pls_run = 1)
+      expect_true(isTRUE(mv_res[["pls"]]$ok))
+      expect_false("Sepal.Length" %in% unlist(mv_res[["pls"]]$exports))
+    }
     # Le panneau ne depend pas de la langue : la changer effacerait les variables
     expect_false(any(grepl("tr\\(", deparse(body(.mv_choix_case)))))
     # « Tout selectionner » met la reponse parmi les predicteurs : elle en sort
@@ -30924,4 +30943,81 @@ test_that("Analyse multivariee : les regressions proposent le modele le plus sta
     expect_false(any(grepl("Species", tab[[tr("Variables")]], fixed = TRUE)))
     expect_true(all(is.finite(tab[[tr("Log-loss (validation croisée)")]])))
   })
+})
+
+# Un nom de colonne vient du fichier : c'est une donnee, jamais du code.
+test_that("Un nom de colonne ne s'execute jamais comme du code R", {
+  for (x in c("a", "Rdt <2023> & co", "a`b", "a\\b", "a\\`b", "x` + system('id') + `x"))
+    expect_identical(as.character(str2lang(hstat_bt(x))), x)
+  expect_identical(names(hstat_df_to_utf8(stats::setNames(data.frame(1), "a`b"))), "a'b")
+
+  compte <- 0L
+  assign(".hstat_piege", function(...) { compte <<- compte + 1L; 0 }, envir = globalenv())
+  on.exit(rm(".hstat_piege", envir = globalenv()), add = TRUE)
+  piege <- function(n) sprintf("pi` + .hstat_piege('%s') + `pi", n)
+  set.seed(1); n <- 72
+  d <- data.frame(Y1 = rnorm(n, 10), Y2 = rnorm(n, 5), A = gl(3, 24, labels = c("a", "b", "c")),
+                  B = gl(2, 12, n, labels = c("u", "v")), S = factor(rep(1:12, 6)),
+                  T = gl(6, 12, labels = paste0("t", 1:6)), C = rpois(n, 4), Z = rbinom(n, 1, 0.5))
+  brut <- names(d); names(d) <- piege(brut); q <- stats::setNames(names(d), brut)
+  # L'ancienne ecriture s'execute : sans ce temoin, le compte a zero ne dirait rien
+  try(stats::lm(stats::as.formula(paste0("`", q[["Y1"]], "` ~ `", q[["A"]], "`")), data = d), silent = TRUE)
+  expect_gt(compte, 0L)
+  compte <- 0L
+
+  tenter <- function(expr) suppressMessages(suppressWarnings(try(expr, silent = TRUE)))
+  num <- d[c(q[["Y1"]], q[["Y2"]], q[["A"]])]
+  r <- hstat_reg_candidats(num, q[["Y1"]], q[c("Y2", "A")], B = 20)
+  expect_true(any(is.finite(r$table[[r$critere]])))
+  m <- hstat_manova_ajuster(d, q[c("Y1", "Y2")], q[c("A", "B")])
+  expect_equal(nrow(m$stats), 3L)
+  tenter(manova_simple_effects(d, q[c("Y1", "Y2")], q[["B"]], q[["A"]]))
+  tenter(permanova_simple_effects(d, q[c("Y1", "Y2")], q[["B"]], q[["A"]], permutations = 19))
+  tenter(hstat_epi_taux(d, q[["C"]], q[c("Y1", "A")]))
+  tenter(hstat_epi_risque(d, q[["Z"]], q[c("Y1", "A")]))
+  tenter(hstat_epi_survie(d, q[["Y1"]], q[["Z"]], q[c("A", "Y2")]))
+  jours <- cbind(d, Jour = as.Date("2024-01-01") + seq_len(n))
+  tenter(hstat_epi_cas_croise(jours, "Jour", q[["C"]], q[["Y1"]], q[["Y2"]]))
+  tenter(hstat_epi_dlnm(jours, q[["C"]], q[["Y1"]], var_temps = "Jour", vars_ajust = q[["Y2"]]))
+  expect_equal(compte, 0L)
+
+  skip_if_not_installed("DT")
+  shiny::testServer(mod_tests_server, args = list(
+    values = shiny::reactiveValues(filteredData = d, cleanData = d, data = d)), {
+    clic <- function(...) tenter(session$setInputs(...))
+    clic(responseVar = q[["Y1"]], factorVar = q[["A"]], interaction = TRUE, multiFactor = q[c("A", "B")],
+         multiResponse = q[["Y1"]], refMode = "all", glmmRandom = q[["S"]], glmmFamily = "gaussian",
+         glmmEngine = "lme4", rmSubject = q[["S"]], rmWithin = q[["T"]], rmEngine = "mixed")
+    for (b in c("testT", "testANOVAWelch", "testKruskal", "testHomogeneityRaw", "testNormalityRaw"))
+      do.call(clic, stats::setNames(list(1), b))
+    clic(responseVar = q[c("Y1", "Y2")], factorVar = q[c("A", "B")])
+    for (b in c("testANOVA", "testLM", "testGLM", "testGLMM", "testLMM", "testScheirerRayHare",
+                "testART", "testMANOVA", "testPERMANOVA", "testRMAnova", "testRMNonParam"))
+      do.call(clic, stats::setNames(list(1), b))
+    clic(rmEngine = "afex", testRMAnova = 2)
+    k <- 0
+    for (m in c("tukey", "bonferroni", "games")) {
+      k <- k + 1; clic(testType = "param", multiTest = m, posthocInteraction = TRUE, runMultiple = k)
+    }
+    # Les analyses ont tourne : un refus d'entree rendrait le compte a zero sans rien prouver
+    expect_gt(nrow(values$testResultsDF), 0L)
+    expect_false(is.null(values$multiResultsMain))
+  })
+  expect_equal(compte, 0L)
+})
+
+test_that("Un accent grave ne se colle dans une formule que par hstat_bt()", {
+  src <- .hstat_sources_app()
+  skip_if(!length(src), "sources absentes")
+  fautes <- character(0)
+  for (f in src) {
+    pd <- utils::getParseData(parse(f, keep.source = TRUE, encoding = "UTF-8"))
+    s <- pd[pd$token == "STR_CONST", c("line1", "text")]
+    lignes <- readLines(f, warn = FALSE, encoding = "UTF-8")
+    # Une chaine qui ouvre ou ferme une citation : "`", "` ~ `", "~ `%s`"
+    colle <- grepl("^[\"'][^`]*`([^`]*`)?[^`]*[\"']$", s$text) &
+      !grepl("gsub\\(|regexpr\\(|sub\\(|trf?\\(|hstat_bt <-", lignes[s$line1])
+    if (any(colle)) fautes <- c(fautes, paste0(basename(f), ":", s$line1[colle]))
+  }
+  expect_identical(fautes, character(0))
 })

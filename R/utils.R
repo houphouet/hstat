@@ -4992,8 +4992,8 @@ manova_simple_effects <- function(df, response, fixed, tested) {
     }
     
     fml <- stats::as.formula(paste0(
-      "cbind(", paste(sapply(response, function(x) paste0("`", x, "`")), collapse = ", "),
-      ") ~ `", tested, "`"
+      "cbind(", paste(hstat_bt(response), collapse = ", "),
+      ") ~ ", hstat_bt(tested)
     ))
     fit <- tryCatch(stats::manova(fml, data = sub), error = function(e) NULL)
     if (is.null(fit)) { skipped <- c(skipped, lev); next }
@@ -5052,7 +5052,7 @@ permanova_simple_effects <- function(df, response, fixed, tested,
     Y <- as.matrix(sub[, response, drop = FALSE])
     d <- tryCatch(vegan::vegdist(Y, method = dist_method), error = function(e) NULL)
     if (is.null(d)) { skipped <- c(skipped, lev); next }
-    fml <- stats::as.formula(paste0("d ~ `", tested, "`"))
+    fml <- stats::as.formula(paste("d ~", hstat_bt(tested)))
     ad <- tryCatch(
       vegan::adonis2(fml, data = sub, permutations = permutations, by = "terms"),
       error = function(e) NULL
@@ -8808,6 +8808,16 @@ hstat_read_csv_mem <- function(path, header = TRUE, sep = ",") {
   hstat_df_to_utf8(df)
 }
 
+# Nom de colonne cite pour une formule, la seule facon d'en coller un dans du
+# texte que R evalue. Colle tel quel, un accent grave dans le nom refermerait la
+# citation, et la suite du nom s'executerait comme du code R.
+hstat_bt <- function(x) paste0("`", gsub("([\\\\`])", "\\\\\\1", as.character(x)), "`")
+
+# Nom de colonne admis dans le jeu de travail. L'accent grave y devient une
+# apostrophe : seconde barriere, pour les paquets qui recollent eux-memes les
+# noms dans leurs formules.
+hstat_nom_colonne <- function(x) gsub("`", "'", x, fixed = TRUE)
+
 # Assainissement d'encodage : garantit des chaines UTF-8 valides.
 hstat_to_utf8 <- function(x) {
   if (is.character(x)) {
@@ -8830,7 +8840,7 @@ hstat_to_utf8 <- function(x) {
 # Assainit un data.frame entier : noms de colonnes + colonnes texte/facteur.
 hstat_df_to_utf8 <- function(df) {
   if (is.null(df) || !is.data.frame(df)) return(df)
-  nm <- hstat_to_utf8(names(df))
+  nm <- hstat_nom_colonne(hstat_to_utf8(names(df)))
   nm[is.na(nm) | !nzchar(nm)] <- "V"
   names(df) <- make.unique(nm, sep = "_")
   for (j in seq_along(df)) {
@@ -9752,7 +9762,7 @@ auto_quote_colnames <- function(formula_str, col_names) {
   for (col in cols_sorted) {
     if (!nzchar(col) || !grepl("[-/ +*^()%$@!?]|^[0-9]", col, perl = TRUE)) next
     while (grepl(col, formula_str, fixed = TRUE))
-      formula_str <- sub(col, poser(paste0("`", col, "`")), formula_str,
+      formula_str <- sub(col, poser(hstat_bt(col)), formula_str,
                          fixed = TRUE)
   }
   formula_str <- gsub("\\bmean\\s*\\(\\s*c\\s*\\(([^)]+)\\)\\s*\\)",
@@ -10254,21 +10264,26 @@ hstat_backward_bic <- function(x, y, groupe) {
   q <- qr(X)
   pose <- sort(q$pivot[seq_len(q$rank)])
   X <- X[, pose, drop = FALSE]; g <- g[pose]
+  V <- chol2inv(qr.R(qr(X)))
+  b <- drop(V %*% crossprod(X, y))
+  rss <- sum((y - X %*% b)^2)
+  if (rss <= .Machine$double.eps * sum((y - mean(y))^2)) return(unique(g[!is.na(g)]))
   repeat {
     vars <- unique(g[!is.na(g)])
     if (!length(vars)) return(character(0))
-    V <- chol2inv(qr.R(qr(X)))
-    b <- V %*% crossprod(X, y)
-    rss <- sum((y - X %*% b)^2)
-    if (rss <= .Machine$double.eps * sum((y - mean(y))^2)) return(vars)
     gain <- vapply(vars, function(v) {
       k <- which(g == v)
       d <- drop(crossprod(b[k], solve(V[k, k, drop = FALSE], b[k])))
       length(k) * log(n) - n * log1p(d / rss)
     }, numeric(1))
     if (max(gain) <= 0) return(vars)
-    garde <- is.na(g) | g != vars[which.max(gain)]
-    X <- X[, garde, drop = FALSE]; g <- g[garde]
+    # Retrait de la variable : V, b et rss se mettent a jour sans nouveau QR
+    k <- which(g == vars[which.max(gain)])
+    W <- V[-k, k, drop = FALSE] %*% solve(V[k, k, drop = FALSE])
+    rss <- rss + drop(crossprod(b[k], solve(V[k, k, drop = FALSE], b[k])))
+    b <- b[-k] - drop(W %*% b[k])
+    V <- V[-k, -k, drop = FALSE] - W %*% V[k, -k, drop = FALSE]
+    g <- g[-k]
   }
 }
 
@@ -10427,21 +10442,18 @@ hstat_choix_stable <- function(err, complexite = list(), bootstrap = FALSE) {
   # Un candidat qui echoue sur un reechantillon (modalite rare absente de
   # l'ajustement) ne doit pas echapper a une ligne que les autres paient : les
   # candidats valides se comparent sur les seuls reechantillons communs.
-  if (any(valide)) {
-    communs <- stats::complete.cases(err[, valide, drop = FALSE])
-    if (sum(communs) > 1) err[!communs, valide] <- NA
-  }
+  if (!any(valide))
+    stop(tr("Aucun modèle n'a pu être évalué sur la moitié des rééchantillonnages."))
+  communs <- stats::complete.cases(err[, valide, drop = FALSE])
+  if (sum(communs) > 1) err[!communs, valide] <- NA
   n_err <- colSums(!is.na(err))
   moy <- suppressWarnings(colMeans(err, na.rm = TRUE)); moy[n_err == 0] <- NA
   et <- apply(err, 2, function(v) if (sum(!is.na(v)) > 1) stats::sd(v, na.rm = TRUE) else NA_real_)
   es <- if (bootstrap) et else et / sqrt(n_err)
-  if (!any(valide))
-    stop(tr("Aucun modèle n'a pu être évalué sur la moitié des rééchantillonnages."))
   part <- rep(NA_real_, k)
-  complets <- stats::complete.cases(err[, valide, drop = FALSE])
-  if (any(complets)) {
-    gagnant <- which(valide)[apply(err[complets, valide, drop = FALSE], 1, which.min)]
-    part[valide] <- tabulate(gagnant, k)[valide] / sum(complets)
+  if (any(communs)) {
+    gagnant <- which(valide)[apply(err[communs, valide, drop = FALSE], 1, which.min)]
+    part[valide] <- tabulate(gagnant, k)[valide] / sum(communs)
   }
   b <- which(valide)[which.min(moy[valide])]
   tol <- moy[b] + if (is.finite(es[b])) es[b] else 0
@@ -10460,8 +10472,7 @@ hstat_choix_stable <- function(err, complexite = list(), bootstrap = FALSE) {
     else if (ret == b) tr("Retenu : erreur la plus faible, et le plus simple des modèles équivalents.")
     else tr("Retenu : le plus simple des modèles dont l'erreur reste à moins d'une erreur-type de la plus faible.")
   data.frame(Candidat = colnames(err) %||% as.character(seq_len(k)), Moyenne = unname(moy),
-             Ecart_type = unname(et), Erreur_type = unname(es), Part_meilleur = part,
-             Reechantillons = unname(reussis), Retenu = seq_len(k) == ret,
+             Ecart_type = unname(et), Part_meilleur = part, Retenu = seq_len(k) == ret,
              Motif = motif, row.names = NULL, stringsAsFactors = FALSE)
 }
 
@@ -10470,30 +10481,40 @@ hstat_choix_stable <- function(err, complexite = list(), bootstrap = FALSE) {
 hstat_erreurs_bootstrap <- function(obs, preds, B = HSTAT_CHOIX_BOOT) {
   n <- length(obs); cls <- is.factor(obs) || is.character(obs)
   ix <- lapply(seq_len(B), function(i) sample.int(n, n, replace = TRUE))
-  vapply(preds, function(p) vapply(ix, function(i)
-    if (cls) mean(as.character(p[i]) != as.character(obs[i]))
-    else sqrt(mean((obs[i] - as.numeric(p[i]))^2)), numeric(1)), numeric(B))
+  vapply(preds, function(p) {
+    z <- if (cls) as.character(p) != as.character(obs) else (obs - as.numeric(p))^2
+    e <- vapply(ix, function(i) mean(z[i]), numeric(1))
+    if (cls) e else sqrt(e)
+  }, numeric(B))
 }
 
-.hstat_reg_formule <- function(yv, vars)
-  stats::as.formula(paste0("`", yv, "` ~ ", paste0("`", vars, "`", collapse = " + ")))
+# L'environnement est celui de l'appelant : summary() d'un multinom y relit ses
+# arguments.
+.hstat_reg_formule <- function(yv, vars, env = parent.frame())
+  stats::as.formula(paste0(hstat_bt(yv), " ~ ", paste(hstat_bt(vars), collapse = " + ")), env = env)
+
+# Reponse numerique : modele lineaire ; facteur : logistique, binaire ou
+# multinomiale.
+.hstat_reg_ajuste <- function(d, yv, vars) {
+  f <- .hstat_reg_formule(yv, vars); y <- d[[yv]]
+  if (!is.factor(y)) stats::lm(f, data = d)
+  else if (nlevels(y) == 2L) hstat_glm_fit(f, data = d)$fit
+  else nnet::multinom(f, data = d, trace = FALSE)
+}
 
 # Erreur de prediction sur les lignes `test` d'un modele ajuste sur les autres :
 # RMSE (lineaire), ou log-loss (logistique binaire ou multinomiale).
 .hstat_reg_erreur <- function(d, yv, vars, test) {
   app <- d[-test, , drop = FALSE]; tst <- d[test, , drop = FALSE]
-  fml <- .hstat_reg_formule(yv, vars); y <- d[[yv]]
-  if (!is.factor(y)) {
-    m <- stats::lm(fml, data = app)
-    return(sqrt(mean((tst[[yv]] - stats::predict(m, newdata = tst))^2)))
-  }
-  if (nlevels(droplevels(app[[yv]])) < nlevels(y)) return(NA_real_)
+  y <- d[[yv]]
+  if (is.factor(y) && nlevels(droplevels(app[[yv]])) < nlevels(y)) return(NA_real_)
+  m <- .hstat_reg_ajuste(app, yv, vars)
+  if (!is.factor(y))
+    return(hstat_nn_erreur(tst[[yv]], stats::predict(m, newdata = tst), FALSE))
   if (nlevels(y) == 2L) {
-    m <- suppressWarnings(stats::glm(fml, family = stats::binomial(), data = app))
     p2 <- suppressWarnings(stats::predict(m, newdata = tst, type = "response"))
     p <- ifelse(tst[[yv]] == levels(y)[2], p2, 1 - p2)
   } else {
-    m <- nnet::multinom(fml, data = app, trace = FALSE)
     pr <- stats::predict(m, newdata = tst, type = "probs")
     if (is.null(dim(pr))) pr <- matrix(pr, nrow = nrow(tst), dimnames = list(NULL, names(pr)))
     p <- pr[cbind(seq_len(nrow(tst)), match(as.character(tst[[yv]]), colnames(pr)))]
@@ -10538,8 +10559,8 @@ hstat_reg_candidats <- function(d, yv, xv, B = HSTAT_CHOIX_B, seuil = HSTAT_CHOI
   nom <- vapply(seq_along(ens), function(j)
     if (j == 1L) tr("Toutes les variables")
     else trf("Variables stables — %s", paste(ens[[j]]$origine, collapse = " ; ")), character(1))
-  coefs <- vapply(ens, function(e) tryCatch(ncol(stats::model.matrix(
-    stats::as.formula(paste0("~ ", paste0("`", e$vars, "`", collapse = " + "))), d)),
+  coefs <- vapply(ens, function(e) tryCatch(
+    ncol(stats::model.matrix(.hstat_reg_formule(yv, e$vars), d)),
     error = function(err) NA_integer_), integer(1))
   # Le processus R est partage : lignes et duree de la validation croisee sont
   # bornees. Les plis restent communs a tous les candidats.
@@ -10569,18 +10590,13 @@ hstat_reg_candidats <- function(d, yv, xv, B = HSTAT_CHOIX_B, seuil = HSTAT_CHOI
   if (inherits(ch, "error")) {
     notes <- c(notes, conditionMessage(ch))
     ch <- data.frame(Candidat = nom, Moyenne = NA_real_, Ecart_type = NA_real_,
-                     Erreur_type = NA_real_, Part_meilleur = NA_real_, Reechantillons = 0L,
-                     Retenu = seq_along(ens) == 1L,
+                     Part_meilleur = NA_real_, Retenu = seq_along(ens) == 1L,
                      Motif = c(tr("Retenu : la validation croisée n'a pas pu départager les modèles."),
                                rep(tr("Non retenu : l'évaluation a échoué sur plus de la moitié des rééchantillonnages."),
                                    length(ens) - 1L)))
   }
-  aic <- vapply(ens, function(e) tryCatch({
-    f <- .hstat_reg_formule(yv, e$vars)
-    stats::AIC(if (!cls) stats::lm(f, data = d)
-               else if (nlevels(y) == 2L) suppressWarnings(stats::glm(f, family = stats::binomial(), data = d))
-               else nnet::multinom(f, data = d, trace = FALSE))
-  }, error = function(e) NA_real_), numeric(1))
+  aic <- vapply(ens, function(e) tryCatch(stats::AIC(.hstat_reg_ajuste(d, yv, e$vars)),
+                                          error = function(e) NA_real_), numeric(1))
   crit <- if (cls) tr("Log-loss (validation croisée)") else tr("RMSE (validation croisée)")
   tab <- data.frame(nom, vapply(ens, function(e) paste(e$vars, collapse = ", "), character(1)),
                     lengths(lapply(ens, `[[`, "vars")), coefs, ch$Moyenne, ch$Ecart_type,
@@ -10805,14 +10821,17 @@ hstat_metrics_cls <- function(obs, pred, prob = NULL) {
     stringsAsFactors = FALSE)
 }
 
+# Valeur d'une metrique par son nom, NA si le tableau ne la porte pas
+.hstat_metrique <- function(tab, m) {
+  i <- match(m, tab$Metrique)
+  if (is.na(i)) NA_real_ else as.numeric(tab$Valeur[i])
+}
+
 # Interpretation globale automatique d'un modele
 hstat_model_interpretation <- function(task, metrics_df, model_label,
                                        n_train, n_test, notes = NULL,
                                        n_val = NULL) {
-  get_v <- function(m) {
-    i <- match(m, metrics_df$Metrique)
-    if (is.na(i)) NA_real_ else metrics_df$Valeur[i]
-  }
+  get_v <- function(m) .hstat_metrique(metrics_df, m)
   head_txt <- if (is.null(n_val)) trf(
     "Le modèle %s a été entraîné sur %s observation(s) puis évalué sur %s observation(s) de test jamais vues pendant l'entraînement : les métriques ci-dessus reflètent donc sa capacité de généralisation, pas sa mémoire.",
     model_label, format(n_train, big.mark = " "), format(n_test, big.mark = " "))
@@ -13893,7 +13912,7 @@ hstat_epi_taux <- function(data, var_y, vars_x, var_temps_personne = NULL,
     return(ko(tr("Trop peu d'observations complètes pour ajuster le modèle.")))
 
   # L'offset passe par la FORMULE, pour la meme raison que dans le DLNM.
-  fml <- stats::as.formula(paste(".y ~", paste(sprintf("`%s`", vars_x), collapse = " + "),
+  fml <- stats::as.formula(paste(".y ~", paste(hstat_bt(vars_x), collapse = " + "),
                                  if (!is.null(lo)) "+ offset(.logoff)" else ""))
   aj <- function(fam) {
     a <- list(formula = fml, data = d, subset = garde)
@@ -13956,7 +13975,7 @@ hstat_epi_risque <- function(data, var_y, vars_x, cas = NULL, conf = 0.95) {
   if (!isTRUE(prev > 0) || !isTRUE(prev < 1))
     return(ko(tr("L'issue ne prend qu'une seule valeur : aucun risque n'est estimable.")))
 
-  fml <- stats::as.formula(paste(".y ~", paste(sprintf("`%s`", vars_x), collapse = " + ")))
+  fml <- stats::as.formula(paste(".y ~", paste(hstat_bt(vars_x), collapse = " + ")))
   m_log <- tryCatch(suppressWarnings(stats::glm(fml, data = d, family = stats::binomial())),
                     error = function(e) NULL)
   if (is.null(m_log)) return(ko(tr("La régression logistique n'a pas pu être ajustée.")))
@@ -14068,7 +14087,7 @@ hstat_epi_survie <- function(data, var_duree, var_event, vars_x = NULL,
     grp <- NULL
   }
   fml_km <- if (is.null(grp)) stats::as.formula("srv ~ 1") else
-    stats::as.formula(sprintf("srv ~ `%s`", grp))
+    stats::as.formula(paste("srv ~", hstat_bt(grp)))
   km <- tryCatch(survival::survfit(fml_km, data = d, conf.int = conf),
                  error = function(e) NULL)
 
@@ -14087,7 +14106,7 @@ hstat_epi_survie <- function(data, var_duree, var_event, vars_x = NULL,
 
   cox <- ph <- NULL
   if (length(vars_x)) {
-    fml_cox <- stats::as.formula(paste("srv ~", paste(sprintf("`%s`", vars_x), collapse = " + ")))
+    fml_cox <- stats::as.formula(paste("srv ~", paste(hstat_bt(vars_x), collapse = " + ")))
     cx <- tryCatch(survival::coxph(fml_cox, data = d), error = function(e) NULL)
     if (!is.null(cx)) {
       cox <- .hstat_epi_coefs(cx, conf = conf, etiquette = "HR", retirer = "")
@@ -14161,7 +14180,7 @@ hstat_epi_cas_croise <- function(data, var_date, var_cas, var_expo,
   # POISSON CONDITIONNELLE par effets fixes de strate : c'est l'equivalent
   # exact du plan pour des comptages agreges.
   fml <- stats::as.formula(paste(".y ~ .x + .s",
-    if (length(vars_ajust)) paste("+", paste(sprintf("`%s`", vars_ajust), collapse = " + ")) else ""))
+    if (length(vars_ajust)) paste("+", paste(hstat_bt(vars_ajust), collapse = " + ")) else ""))
   fit <- tryCatch(suppressWarnings(stats::glm(fml, data = d, family = stats::quasipoisson())),
                   error = function(e) NULL)
   if (is.null(fit)) return(ko(tr("L'ajustement du modèle conditionnel a échoué.")))
@@ -16062,7 +16081,7 @@ HSTAT_RM_INTERACTIONS <- c(
 
 # Partie fixe de la formule.
 hstat_rm_termes <- function(facteurs, interactions = "complet") {
-  bt <- paste0("`", facteurs, "`")
+  bt <- hstat_bt(facteurs)
   if (length(bt) < 2) return(bt)
   switch(as.character(interactions %||% "complet")[1],
          aucune = paste(bt, collapse = " + "),
@@ -16097,7 +16116,7 @@ hstat_manova_cellules_vides <- function(df, facteurs, interactions = "complet") 
 hstat_manova_ajuster <- function(df, reponses, facteurs, interactions = "complet") {
   interactions <- as.character(interactions %||% "complet")[1]
   if (is.na(interactions) || !interactions %in% HSTAT_RM_INTERACTIONS) interactions <- "complet"
-  lhs <- paste0("cbind(", paste0("`", reponses, "`", collapse = ", "), ")")
+  lhs <- paste0("cbind(", paste(hstat_bt(reponses), collapse = ", "), ")")
   rhs <- hstat_rm_termes(facteurs, interactions)
   fit <- stats::manova(stats::as.formula(paste(lhs, "~", rhs)), data = df)
   p <- length(reponses)
@@ -16161,7 +16180,7 @@ hstat_manova_univariees <- function(fit, alpha = 0.05) {
 # facteurs intra (sujet x A, sujet x B, sujet x A x B a trois facteurs...),
 # exactement les strates d'erreur de l'ANOVA a mesures repetees classique.
 hstat_rm_aleatoire <- function(sujet, within, d) {
-  s <- paste0("`", sujet, "`")
+  s <- hstat_bt(sujet)
   termes <- paste0("(1 | ", s, ")")
   k <- length(within)
   if (k >= 2) {
@@ -16169,7 +16188,7 @@ hstat_rm_aleatoire <- function(sujet, within, d) {
       for (cmb in utils::combn(within, taille, simplify = FALSE)) {
         niv <- nlevels(interaction(d[c(sujet, cmb)], drop = TRUE))
         if (niv < nrow(d))
-          termes <- c(termes, paste0("(1 | ", paste(c(s, paste0("`", cmb, "`")),
+          termes <- c(termes, paste0("(1 | ", paste(c(s, hstat_bt(cmb)),
                                                     collapse = ":"), ")"))
       }
     }

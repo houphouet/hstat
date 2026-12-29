@@ -1067,7 +1067,7 @@ mod_clean_server <- function(id, values) {
   rename_msg <- shiny::reactiveVal(NULL)
   shiny::observeEvent(input$applyRenameVar, {
     old <- input$renameVarOld
-    new <- trimws(input$renameVarNew %||% "")
+    new <- hstat_nom_colonne(trimws(input$renameVarNew %||% ""))
     if (is.null(old) || !nzchar(old) || !(old %in% names(values$cleanData))) {
       rename_msg(list(ok = FALSE, msg = "Choisissez une variable à renommer.")); return()
     }
@@ -1208,7 +1208,7 @@ mod_clean_server <- function(id, values) {
 
   shiny::observeEvent(input$addVar, {
     # Nom et valeur viennent du navigateur : une seule chaine, bornee.
-    nom    <- trimws(hstat_texte_client(input$newVarName))
+    nom    <- hstat_nom_colonne(trimws(hstat_texte_client(input$newVarName)))
     valeur <- hstat_texte_client(input$newVarValue)
     shiny::req(nzchar(nom))
     
@@ -1241,7 +1241,7 @@ mod_clean_server <- function(id, values) {
     current_formula <- input$calcFormula %||% ""
     # Backtick-quoting automatique si le nom contient des espaces ou caractères spéciaux
     col_safe <- if (grepl("[/+*^()%$@!? -]", input$colInsert, perl = TRUE) || grepl("^[0-9]", input$colInsert)) {
-      paste0("`", input$colInsert, "`")
+      hstat_bt(input$colInsert)
     } else {
       input$colInsert
     }
@@ -1314,7 +1314,7 @@ mod_clean_server <- function(id, values) {
   shiny::observeEvent(input$insertRowCond, {
     shiny::req(input$rowCondCol, input$rowCondCol != "")
     col_safe_cond <- if (grepl("[-/ +*^()%$@!?]|^[0-9]", input$rowCondCol, perl = TRUE)) {
-      paste0("`", input$rowCondCol, "`")
+      hstat_bt(input$rowCondCol)
     } else { input$rowCondCol }
     cond <- if (input$rowCondOp == "is.na") {
       paste0("is.na(", col_safe_cond, ")")
@@ -1367,7 +1367,8 @@ mod_clean_server <- function(id, values) {
       }
       
       # UNE VARIABLE CALCULEE NE REMPLACE JAMAIS UNE COLONNE DU FICHIER.
-      if (input$calcVarName %in% names(values$cleanData)) {
+      nom_calc <- hstat_nom_colonne(input$calcVarName)
+      if (nom_calc %in% names(values$cleanData)) {
         shiny::showNotification(
           ui = shiny::tagList(shiny::icon("exclamation-triangle"),
                               trf(" La variable « %s » existe déjà : choisissez un autre nom.",
@@ -1375,7 +1376,7 @@ mod_clean_server <- function(id, values) {
           type = "warning", duration = 5)
         return()
       }
-      values$cleanData[[input$calcVarName]] <- new_col
+      values$cleanData[[nom_calc]] <- new_col
       values$filteredData <- values$cleanData
       
       shiny::showNotification(
@@ -2110,7 +2111,7 @@ mod_clean_server <- function(id, values) {
         if (!is.null(r)) r$msg else "Paramètres incomplets."), type = "error", duration = 5)
       return()
     }
-    new_name <- trimws(input$cutNewName %||% "")
+    new_name <- hstat_nom_colonne(trimws(input$cutNewName %||% ""))
     if (!nzchar(new_name)) new_name <- paste0(input$cutVar, "_classes")
     d <- values$cleanData
     overwrite <- new_name %in% names(d)
@@ -2273,7 +2274,7 @@ mod_clean_server <- function(id, values) {
   shiny::observeEvent(input$renameColDirect, {
     info <- input$renameColDirect
     if (is.null(info)) return()
-    old <- info$old; new <- trimws(info$nw %||% "")
+    old <- info$old; new <- hstat_nom_colonne(trimws(info$nw %||% ""))
     if (is.null(old) || !nzchar(new)) return()
     if (!(old %in% names(values$cleanData))) {
       shiny::showNotification(trf("Colonne « %s » introuvable.", old), type = "warning"); return()

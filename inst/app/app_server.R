@@ -241,7 +241,7 @@ server <- function(input, output, session) {
         frames = r$frames, type = input$sheetMergeType %||% "rows",
         key_left = input$sheetKey, key_right = NULL,
         add_source = TRUE, source_names = r$names,
-        source_col = input$sheetSourceName %||% "feuille",
+        source_col = hstat_nom_colonne(input$sheetSourceName %||% "feuille"),
         source_mode = input$sheetSourceMode %||% "name")
       if (!isTRUE(res$ok)) { sheet_merge_msg(list(ok = FALSE, msg = res$msg)); return() }
       d <- as.data.frame(res$data)
@@ -489,7 +489,7 @@ server <- function(input, output, session) {
         frames = mf$frames[valid], type = input$mergeType %||% "inner",
         key_left = input$mergeKeyLeft, key_right = input$mergeKeyRight,
         add_source = isTRUE(input$mergeAddSource), source_names = mf$names[valid],
-        source_col = input$mergeSourceName %||% "source",
+        source_col = hstat_nom_colonne(input$mergeSourceName %||% "source"),
         source_mode = input$mergeSourceMode %||% "name")
       if (!isTRUE(res$ok)) { merge_msg(list(ok = FALSE, msg = res$msg)); return() }
       d <- as.data.frame(res$data)
@@ -3844,8 +3844,12 @@ server <- function(input, output, session) {
                 selected = selected_val)
   })
   
+  # Le facteur a discriminer, numerique a peu de valeurs, est aussi propose parmi
+  # les variables : il n'est jamais son propre predicteur.
+  afd_vars <- shiny::reactive(setdiff(input$afdVars, input$afdFactor))
+
   afdResultReactive <- shiny::reactive({
-    shiny::req(values$filteredData, input$afdVars, input$afdFactor)
+    shiny::req(values$filteredData, afd_vars(), input$afdFactor)
     shiny::req(mv_launch$afd)
     
     input$afdUseMeans
@@ -3882,12 +3886,12 @@ server <- function(input, output, session) {
             }
             afd_data[[input$afdFactor]] <- droplevels(afd_data[[input$afdFactor]])
           }
-          cols_to_select <- c(input$afdVars, input$afdFactor)
+          cols_to_select <- c(afd_vars(), input$afdFactor)
           afd_data <- values$filteredData[, cols_to_select, drop = FALSE]
           use_means <- FALSE
         } else {
           afd_data_numeric <- calculate_group_means(values$filteredData, 
-                                                    input$afdVars, 
+                                                    afd_vars(), 
                                                     input$afdMeansGroup)
           afd_data <- afd_data_numeric
           afd_data[[input$afdFactor]] <- factor(rownames(afd_data_numeric))
@@ -3900,7 +3904,7 @@ server <- function(input, output, session) {
               type = "warning",
               duration = 5
             )
-            cols_to_select <- c(input$afdVars, input$afdFactor)
+            cols_to_select <- c(afd_vars(), input$afdFactor)
             afd_data <- values$filteredData[, cols_to_select, drop = FALSE]
             use_means <- FALSE
           } else {
@@ -3915,7 +3919,7 @@ server <- function(input, output, session) {
         }
       } else {
         # Inclure les variables quali sup si pas de moyennes
-        cols_to_select <- c(input$afdVars, input$afdFactor)
+        cols_to_select <- c(afd_vars(), input$afdFactor)
         if (!is.null(input$afdQualiSup) && length(input$afdQualiSup) > 0) {
           cols_to_select <- c(cols_to_select, input$afdQualiSup)
         }
@@ -3948,7 +3952,7 @@ server <- function(input, output, session) {
       # Vérifier que les variables ne sont pas constantes dans les groupes
       # Une variable est considérée constante si sa variance intra-groupe est nulle
       constant_vars <- c()
-      for (var in input$afdVars) {
+      for (var in afd_vars()) {
         var_by_group <- tapply(afd_data[[var]], afd_data[[input$afdFactor]], function(x) {
           if (length(x) < 2) return(0)
           stats::var(x, na.rm = TRUE)
@@ -3959,7 +3963,7 @@ server <- function(input, output, session) {
         }
       }
       
-      if (length(constant_vars) > 0 && length(constant_vars) == length(input$afdVars)) {
+      if (length(constant_vars) > 0 && length(constant_vars) == length(afd_vars())) {
         shiny::showNotification(
           paste0("Toutes les variables sont constantes à l'intérieur des groupes. ",
                  "L'AFD n'est pas possible. Vérifiez que vos données ont suffisamment de variabilité."),
@@ -3969,7 +3973,7 @@ server <- function(input, output, session) {
         return(NULL)
       }
       
-      vars_to_use <- setdiff(input$afdVars, constant_vars)
+      vars_to_use <- setdiff(afd_vars(), constant_vars)
       if (length(constant_vars) > 0) {
         shiny::showNotification(
           trf("Variables exclues (constantes dans les groupes) : %s", paste(constant_vars, collapse = ", ")),
@@ -4018,8 +4022,8 @@ server <- function(input, output, session) {
         return(NULL)
       }
       
-      factor_safe <- paste0("`", input$afdFactor, "`")
-      vars_safe <- paste0("`", vars_to_use, "`", collapse = " + ")
+      factor_safe <- hstat_bt(input$afdFactor)
+      vars_safe <- paste(hstat_bt(vars_to_use), collapse = " + ")
       afd_formula <- stats::as.formula(paste(factor_safe, "~", vars_safe))
       
       afd_result <- withCallingHandlers(
@@ -4124,9 +4128,9 @@ server <- function(input, output, session) {
       loadings_df <- cbind(Variable = rownames(loadings_df), loadings_df)
       rownames(loadings_df) <- NULL
       
-      afd_vars_nzv2 <- intersect(input$afdVars,
-                                 names(remove_zero_var_cols(afd_data[, input$afdVars, drop=FALSE])))
-      if (length(afd_vars_nzv2) == 0) afd_vars_nzv2 <- input$afdVars
+      afd_vars_nzv2 <- intersect(afd_vars(),
+                                 names(remove_zero_var_cols(afd_data[, afd_vars(), drop=FALSE])))
+      if (length(afd_vars_nzv2) == 0) afd_vars_nzv2 <- afd_vars()
       X_std <- scale(afd_data[, afd_vars_nzv2, drop=FALSE])
       X_std[is.nan(X_std)] <- 0
       scaling_sub2 <- afd_result$scaling[rownames(afd_result$scaling) %in% afd_vars_nzv2, , drop=FALSE]
@@ -4137,11 +4141,11 @@ server <- function(input, output, session) {
       rownames(structure_df) <- NULL
       
       # Tests F univaries avec protection des noms de variables
-      f_tests_df <- data.frame(Variable = input$afdVars, stringsAsFactors = FALSE)
-      for (var in input$afdVars) {
+      f_tests_df <- data.frame(Variable = afd_vars(), stringsAsFactors = FALSE)
+      for (var in afd_vars()) {
         # Utiliser backticks pour proteger les noms avec caracteres speciaux
-        var_safe <- paste0("`", var, "`")
-        factor_safe <- paste0("`", input$afdFactor, "`")
+        var_safe <- hstat_bt(var)
+        factor_safe <- hstat_bt(input$afdFactor)
         formula_str <- paste(var_safe, "~", factor_safe)
         
         tryCatch({
@@ -4578,7 +4582,7 @@ server <- function(input, output, session) {
     afd_result  <- afd_res$model
     afd_predict <- afd_res$predictions
     afd_data    <- afd_res$data
-    vars_used   <- if (!is.null(afd_res$vars_used)) afd_res$vars_used else input$afdVars
+    vars_used   <- if (!is.null(afd_res$vars_used)) afd_res$vars_used else afd_vars()
     use_round   <- !is.null(input$afdRoundResults) && input$afdRoundResults
     dec         <- if (use_round && !is.null(input$afdDecimals)) input$afdDecimals else 3
     
@@ -5560,6 +5564,12 @@ server <- function(input, output, session) {
                   shiny::icon("filter"), " ", tr("Fréquence de sélection des variables (%)")),
         shiny::div(style = "overflow-x:auto;", mv_data_table(ch$freq, accent, digits = 1))))
   }
+  .mv_choix_calcul <- function(cle, d, yv, xv) {
+    if (isFALSE(input[[paste0("mv_", cle, "_auto")]])) return(NULL)
+    hstat_set_seed(input$globalSeed)
+    shiny::withProgress(message = tr("Recherche du modèle le plus stable"), value = 0.5,
+                        hstat_reg_candidats(d, yv, xv))
+  }
   .mv_choix_exports <- function(ch) if (is.null(ch)) list() else
     c(list(Choix_du_modele = ch$table),
       if (!is.null(ch$freq)) list(Stabilite_variables = ch$freq))
@@ -5856,6 +5866,9 @@ server <- function(input, output, session) {
                 selected = if (is.null(selected)) (if (multiple) nc else nc[1]) else selected,
                 options = list(`actions-box` = TRUE, `live-search` = TRUE))
   }
+  # Predicteurs choisis, sans la reponse : « Tout sélectionner » l'y met.
+  mv_predicteurs <- function(cle)
+    setdiff(input[[paste0("mv_", cle, "_x")]], input[[paste0("mv_", cle, "_y")]])
   mv_pick_cat <- function(id, label, multiple = TRUE, selected = NULL) {
     cc <- mv_cat_cols()
     pickerInput(id, label, choices = cc, multiple = multiple,
@@ -6242,7 +6255,7 @@ server <- function(input, output, session) {
   # PLS
   output$mv_pls_conditions <- shiny::renderUI({
     shiny::req(mv_data())
-    n <- nrow(mv_data()); p <- length(input$mv_pls_x %||% character(0))
+    n <- nrow(mv_data()); p <- length(mv_predicteurs("pls"))
     n_st <- if (n >= 20) "ok" else "warn"
     p_st <- if (p >= 2) "ok" else "err"
     msgs <- list()
@@ -6259,7 +6272,7 @@ server <- function(input, output, session) {
   # Regression lineaire multiple
   output$mv_regmult_conditions <- shiny::renderUI({
     shiny::req(mv_data())
-    n <- nrow(mv_data()); p <- length(input$mv_regmult_x %||% character(0))
+    n <- nrow(mv_data()); p <- length(mv_predicteurs("regmult"))
     ratio <- if (p > 0) n / p else NA
     n_st <- if (!is.na(ratio) && ratio >= 15) "ok" else if (!is.na(ratio) && ratio >= 10) "warn" else "err"
     p_st <- if (p >= 1) "ok" else "err"
@@ -6349,7 +6362,7 @@ server <- function(input, output, session) {
   # Regression logistique
   output$mv_logit_conditions <- shiny::renderUI({
     shiny::req(mv_data())
-    n <- nrow(mv_data()); p <- length(input$mv_logit_x %||% character(0))
+    n <- nrow(mv_data()); p <- length(mv_predicteurs("logit"))
     epp <- if (p > 0) n / (10 * p) else NA  # >=10 evenements par predicteur
     n_st <- if (!is.na(epp) && epp >= 1) "ok" else if (!is.na(epp) && epp >= 0.5) "warn" else "err"
     p_st <- if (p >= 1) "ok" else "err"
@@ -7037,8 +7050,8 @@ server <- function(input, output, session) {
       tryCatch({
         if (!mv_has("pls"))
           return(list(ok = FALSE, error = "Package 'pls' indisponible."))
-        d <- mv_data(); yv <- input$mv_pls_y; xv <- input$mv_pls_x
-        if (is.null(yv) || is.null(xv) || length(xv) < 2)
+        d <- mv_data(); yv <- input$mv_pls_y; xv <- mv_predicteurs("pls")
+        if (is.null(yv) || length(xv) < 2)
           return(list(ok = FALSE, error = "Définissez Y et au moins 2 prédicteurs X."))
         sub <- d[, c(yv, xv), drop = FALSE]
         # Predicteurs numeriques uniquement, sans Inf
@@ -7104,6 +7117,8 @@ server <- function(input, output, session) {
           dat <- data.frame(Y = y, X = I(scale(X)))
           hstat_set_seed(input$globalSeed)
           fit <- pls::plsr(Y ~ X, ncomp = ncomp, data = dat, validation = valid)
+          # R2() appelle mvrValstats() depuis l'appelant : pls n'est pas toujours attache
+          mvrValstats <- pls::mvrValstats
           r2y <- pls::R2(fit)$val[1,1,ncomp+1]
           q2 <- if (valid == "CV") {
             press <- fit$validation$PRESS[1, ncomp]
@@ -7181,20 +7196,14 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$mv_regmult_run, {
     mv_res[["regmult"]] <- local({
       tryCatch({
-        d <- mv_data(); yv <- input$mv_regmult_y; xv <- setdiff(input$mv_regmult_x, input$mv_regmult_y)
-        if (is.null(yv) || is.null(xv) || length(xv) < 1)
+        d <- mv_data(); yv <- input$mv_regmult_y; xv <- mv_predicteurs("regmult")
+        if (is.null(yv) || length(xv) < 1)
           return(list(ok = FALSE, error = "Définissez Y et au moins 1 prédicteur X."))
         sub <- d[, c(yv, xv), drop = FALSE]
         sub <- sub[stats::complete.cases(sub), , drop = FALSE]
-        choix <- NULL
-        if (!isFALSE(input$mv_regmult_auto)) {
-          hstat_set_seed(input$globalSeed)
-          choix <- shiny::withProgress(message = tr("Recherche du modèle le plus stable"),
-                                       value = 0.5, hstat_reg_candidats(sub, yv, xv))
-          xv <- choix$retenu
-        }
-        fml <- stats::as.formula(paste0("`", yv, "` ~ ",
-          paste0("`", xv, "`", collapse = " + ")))
+        choix <- .mv_choix_calcul("regmult", sub, yv, xv)
+        if (!is.null(choix)) xv <- choix$retenu
+        fml <- .hstat_reg_formule(yv, xv)
         fit <- stats::lm(fml, data = sub)
         s <- summary(fit)
         r2a <- s$adj.r.squared
@@ -7604,7 +7613,7 @@ server <- function(input, output, session) {
         names(sub) <- vars
         nclass <- input$mv_lca_nclass %||% 2
         fml <- stats::as.formula(paste0("cbind(",
-          paste0("`", vars, "`", collapse = ","), ") ~ 1"))
+          paste(hstat_bt(vars), collapse = ","), ") ~ 1"))
         hstat_set_seed(input$globalSeed)
         fit <- poLCA::poLCA(fml, data = sub, nclass = nclass,
                             nrep = hstat_borne_client(input$mv_lca_rep, 5, 1, 30), verbose = FALSE)
@@ -7670,8 +7679,8 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$mv_logit_run, {
     mv_res[["logit"]] <- local({
       tryCatch({
-        d <- mv_data(); yv <- input$mv_logit_y; xv <- setdiff(input$mv_logit_x, input$mv_logit_y)
-        if (is.null(yv) || is.null(xv) || length(xv) < 1)
+        d <- mv_data(); yv <- input$mv_logit_y; xv <- mv_predicteurs("logit")
+        if (is.null(yv) || length(xv) < 1)
           return(list(ok = FALSE, error = "Définissez Y et au moins 1 prédicteur X."))
         sub <- d[, c(yv, xv), drop = FALSE]
         sub <- sub[stats::complete.cases(sub), , drop = FALSE]
@@ -7679,20 +7688,14 @@ server <- function(input, output, session) {
         nlev <- nlevels(sub[[yv]])
         if (nlev < 2)
           return(list(ok = FALSE, error = "La réponse doit avoir au moins 2 modalités."))
-        choix <- NULL
-        if (!isFALSE(input$mv_logit_auto)) {
-          hstat_set_seed(input$globalSeed)
-          choix <- shiny::withProgress(message = tr("Recherche du modèle le plus stable"),
-                                       value = 0.5, hstat_reg_candidats(sub, yv, xv))
-          xv <- choix$retenu
-        }
-        fml <- stats::as.formula(paste0("`", yv, "` ~ ",
-          paste0("`", xv, "`", collapse = " + ")))
+        choix <- .mv_choix_calcul("logit", sub, yv, xv)
+        if (!is.null(choix)) xv <- choix$retenu
+        fml <- .hstat_reg_formule(yv, xv)
 
         if (nlev == 2) {
           gl  <- hstat_glm_fit(fml, data = sub, family = stats::binomial())
           fit <- gl$fit
-          ll0 <- hstat_glm_fit(stats::as.formula(paste0("`",yv,"` ~ 1")),
+          ll0 <- hstat_glm_fit(stats::as.formula(paste0(hstat_bt(yv), " ~ 1")),
                                data = sub, family = stats::binomial())$fit
           mcf <- as.numeric(1 - stats::logLik(fit)/stats::logLik(ll0))
           pp <- stats::predict(fit, type = "response")
@@ -7762,7 +7765,7 @@ server <- function(input, output, session) {
           if (!mv_has("nnet"))
             return(list(ok = FALSE, error = "Package 'nnet' requis pour la logistique multinomiale."))
           fit <- nnet::multinom(fml, data = sub, trace = FALSE)
-          ll0 <- nnet::multinom(stats::as.formula(paste0("`",yv,"` ~ 1")),
+          ll0 <- nnet::multinom(stats::as.formula(paste0(hstat_bt(yv), " ~ 1")),
                                 data = sub, trace = FALSE)
           mcf <- 1 - as.numeric(stats::logLik(fit))/as.numeric(stats::logLik(ll0))
           pc <- stats::predict(fit)

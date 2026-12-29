@@ -439,8 +439,7 @@ mod_timeseries_server <- function(id, values) {
           return(data.frame(Modele = lab, `RMSE (validation)` = NA, RMSE = NA,
                             MAE = NA, `MAPE (%)` = NA, MASE = NA, AIC = NA,
                             Statut = trf("Échec : %s", r$err), check.names = FALSE))
-        v <- function(m, d = r$metrics) { i <- match(m, d$Metrique)
-                                          if (is.na(i)) NA else d$Valeur[i] }
+        v <- function(m, d = r$metrics) .hstat_metrique(d, m)
         data.frame(Modele = lab, `RMSE (validation)` = v("RMSE", r$metrics_val),
                    RMSE = v("RMSE"), MAE = v("MAE"),
                    `MAPE (%)` = v("MAPE (%)"), MASE = round(r$mase, 4),
