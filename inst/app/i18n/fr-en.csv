@@ -8413,11 +8413,9 @@ July 28-03"
 "ddl de l'effet","Effect df"
 "ddl résiduel","Residual df"
 "Comparer à une valeur de référence","Compare with a reference value"
-"Ne garder que les variables stables (sélection par stabilité)","Keep only stable variables (stability selection)"
 "Méthode de sélection","Selection method"
 "Seuil de stabilité (%)","Stability threshold (%)"
 "Nombre de tirages","Number of resamples"
-"La sélection est refaite sur des moitiés tirées au hasard du jeu d'entraînement ; une variable est gardée si elle ressort dans au moins la part de tirages demandée. La validation et le test n'y participent pas. Chaque modèle est aussi ajusté avec toutes les variables, pour comparer.","Selection is repeated on random halves of the training set; a variable is kept if it comes out in at least the requested share of resamples. The validation and test sets take no part in it. Each model is also fitted with all the variables, for comparison."
 "Stabilité des variables","Variable stability"
 "Sélection des variables stables","Selecting stable variables"
 "Élimination descendante (backward, BIC)","Backward elimination (BIC)"
@@ -8429,7 +8427,6 @@ July 28-03"
 "RMSE (validation, toutes les variables)","RMSE (validation, all variables)"
 "Exactitude (validation, toutes les variables)","Accuracy (validation, all variables)"
 "demande au moins deux variables explicatives","requires at least two predictors"
-"Aucune variable n'atteint le seuil de stabilité de %s %% : la plus fréquente, « %s », ressort dans %s %% des tirages. Baissez le seuil, ou essayez une autre méthode de sélection.","No variable reaches the stability threshold of %s%%: the most frequent, ""%s"", comes out in %s%% of the resamples. Lower the threshold, or try another selection method."
 " %d variable(s) stable(s) sur %d, au seuil de %s %% sur %d tirages (%s) : %s."," %d stable variable(s) out of %d, at the %s%% threshold over %d resamples (%s): %s."
 " À la limite, retenue(s) dans la moitié des tirages au moins : %s."," Borderline, kept in at least half of the resamples: %s."
 " Variables très corrélées, qui se partagent les sélections : %s. Une variable écartée peut être utile : gardez la plus facile à mesurer de chaque paire et relancez."," Highly correlated variables, which share the selections: %s. A discarded variable may be useful: keep the one that is easiest to measure in each pair and run again."
@@ -8445,3 +8442,50 @@ July 28-03"
 "La forêt aléatoire n'accepte pas plus de 53 modalités par variable qualitative : choisissez Elastic-Net.","The random forest accepts at most 53 levels per categorical variable: choose Elastic-Net."
 "La sélection a échoué sur %d tirages sur %d : %s","Selection failed on %d resamples out of %d: %s"
 " Variables retenues mais redondantes, car très corrélées : %s. Une seule de chaque paire peut suffire : retirez l'autre et comparez."," Variables kept but redundant, as they are highly correlated: %s. One of each pair may be enough: remove the other and compare."
+"L'erreur de validation la plus faible est celle de %s, mais l'écart tient dans une erreur-type et ce modèle est plus complexe.","The lowest validation error is that of %s, but the gap is within one standard error and that model is more complex."
+Modèle proposé : %s (%s).,Proposed model: %s (%s).
+%s : aucune variable n'atteint le seuil de stabilité de %s %%.,%s: no variable reaches the stability threshold of %s%%.
+%s — toutes les variables,%s — all variables
+%s — variables stables,%s — stable variables
+Aucun modèle ajusté à comparer.,No fitted model to compare.
+Aucun modèle n'a pu être évalué sur la moitié des rééchantillonnages.,No model could be evaluated on half of the resamples.
+"C'est le plus simple des modèles dont l'erreur de validation reste à moins d'une erreur-type de la plus faible, sur %d tirages avec remise du jeu de validation ; le jeu de test, resté à l'écart de l'entraînement et du choix, mesure sa performance.","It is the simplest of the models whose validation error stays within one standard error of the lowest, over %d draws with replacement of the validation set; the test set, kept out of training and selection, measures its performance."
+Choix automatique du modèle le plus stable,Automatic choice of the most stable model
+Nombre de coefficients,Number of coefficients
+Exactitude en test : %s.,Test accuracy: %s.
+Fréquence de sélection des variables (%),Variable selection frequency (%)
+"Les variables stables sont celles qui ressortent dans au moins %s %% de %d sélections refaites sur des moitiés tirées au hasard des données. Chaque ensemble de variables est évalué par validation croisée répétée (%d rééchantillonnages, les mêmes pour tous) ; est retenu le plus simple des modèles dont l'erreur reste à moins d'une erreur-type de la plus faible. Les variables étant choisies sur toutes les lignes, l'erreur des modèles réduits et les p-values du modèle retenu sont un peu optimistes.","Stable variables are those selected in at least %s%% of %d selections repeated on random halves of the data. Each set of variables is evaluated by repeated cross-validation (%d resamples, the same for all); the simplest model whose error stays within one standard error of the lowest is retained. Since the variables are chosen on all rows, the error of the reduced models and the p-values of the retained model are slightly optimistic."
+Log-loss (validation croisée),Log-loss (cross-validation)
+"Modèle retenu : %s, avec %d variable(s) : %s. Les résultats ci-dessous portent sur ce modèle.","Retained model: %s, with %d variable(s): %s. The results below refer to this model."
+Motif du choix,Reason for the choice
+Nombre de variables,Number of variables
+Non retenu : erreur supérieure de plus d'une erreur-type à la plus faible.,Not retained: error more than one standard error above the lowest.
+"Non retenu : erreur équivalente, mais modèle plus complexe.","Not retained: equivalent error, but more complex model."
+Non retenu : l'évaluation a échoué sur plus de la moitié des rééchantillonnages.,Not retained: evaluation failed on more than half of the resamples.
+Part des rééchantillonnages où il est le meilleur (%),Share of resamples where it is the best (%)
+Part des tirages où il est le meilleur (%),Share of draws where it is the best (%)
+Proposer automatiquement le modèle le plus stable (variables stables),Automatically propose the most stable model (stable variables)
+RMSE (validation croisée),RMSE (cross-validation)
+"RMSE (validation, moyenne des tirages)","RMSE (validation, mean over draws)"
+RMSE en test : %s.,Test RMSE: %s.
+Recherche du modèle le plus stable,Searching for the most stable model
+Modèle retenu,Retained model
+"Retenu : erreur la plus faible, et aucun autre modèle ne s'en approche à moins d'une erreur-type.","Retained: lowest error, and no other model comes within one standard error of it."
+"Retenu : erreur la plus faible, et le plus simple des modèles équivalents.","Retained: lowest error, and the simplest of the equivalent models."
+Retenu : la validation croisée n'a pas pu départager les modèles.,Retained: cross-validation could not separate the models.
+Retenu : le plus simple des modèles dont l'erreur reste à moins d'une erreur-type de la plus faible.,Retained: the simplest of the models whose error stays within one standard error of the lowest.
+Sélection des variables stables impossible : %s Les modèles sont ajustés avec toutes les variables.,Selection of stable variables impossible: %s The models are fitted with all variables.
+"Taux d'erreur (validation, moyenne des tirages)","Error rate (validation, mean over draws)"
+Toutes les variables,All variables
+Toutes les variables (%d),All variables (%d)
+Toutes les variables sont stables : les modèles sont ajustés avec toutes les variables.,All variables are stable: the models are fitted with all variables.
+Variables choisies,Chosen variables
+Variables stables (%d),Stable variables (%d)
+Variables stables — %s,Stable variables — %s
+"toutes les variables, %d","all variables, %d"
+"variables stables, %d","stable variables, %d"
+"Aucune variable n'atteint le seuil de stabilité de %s %% : la plus fréquente, « %s », ressort dans %s %% des tirages. Les modèles sont ajustés avec toutes les variables.","No variable reaches the stability threshold of %s%%: the most frequent, “%s”, is selected in %s%% of draws. The models are fitted with all variables."
+"Comparer aussi chaque modèle sur les seules variables stables, et proposer le plus stable","Also compare each model on the stable variables only, and propose the most stable"
+La sélection est refaite sur des moitiés tirées au hasard du jeu d'entraînement ; une variable est gardée si elle ressort dans au moins la part de tirages demandée. La validation et le test n'y participent pas. Chaque modèle est ajusté avec les variables stables et avec toutes les variables ; le modèle proposé est choisi automatiquement parmi tous.,The selection is repeated on random halves of the training set; a variable is kept if it is selected in at least the requested share of draws. Validation and test take no part. Each model is fitted with the stable variables and with all variables; the proposed model is chosen automatically among all of them.
+"Validation croisée faite sur %d lignes tirées au hasard parmi %d.","Cross-validation run on %d rows drawn at random from %d."
+"Retenu : seul modèle à évaluer.","Retained: the only model to evaluate."

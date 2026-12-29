@@ -14458,3 +14458,66 @@ sur les variables retenues. Décochée par défaut : rien ne change.
 Mesuré sur 18 variables dont 4 utiles, 60 tirages, 8 jeux (utiles retrouvées sur
 4) : à 60 lignes, 3,25 pour `backward` et 2,38 pour `enet` ; 3,75 pour les deux
 à 150 lignes ; 4 à 500. Relations linéaires : elles n'avantagent pas la forêt.
+
+## Le modèle le plus stable se propose tout seul (1.95.0)
+
+Demandé : que la sélection des variables stables s'applique aussi aux
+régressions linéaire et logistique de l'analyse multivariée, et que, **sans
+réglage manuel**, le modèle le plus stable soit proposé et comparé aux modèles
+non retenus — dans l'analyse multivariée comme en Machine learning.
+
+`hstat_choix_stable()` (`R/utils.R`) porte la règle, commune aux deux modules :
+les candidats sont évalués sur **les mêmes** rééchantillonnages, et est retenu
+le plus simple de ceux dont l'erreur moyenne reste à moins d'**une erreur-type**
+de la plus faible (règle de Breiman et al., 1984). À complexité égale,
+l'emporte celui qui est le plus souvent le meilleur (colonne « Part des
+rééchantillonnages où il est le meilleur »). Chaque ligne porte son motif.
+
+| Module | Candidats | Rééchantillonnages | Erreur | Complexité |
+|---|---|---|---|---|
+| Régression linéaire, logistique (multivarié) | toutes les variables, puis les variables stables d'Elastic-Net, du backward BIC (linéaire seulement) et de la forêt | validation croisée 5 plis × 10 (`hstat_cv_plis`, stratifiée par classe) | RMSE ; log-loss | coefficients, puis variables |
+| Machine learning | chaque modèle coché, avec les variables stables **et** avec toutes | 200 tirages avec remise du jeu de validation (`hstat_erreurs_bootstrap`) | RMSE ; taux d'erreur | variables, puis famille (`.ML_COMPLEXITE`) |
+
+Cinq décisions, chacune testée :
+
+1. **L'erreur-type n'est pas la même selon le rééchantillonnage.** Sur des plis
+   de validation croisée, c'est celle de la moyenne (écart-type / √plis) ; sur
+   des tirages avec remise, c'est **l'écart-type des tirages lui-même**
+   (`bootstrap = TRUE`). Diviser par √200 rendait la tolérance artificiellement
+   étroite : le linéaire sur 18 variables passait devant le même sur les 3
+   vraies variables pour 0,013 de RMSE, quand l'erreur-type valait 0,10. Le test
+   pose un écart retenu sous une règle et écarté sous l'autre.
+2. **La sélection n'arrête plus l'entraînement.** Case cochée par défaut en ML ;
+   sans variable au seuil, ou si la sélection est impossible (trop peu de
+   lignes), les modèles s'ajustent avec toutes les variables et une note le dit.
+   Le test « aucune variable stable » attendait une erreur : il exige désormais
+   l'ajustement et la note.
+3. **La version complète d'un modèle se consulte.** En ML, chaque modèle existe
+   en deux versions (`id` et `id@tout`) dans « Modèle affiché » ; le
+   diagnostic, l'importance et le simulateur suivent les variables de la
+   version choisie (`f$p_tout`). Le modèle proposé est présélectionné.
+4. **Les résultats multivariés portent sur le modèle retenu** : coefficients,
+   diagnostics et figure sont ceux de ses variables, et la carte « Choix
+   automatique du modèle le plus stable » donne les candidats, la fréquence de
+   sélection de chaque variable et les motifs ; le classeur ajoute les feuilles
+   `Choix_du_modele` et `Stabilite_variables`. La case « Proposer
+   automatiquement le modèle le plus stable » (cochée) rend l'ancien
+   comportement.
+5. **Un même motif d'échec ne se répète pas par méthode** (« au moins 30
+   lignes » une fois, les trois méthodes nommées).
+
+Limite assumée, et dite à l'écran : dans l'analyse multivariée, les variables
+sont choisies sur toutes les lignes, si bien que l'erreur de validation croisée
+des modèles réduits et les p-values du modèle retenu sont un peu optimistes. Refaire la sélection dans chaque pli
+(50 × trois méthodes × 50 tirages) ne tiendrait pas dans un clic. En ML la
+sélection ne voit que l'entraînement, et le choix la validation : le test reste
+à l'écart.
+
+La validation croisée est bornée : 5 000 lignes tirées au hasard au plus
+(`HSTAT_CHOIX_MAX_N`, et on le dit) et 30 s, après dix plis au moins. Les plis
+sont joués pour tous les candidats avant de passer au suivant, si bien qu'un
+arrêt garde des comparaisons sur les mêmes plis.
+
+Les en-têtes sont des phrases (« Modèle retenu », « Motif du choix »,
+« Nombre de coefficients ») : « Retenu » ou « Motif » seuls seraient des
+modalités plausibles d'un fichier.

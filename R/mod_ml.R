@@ -72,6 +72,11 @@ HSTAT_SVM_MAX_N <- 5000L
   hstat_garder_choix(unique(sel), .ml_catalog(task), HSTAT_ML_DEFAUT[[task]])
 }
 
+# Rang de complexite d'une famille de modeles, du plus simple au plus complexe :
+# a erreur equivalente, le choix automatique prefere le plus bas.
+.ML_COMPLEXITE <- c(lm = 1, logit = 1, ridge = 2, lasso = 2, enet = 2, nb = 3, knn = 4,
+                    rpart = 5, svm = 6, nnet = 7, rf = 8, xgb = 9)
+
 # Reglages lus par chaque modele : en changer un ne reajuste que lui
 .ML_REGLAGES <- list(enet = "hpAlpha", rpart = "hpCp", rf = "hpTrees",
                      xgb = c("hpRounds", "hpDepth", "hpEta"), svm = c("hpKernel", "hpCost"),
@@ -114,7 +119,7 @@ mod_ml_ui <- function(id) {
               shiny::numericInput(ns("mlSeed"), "Graine aléatoire",
                                   value = 123, min = 1, step = 1),
               shiny::checkboxInput(ns("mlStab"),
-                "Ne garder que les variables stables (sélection par stabilité)", FALSE),
+                "Comparer aussi chaque modèle sur les seules variables stables, et proposer le plus stable", TRUE),
               shiny::conditionalPanel(
                 condition = sprintf("input['%s']", ns("mlStab")),
                 shiny::selectInput(ns("mlStabMeth"), "Méthode de sélection",
@@ -125,7 +130,7 @@ mod_ml_ui <- function(id) {
                   shiny::column(6, shiny::numericInput(ns("mlStabB"), "Nombre de tirages",
                                          value = 100, min = 20, max = 500, step = 10))),
                 shiny::tags$small(style = "color:#5f6b7a; display:block; margin-bottom:8px;",
-                  "La sélection est refaite sur des moitiés tirées au hasard du jeu d'entraînement ; une variable est gardée si elle ressort dans au moins la part de tirages demandée. La validation et le test n'y participent pas. Chaque modèle est aussi ajusté avec toutes les variables, pour comparer.")),
+                  "La sélection est refaite sur des moitiés tirées au hasard du jeu d'entraînement ; une variable est gardée si elle ressort dans au moins la part de tirages demandée. La validation et le test n'y participent pas. Chaque modèle est ajusté avec les variables stables et avec toutes les variables ; le modèle proposé est choisi automatiquement parmi tous.")),
               shiny::checkboxGroupInput(ns("mlModels"), "Modèles à comparer",
                 choices = .ml_catalog(),
                 selected = HSTAT_ML_DEFAUT$regression),
@@ -174,6 +179,10 @@ mod_ml_ui <- function(id) {
               withSpinner(DT::dataTableOutput(ns("mlCompare"))),
               hstat_export_table_ui(ns, "mlComp"),
               shiny::uiOutput(ns("mlBest")),
+              shiny::tags$h5(style = "font-weight:600; margin-top:14px;",
+                             shiny::icon("award"), " Choix automatique du modèle le plus stable"),
+              DT::dataTableOutput(ns("mlChoix")),
+              hstat_export_table_ui(ns, "mlCh"),
               shiny::uiOutput(ns("mlExclus")))),
         shiny::conditionalPanel(ns = ns, condition = "output.hasMlStab",
           shiny::fluidRow(
@@ -756,7 +765,7 @@ mod_ml_server <- function(id, values) {
       out <- m_test$o; mets <- m_test$m
       if (!is.null(imp)) imp <- imp[order(-imp$Importance), , drop = FALSE]
       list(ok = TRUE, label = label, predict_fun = pf, metrics = mets,
-           metrics_val = m_val$m,
+           metrics_val = m_val$m, pred_val = m_val$o$pred,
            pred = out$pred, prob = out$prob, imp = imp, hp = hp, auto = auto, warn = warn)
     }
 
@@ -800,20 +809,27 @@ mod_ml_server <- function(id, values) {
       cat <- .ml_catalog()
       ids <- intersect(as.character(ids), cat)
       if (!length(ids)) return(etat(list(erreur = tr("Sélectionnez au moins un modèle."))))
-      stab <- NULL; p_tout <- p
+      # La selection n'arrete jamais l'entrainement : faute de variables stables,
+      # les modeles sont ajustes avec toutes les variables, et on le dit.
+      stab <- NULL; stab_note <- NULL; p_tout <- p; restreint <- FALSE
       if (isTRUE(input$mlStab)) {
         stab <- tryCatch(selectionner(p), error = function(e) e)
-        if (inherits(stab, "error")) return(etat(list(erreur = conditionMessage(stab))))
-        if (!length(stab$retenues))
-          return(etat(list(stab = stab, erreur = trf(
-            "Aucune variable n'atteint le seuil de stabilité de %s %% : la plus fréquente, « %s », ressort dans %s %% des tirages. Baissez le seuil, ou essayez une autre méthode de sélection.",
-            format(100 * stab$seuil), stab$freq$Variable[1], format(round(100 * stab$freq$Frequence[1]))))))
-        p <- restreindre(p, stab$internes)
+        if (inherits(stab, "error")) {
+          stab_note <- trf("Sélection des variables stables impossible : %s Les modèles sont ajustés avec toutes les variables.",
+                           conditionMessage(stab))
+          stab <- NULL
+        } else if (!length(stab$retenues))
+          stab_note <- trf(
+            "Aucune variable n'atteint le seuil de stabilité de %s %% : la plus fréquente, « %s », ressort dans %s %% des tirages. Les modèles sont ajustés avec toutes les variables.",
+            format(100 * stab$seuil), stab$freq$Variable[1], format(round(100 * stab$freq$Frequence[1])))
+        else if (length(stab$internes) == length(p$pi))
+          stab_note <- tr("Toutes les variables sont stables : les modèles sont ajustés avec toutes les variables.")
+        else { p <- restreindre(p, stab$internes); restreint <- TRUE }
       }
-      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target, is.null(stab)))
+      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target, restreint))
       e0 <- shiny::isolate(etat())
       # Memes donnees : les modeles gardes et le nouveau partagent un seul exemplaire
-      if (identical(e0$sig, sig)) p <- e0$p
+      if (identical(e0$sig, sig)) { p <- e0$p; if (restreint) p_tout <- e0$p_tout %||% p_tout }
       exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
       # Un modele lance seul ne fait pas oublier ceux deja ecartes et encore coches
       exclus_vus <- if (seul && identical(e0$sig, sig)) {
@@ -823,7 +839,7 @@ mod_ml_server <- function(id, values) {
       if (!length(setdiff(ids, names(exclus)))) {
         if (seul && identical(e0$sig, sig))
           return(etat(utils::modifyList(e0, list(exclus = exclus_vus, dernier = character(0)))))
-        return(etat(list(stab = stab, erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
+        return(etat(list(stab = stab, stab_note = stab_note, erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
           paste(sprintf("%s (%s)", .ml_label(names(exclus)), exclus), collapse = " ; ")))))
       }
       ids <- setdiff(ids, names(exclus))
@@ -845,16 +861,18 @@ mod_ml_server <- function(id, values) {
             r <- tryCatch(fit_ml(id, p),
               error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
             # Le meme modele avec toutes les variables, sur la meme validation
-            if (!is.null(stab) && isTRUE(r$ok)) {
+            if (restreint && isTRUE(r$ok)) {
               set.seed(graine_de(id))
-              r$metrics_val_tout <- tryCatch(fit_ml(id, p_tout)$metrics_val,
-                                             error = function(e) NULL)
+              r$tout <- tryCatch(fit_ml(id, p_tout),
+                error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
+              r$metrics_val_tout <- if (isTRUE(r$tout$ok)) r$tout$metrics_val
             }
             r$sig_hp <- reglages(id); r$graine <- graine_de(id)
             res[[id]] <- r
           }
         })
       etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
+                p_tout = if (restreint) p_tout, stab_note = stab_note,
                 dernier = if (seul) ids else a_faire, exclus = exclus_vus, stab = stab))
     }
     shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
@@ -926,17 +944,76 @@ mod_ml_server <- function(id, values) {
     hstat_export_table_handlers(output, "mlComp", function() comp_df(),
                                 "ml_comparaison")
 
+    # Choix automatique : chaque modele, avec les variables stables et avec
+    # toutes, est evalue sur les memes tirages avec remise de la validation.
+    choix_ml <- shiny::reactive({
+      f <- fits(); cls <- f$p$task == "classification"
+      cand <- list(); info <- NULL
+      ajoute <- function(cle, r, p, vars) {
+        cand[[cle]] <<- r$pred_val
+        info <<- rbind(info, data.frame(cle = cle, label = r$label, vars = vars,
+          nv = length(p$pi), rang = unname(.ML_COMPLEXITE[sub("@tout$", "", cle)]),
+          stringsAsFactors = FALSE))
+      }
+      for (id in names(f$res)) {
+        r <- f$res[[id]]
+        if (!isTRUE(r$ok) || is.null(r$pred_val)) next
+        ajoute(id, r, f$p, if (is.null(f$p_tout)) "toutes" else "stables")
+        if (isTRUE(r$tout$ok) && !is.null(r$tout$pred_val))
+          ajoute(paste0(id, "@tout"), r$tout, f$p_tout, "toutes")
+      }
+      shiny::validate(shiny::need(length(cand), tr("Aucun modèle ajusté à comparer.")))
+      set.seed(hstat_graine(input$mlSeed))
+      err <- hstat_erreurs_bootstrap(f$p$val[[f$p$ti]], cand)
+      ch <- hstat_choix_stable(err, list(info$nv, info$rang), bootstrap = TRUE)
+      quoi <- ifelse(info$vars == "stables",
+                     trf("Variables stables (%d)", info$nv), trf("Toutes les variables (%d)", info$nv))
+      tab <- data.frame(info$label, unname(quoi), ch$Moyenne, ch$Ecart_type,
+                        round(100 * ch$Part_meilleur, 1),
+                        ifelse(ch$Retenu, tr("Oui"), tr("Non")), ch$Motif, stringsAsFactors = FALSE)
+      names(tab) <- c(tr("Modèle"), tr("Variables"),
+                      if (cls) tr("Taux d'erreur (validation, moyenne des tirages)")
+                      else tr("RMSE (validation, moyenne des tirages)"),
+                      tr("Écart-type"), tr("Part des tirages où il est le meilleur (%)"),
+                      tr("Modèle retenu"), tr("Motif du choix"))
+      o <- order(!ch$Retenu, ch$Moyenne)
+      list(table = tab[o, , drop = FALSE], retenu = info$cle[ch$Retenu],
+           info = info[ch$Retenu, ], meilleur = info$cle[which.min(ch$Moyenne)],
+           cls = cls, B = nrow(err))
+    })
+    output$mlChoix <- DT::renderDataTable({
+      dt <- DT::datatable(choix_ml()$table, rownames = FALSE,
+                          options = list(dom = "t", pageLength = 30, scrollX = TRUE))
+      DT::formatSignif(dt, 3:4, 4, mark = " ")
+    })
+    hstat_export_table_handlers(output, "mlCh", function() choix_ml()$table,
+                                "ml_choix_modele_stable")
+
     output$mlBest <- shiny::renderUI({
-      d <- comp_df(); d <- d[d$Statut == "OK", , drop = FALSE]
-      if (nrow(d) == 0) return(NULL)
-      cls <- fits()$p$task == "classification"
-      shiny::div(class = "callout callout-info", style = "margin-top:10px;", shiny::icon("trophy"),
-          shiny::strong(trf(" Meilleur modèle : %s ", d[["Modèle"]][1])),
-          if (cls) trf("(exactitude : %s en validation, %s en test). ",
-                       format(round(d[[2]][1], 3)), format(round(d[[3]][1], 3)))
-          else trf("(RMSE : %s en validation, %s en test). ",
-                   format(d[[2]][1], big.mark = " "), format(d[[3]][1], big.mark = " ")),
-          "Le modèle est choisi sur le jeu de validation ; sa performance est mesurée sur le jeu de test, resté à l'écart de l'entraînement et du choix.")
+      ch <- tryCatch(choix_ml(), error = function(e) NULL)
+      f <- fits()
+      note <- if (!is.null(f$stab_note))
+        shiny::div(class = "callout callout-warning", style = "margin-top:10px;",
+                   shiny::icon("triangle-exclamation"), " ", f$stab_note)
+      if (is.null(ch)) return(note)
+      r_de <- function(cle) {
+        r <- f$res[[sub("@tout$", "", cle)]]
+        if (endsWith(cle, "@tout")) r$tout else r
+      }
+      r <- r_de(ch$retenu)
+      v <- function(m) { i <- match(m, r$metrics$Metrique); if (is.na(i)) NA else r$metrics$Valeur[i] }
+      quoi <- if (ch$info$vars == "stables") trf("variables stables, %d", ch$info$nv)
+              else trf("toutes les variables, %d", ch$info$nv)
+      shiny::tagList(
+        shiny::div(class = "callout callout-info", style = "margin-top:10px;", shiny::icon("trophy"),
+          shiny::strong(trf(" Modèle proposé : %s (%s). ", r$label, quoi)),
+          if (ch$cls) trf("Exactitude en test : %s. ", format(round(v("Exactitude (accuracy)"), 3)))
+          else trf("RMSE en test : %s. ", format(v("RMSE"), big.mark = " ")),
+          trf("C'est le plus simple des modèles dont l'erreur de validation reste à moins d'une erreur-type de la plus faible, sur %d tirages avec remise du jeu de validation ; le jeu de test, resté à l'écart de l'entraînement et du choix, mesure sa performance.", ch$B),
+          if (!identical(ch$meilleur, ch$retenu))
+            trf(" L'erreur de validation la plus faible est celle de %s, mais l'écart tient dans une erreur-type et ce modèle est plus complexe.",
+                r_de(ch$meilleur)$label)),
+        note)
     })
 
     # Stabilite des variables : visible meme quand aucune n'atteint le seuil
@@ -1032,7 +1109,15 @@ mod_ml_server <- function(id, values) {
       f <- etat(); shiny::req(is.null(f$erreur))
       ok <- names(f$res)[vapply(f$res, function(r) isTRUE(r$ok), logical(1))]
       labs <- vapply(f$res[ok], function(r) r$label, character(1))
+      # Avec les variables stables, chaque modele existe en deux versions
+      if (!is.null(f$p_tout)) {
+        tt <- ok[vapply(f$res[ok], function(r) isTRUE(r$tout$ok), logical(1))]
+        labs <- c(trf("%s — variables stables", labs), trf("%s — toutes les variables", labs[tt]))
+        ok <- c(ok, paste0(tt, "@tout"))
+      }
+      propose <- tryCatch(shiny::isolate(choix_ml())$retenu, error = function(e) NULL)
       sel <- if (length(f$dernier) == 1L && f$dernier %in% ok) f$dernier
+             else if (length(propose) && propose %in% ok) propose
              else if (isTRUE(input$mlShow %in% ok)) input$mlShow
              else if (length(ok)) ok[1] else NULL
       shiny::updateSelectInput(session, "mlShow", choices = stats::setNames(ok, labs),
@@ -1041,7 +1126,7 @@ mod_ml_server <- function(id, values) {
 
     output$mlDoc <- shiny::renderUI({
       shiny::req(nzchar(input$mlShow %||% ""))
-      hstat_model_doc_ui(input$mlShow)
+      hstat_model_doc_ui(sub("@tout$", "", input$mlShow))
     })
     output$mlHp <- shiny::renderUI({
       c0 <- tryCatch(cur(), error = function(e) NULL)
@@ -1062,9 +1147,11 @@ mod_ml_server <- function(id, values) {
 
     cur <- shiny::reactive({
       f <- fits(); shiny::req(f, nzchar(input$mlShow %||% ""))
-      r <- f$res[[input$mlShow]]
+      tout <- endsWith(input$mlShow, "@tout")
+      r <- f$res[[sub("@tout$", "", input$mlShow)]]
+      if (tout) r <- r$tout
       shiny::validate(shiny::need(isTRUE(r$ok), "Ce modèle a échoué sur ces données."))
-      list(r = r, p = f$p)
+      list(r = r, p = if (tout) f$p_tout else f$p)
     })
 
     # Graphique principal : obs vs préd / ROC
@@ -1181,7 +1268,9 @@ mod_ml_server <- function(id, values) {
           "Variable cible"               = p$target,
           "Nombre de predicteurs"        = length(p$preds),
           "Predicteurs"                  = p$preds,
-          "Selection par stabilite"      = if (!is.null(st <- fits()$stab))
+          "Selection par stabilite"      = if (!is.null(st <- fits()$stab) &&
+                                                !is.null(fits()$p_tout) &&
+                                                !endsWith(input$mlShow, "@tout"))
                                              sprintf("%s, seuil %s %%, %d tirages",
                                                      st$methode, format(100 * st$seuil), st$B),
           "Observations (apprentissage)" = nrow(p$train),

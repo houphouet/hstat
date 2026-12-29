@@ -5536,6 +5536,37 @@ server <- function(input, output, session) {
           " ", text))
   }
 
+  # Choix automatique du modele le plus stable (regressions lineaire et
+  # logistique) : les candidats, celui qui est retenu et pourquoi.
+  .mv_signif <- function(df) {
+    df[] <- lapply(df, function(v) if (is.double(v)) signif(v, 5) else v); df
+  }
+  .mv_choix_stable_ui <- function(ch, accent = "#2e7d32") {
+    if (is.null(ch)) return(NULL)
+    mv_card(border_color = accent,
+      mv_section_header(tr("Choix automatique du modèle le plus stable"), accent, "award"),
+      mv_info_note(trf("Les variables stables sont celles qui ressortent dans au moins %s %% de %d sélections refaites sur des moitiés tirées au hasard des données. Chaque ensemble de variables est évalué par validation croisée répétée (%d rééchantillonnages, les mêmes pour tous) ; est retenu le plus simple des modèles dont l'erreur reste à moins d'une erreur-type de la plus faible. Les variables étant choisies sur toutes les lignes, l'erreur des modèles réduits et les p-values du modèle retenu sont un peu optimistes.",
+        format(100 * ch$seuil), ch$B, ch$n_plis)),
+      # L'essentiel a l'ecran ; le classeur porte toutes les colonnes.
+      shiny::div(style = "overflow-x:auto;",
+        mv_data_table(.mv_signif(ch$table[c(tr("Modèle retenu"), tr("Modèle"), tr("Variables"),
+                                            ch$critere, tr("Motif du choix"))]),
+                      accent, digits = 12)),
+      mv_interp_bar(trf("Modèle retenu : %s, avec %d variable(s) : %s. Les résultats ci-dessous portent sur ce modèle.",
+        ch$nom, length(ch$retenu), paste(ch$retenu, collapse = ", ")), accent),
+      if (length(ch$notes)) mv_status_box("warn", paste(ch$notes, collapse = " ")),
+      if (!is.null(ch$freq)) shiny::tagList(
+        shiny::h5(style = "margin-top:14px; font-weight:bold; color:#2c3e50;",
+                  shiny::icon("filter"), " ", tr("Fréquence de sélection des variables (%)")),
+        shiny::div(style = "overflow-x:auto;", mv_data_table(ch$freq, accent, digits = 1))))
+  }
+  .mv_choix_exports <- function(ch) if (is.null(ch)) list() else
+    c(list(Choix_du_modele = ch$table),
+      if (!is.null(ch$freq)) list(Stabilite_variables = ch$freq))
+  .mv_choix_case <- function(id)
+    shiny::checkboxInput(id, tr("Proposer automatiquement le modèle le plus stable (variables stables)"),
+                         value = TRUE)
+
   .mv_cond_render <- function(title, badges, msgs, level) {
     border <- mv_col(level); bg <- switch(level, ok = "#eafaf1", warn = "#fef9ec", "#fdf0ef")
     shiny::tagList(
@@ -5979,7 +6010,8 @@ server <- function(input, output, session) {
                     selectize = TRUE),
         p(style = "font-size:11px;color:#6c757d;font-style:italic;margin-top:4px;",
           shiny::icon("info-circle"),
-          " Cliquez pour ajouter plusieurs prédicteurs ; retirez-les avec la croix.")))
+          " Cliquez pour ajouter plusieurs prédicteurs ; retirez-les avec la croix."),
+        .mv_choix_case("mv_regmult_auto")))
   })
 
   output$mv_afc_controls <- shiny::renderUI({
@@ -6071,7 +6103,8 @@ server <- function(input, output, session) {
       mv_opt_box(shiny::h5(shiny::icon("chart-line"), " Prédicteurs X"),
         pickerInput("mv_logit_x", "Prédicteurs :", choices = names(mv_data()),
                     multiple = TRUE,
-                    options = list(`actions-box` = TRUE, `live-search` = TRUE))))
+                    options = list(`actions-box` = TRUE, `live-search` = TRUE)),
+        .mv_choix_case("mv_logit_auto")))
   })
 
   output$mv_famd_controls <- shiny::renderUI({
@@ -7151,6 +7184,13 @@ server <- function(input, output, session) {
           return(list(ok = FALSE, error = "Définissez Y et au moins 1 prédicteur X."))
         sub <- d[, c(yv, xv), drop = FALSE]
         sub <- sub[stats::complete.cases(sub), , drop = FALSE]
+        choix <- NULL
+        if (!isFALSE(input$mv_regmult_auto)) {
+          hstat_set_seed(input$globalSeed)
+          choix <- shiny::withProgress(message = tr("Recherche du modèle le plus stable"),
+                                       value = 0.5, hstat_reg_candidats(sub, yv, xv))
+          xv <- choix$retenu
+        }
         fml <- stats::as.formula(paste0("`", yv, "` ~ ",
           paste0("`", xv, "`", collapse = " + ")))
         fit <- stats::lm(fml, data = sub)
@@ -7199,6 +7239,7 @@ server <- function(input, output, session) {
           t = round(coefs[,3],3), p_value = round(coefs[,4],4))
         res_df <- data.frame(Ajuste = stats::fitted(fit), Residu = stats::residuals(fit))
         render <- shiny::tagList(
+          .mv_choix_stable_ui(choix),
           mv_card(border_color = "#1565c0",
             mv_section_header("Qualité d'ajustement & validité", "#1565c0", "chart-line"),
             mv_info_note("Pouvoir explicatif du modèle et vérification des hypothèses sur les résidus."),
@@ -7222,7 +7263,7 @@ server <- function(input, output, session) {
                    x = "Valeurs ajustées", y = "Résidus") +
               mv_gg_theme()
           },
-          exports = list(Metriques = metrics, Coefficients = coef_df))
+          exports = c(list(Metriques = metrics, Coefficients = coef_df), .mv_choix_exports(choix)))
       }, error = function(e) list(ok = FALSE, error = hstat_err_fr(e)))
     })
   })
@@ -7636,6 +7677,13 @@ server <- function(input, output, session) {
         nlev <- nlevels(sub[[yv]])
         if (nlev < 2)
           return(list(ok = FALSE, error = "La réponse doit avoir au moins 2 modalités."))
+        choix <- NULL
+        if (!isFALSE(input$mv_logit_auto)) {
+          hstat_set_seed(input$globalSeed)
+          choix <- shiny::withProgress(message = tr("Recherche du modèle le plus stable"),
+                                       value = 0.5, hstat_reg_candidats(sub, yv, xv))
+          xv <- choix$retenu
+        }
         fml <- stats::as.formula(paste0("`", yv, "` ~ ",
           paste0("`", xv, "`", collapse = " + ")))
 
@@ -7751,7 +7799,9 @@ server <- function(input, output, session) {
           summ <- utils::capture.output(summary(fit))
           note <- "Régression logistique multinomiale estimée."
         }
+        exports <- c(exports, .mv_choix_exports(choix))
         render <- shiny::tagList(
+          .mv_choix_stable_ui(choix, "#6a1b9a"),
           mv_card(border_color = "#6a1b9a",
             mv_section_header("Qualité d'ajustement & discrimination", "#6a1b9a", "shapes"),
             mv_info_note("Ajustement (pseudo-R2), discrimination (AUC) et calibration du modèle logistique."),
