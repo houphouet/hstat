@@ -10312,7 +10312,12 @@ hstat_stab_selection <- function(d, y, methode = "enet", B = 100L, avancer = NUL
     stop(trf("La sélection par stabilité demande au moins %d lignes d'entraînement (%d disponibles).",
              2L * HSTAT_STAB_MIN_N, length(y)))
   vars <- names(d)
-  d[] <- lapply(d, function(v) if (is.numeric(v)) v else droplevels(as.factor(v)))
+  # Une date ou une duree est une quantite, comme pour lm() : en facteur, elle
+  # porterait une modalite par jour et ne ressortirait jamais.
+  d[] <- lapply(d, function(v) {
+    if (inherits(v, c("Date", "POSIXt", "difftime"))) { v <- as.numeric(v); v - min(v) }
+    else if (is.numeric(v)) v else droplevels(as.factor(v))
+  })
   variable <- vapply(d, function(v) length(unique(v)) > 1, logical(1))
   if (!any(variable)) stop(tr("Toutes les variables explicatives sont constantes sur l'entraînement."))
   u <- d[variable]
@@ -10389,6 +10394,9 @@ HSTAT_CHOIX_BOOT <- 200L
 # Lignes au plus pour la validation croisee, et plis joues avant tout arret.
 HSTAT_CHOIX_MAX_N <- 5000L
 HSTAT_CHOIX_MIN_PLIS <- 10L
+# Au-dela, arret meme avant ces dix plis : un ajustement a des centaines de
+# coefficients prend plusieurs secondes par pli.
+HSTAT_CHOIX_ARRET_S <- 60
 
 # Plis de validation croisee repetee, stratifies par classe pour une cible
 # qualitative : chaque element est l'indice des lignes de test d'un pli.
@@ -10415,10 +10423,18 @@ hstat_choix_stable <- function(err, complexite = list(), bootstrap = FALSE) {
   err <- as.matrix(err); err[!is.finite(err)] <- NA
   k <- ncol(err)
   reussis <- colSums(!is.na(err))
-  moy <- suppressWarnings(colMeans(err, na.rm = TRUE)); moy[reussis == 0] <- NA
+  valide <- reussis > 0 & reussis >= nrow(err) / 2
+  # Un candidat qui echoue sur un reechantillon (modalite rare absente de
+  # l'ajustement) ne doit pas echapper a une ligne que les autres paient : les
+  # candidats valides se comparent sur les seuls reechantillons communs.
+  if (any(valide)) {
+    communs <- stats::complete.cases(err[, valide, drop = FALSE])
+    if (sum(communs) > 1) err[!communs, valide] <- NA
+  }
+  n_err <- colSums(!is.na(err))
+  moy <- suppressWarnings(colMeans(err, na.rm = TRUE)); moy[n_err == 0] <- NA
   et <- apply(err, 2, function(v) if (sum(!is.na(v)) > 1) stats::sd(v, na.rm = TRUE) else NA_real_)
-  es <- if (bootstrap) et else et / sqrt(reussis)
-  valide <- reussis >= nrow(err) / 2 & is.finite(moy)
+  es <- if (bootstrap) et else et / sqrt(n_err)
   if (!any(valide))
     stop(tr("Aucun modèle n'a pu être évalué sur la moitié des rééchantillonnages."))
   part <- rep(NA_real_, k)
@@ -10532,12 +10548,16 @@ hstat_reg_candidats <- function(d, yv, xv, B = HSTAT_CHOIX_B, seuil = HSTAT_CHOI
     dv <- d[sample.int(nrow(d), HSTAT_CHOIX_MAX_N), , drop = FALSE]
     notes <- c(notes, trf("Validation croisée faite sur %d lignes tirées au hasard parmi %d.",
                           HSTAT_CHOIX_MAX_N, nrow(d)))
+    # Une classe rare que le tirage n'a pas prise ferait echouer tous les plis
+    if (cls) dv[[yv]] <- droplevels(dv[[yv]])
   }
   plis <- hstat_cv_plis(dv[[yv]])
   err <- matrix(NA_real_, length(plis), length(ens), dimnames = list(NULL, nom))
   debut <- proc.time()[["elapsed"]]; faits <- 0L
   for (i in seq_along(plis)) {
-    if (faits >= HSTAT_CHOIX_MIN_PLIS && proc.time()[["elapsed"]] - debut > max_s) break
+    ecoule <- proc.time()[["elapsed"]] - debut
+    if (faits >= HSTAT_CHOIX_MIN_PLIS && ecoule > max_s) break
+    if (faits >= 2L && ecoule > HSTAT_CHOIX_ARRET_S) break
     for (j in seq_along(ens))
       err[i, j] <- tryCatch(.hstat_reg_erreur(dv, yv, ens[[j]]$vars, plis[[i]]),
                             error = function(e) NA_real_)

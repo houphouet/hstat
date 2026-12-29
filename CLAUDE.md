@@ -14521,3 +14521,34 @@ arrêt garde des comparaisons sur les mêmes plis.
 Les en-têtes sont des phrases (« Modèle retenu », « Motif du choix »,
 « Nombre de coefficients ») : « Retenu » ou « Motif » seuls seraient des
 modalités plausibles d'un fichier.
+
+### Revue 1.95.1 : dix défauts du choix automatique
+
+- **La version « toutes les variables » restait celle d'avant.** La signature
+  des modèles gardés ne portait que sur les variables stables : ajouter ou
+  retirer une variable non stable ne réajustait rien. Elle porte aussi sur les
+  jeux complets.
+- **La réponse choisie parmi les prédicteurs** (« Tout sélectionner » en
+  régression logistique) faisait échouer toute la validation croisée : elle
+  ressortait comme la variable la plus stable. `setdiff()` la retire.
+- **Les candidats se comparent sur les rééchantillonnages communs.** Un modèle
+  qui échoue sur un pli (modalité rare absente de l'ajustement) échappait à
+  l'erreur que les autres y payaient.
+- **Une date est une quantité** dans la sélection par stabilité, comme pour
+  `lm()` : en facteur, elle portait une modalité par jour.
+- **Un ajustement lent s'arrête avant dix plis**, au bout de
+  `HSTAT_CHOIX_ARRET_S` (60 s) et de deux plis au moins : 800 modalités sur
+  5 000 lignes bloquaient le processus partagé 193 s.
+- **La graine écrite et celle des tirages sont celles du calcul**, pas celle du
+  champ au moment de l'affichage. Et la colonne « toutes les variables » de la
+  comparaison n'apparaît que si une version complète existe : elle sortait vide.
+- **La case du choix automatique porte un libellé nu**, traduit par le
+  navigateur : `tr()` rendait le panneau dépendant de la langue, et passer en
+  anglais effaçait la réponse et les prédicteurs choisis (vu au navigateur).
+- **Ridge, Lasso ou Elastic-Net seuls avec une seule variable stable**
+  arrêtaient l'entraînement ; ils s'ajustent avec toutes les variables, et une
+  note le dit.
+- **Une classe rare absente des 5 000 lignes tirées** faisait échouer tous les
+  plis de la validation croisée.
+- **Le modèle à l'erreur la plus faible est nommé avec sa version** (stables ou
+  toutes) : le texte opposait un modèle à lui-même.

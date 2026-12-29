@@ -790,7 +790,7 @@ mod_ml_server <- function(id, values) {
       s$retenues <- nom(retenues); s$internes <- p$pi[p$pi %in% retenues]
       s$freq$Variable <- nom(s$freq$Variable); s$constantes <- nom(s$constantes)
       s$paires$a <- nom(s$paires$a); s$paires$b <- nom(s$paires$b)
-      c(s, list(seuil = seuil, methode = names(HSTAT_STAB_METHODES)[match(meth, HSTAT_STAB_METHODES)]))
+      c(s, list(seuil = seuil, graine = hstat_graine(input$mlSeed), methode = names(HSTAT_STAB_METHODES)[match(meth, HSTAT_STAB_METHODES)]))
     }
     restreindre <- function(p, internes) {
       p$preds <- p$preds[match(internes, p$pi)]; p$pi <- internes
@@ -824,9 +824,21 @@ mod_ml_server <- function(id, values) {
             format(100 * stab$seuil), stab$freq$Variable[1], format(round(100 * stab$freq$Frequence[1])))
         else if (length(stab$internes) == length(p$pi))
           stab_note <- tr("Toutes les variables sont stables : les modèles sont ajustés avec toutes les variables.")
-        else { p <- restreindre(p, stab$internes); restreint <- TRUE }
+        else {
+          p <- restreindre(p, stab$internes); restreint <- TRUE
+          # Ridge, Lasso et Elastic-Net seuls, une seule variable stable
+          sans <- function(q) all(vapply(union(ids, intersect(input$mlModels, cat)),
+                                         function(i) !is.null(.ml_inapplicable(i, q)), logical(1)))
+          if (sans(p) && !sans(p_tout)) {
+            p <- p_tout; restreint <- FALSE
+            stab_note <- trf("Aucun des modèles choisis ne s'applique aux seules variables stables (%s) : ils sont ajustés avec toutes les variables.",
+                             paste(stab$retenues, collapse = ", "))
+          }
+        }
       }
-      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target, restreint))
+      # Les variables ecartees comptent : la version « toutes les variables » en depend
+      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target,
+                              if (restreint) p_tout[c("train", "val", "test")]))
       e0 <- shiny::isolate(etat())
       # Memes donnees : les modeles gardes et le nouveau partagent un seul exemplaire
       if (identical(e0$sig, sig)) { p <- e0$p; if (restreint) p_tout <- e0$p_tout %||% p_tout }
@@ -872,7 +884,7 @@ mod_ml_server <- function(id, values) {
           }
         })
       etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
-                p_tout = if (restreint) p_tout, stab_note = stab_note,
+                p_tout = if (restreint) p_tout, stab_note = stab_note, graine = graine,
                 dernier = if (seul) ids else a_faire, exclus = exclus_vus, stab = stab))
     }
     shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
@@ -920,7 +932,7 @@ mod_ml_server <- function(id, values) {
                         C3 = v("R2"), HP = r$hp %||% "", Statut = "OK")
       })
       out <- do.call(rbind, rows)
-      if (!is.null(f$stab))
+      if (!is.null(f$p_tout))
         vt <- vapply(f$res, function(r) {
           i <- match(if (cls) "Exactitude (accuracy)" else "RMSE", r$metrics_val_tout$Metrique)
           if (!length(i) || is.na(i)) NA_real_ else as.numeric(r$metrics_val_tout$Valeur[i])
@@ -930,7 +942,7 @@ mod_ml_server <- function(id, values) {
                                "Hyperparamètres retenus", "Statut")
                     else c("Modèle", "RMSE (validation)", "RMSE (test)", "MAE (test)",
                            "R2 (test)", "Hyperparamètres retenus", "Statut")
-      if (!is.null(f$stab))
+      if (!is.null(f$p_tout))
         out <- cbind(out[1:5], stats::setNames(data.frame(vt), if (cls)
           "Exactitude (validation, toutes les variables)"
           else "RMSE (validation, toutes les variables)"), out[6:7])
@@ -963,7 +975,7 @@ mod_ml_server <- function(id, values) {
           ajoute(paste0(id, "@tout"), r$tout, f$p_tout, "toutes")
       }
       shiny::validate(shiny::need(length(cand), tr("Aucun modèle ajusté à comparer.")))
-      set.seed(hstat_graine(input$mlSeed))
+      set.seed(f$graine)
       err <- hstat_erreurs_bootstrap(f$p$val[[f$p$ti]], cand)
       ch <- hstat_choix_stable(err, list(info$nv, info$rang), bootstrap = TRUE)
       quoi <- ifelse(info$vars == "stables",
@@ -979,6 +991,13 @@ mod_ml_server <- function(id, values) {
       o <- order(!ch$Retenu, ch$Moyenne)
       list(table = tab[o, , drop = FALSE], retenu = info$cle[ch$Retenu],
            info = info[ch$Retenu, ], meilleur = info$cle[which.min(ch$Moyenne)],
+           # Le meme modele existe en deux versions : son nom seul ne dit pas laquelle
+           meilleur_nom = local({
+             i <- which.min(ch$Moyenne)
+             if (is.null(f$p_tout)) info$label[i]
+             else if (info$vars[i] == "stables") trf("%s — variables stables", info$label[i])
+             else trf("%s — toutes les variables", info$label[i])
+           }),
            cls = cls, B = nrow(err))
     })
     output$mlChoix <- DT::renderDataTable({
@@ -1012,7 +1031,7 @@ mod_ml_server <- function(id, values) {
           trf("C'est le plus simple des modèles dont l'erreur de validation reste à moins d'une erreur-type de la plus faible, sur %d tirages avec remise du jeu de validation ; le jeu de test, resté à l'écart de l'entraînement et du choix, mesure sa performance.", ch$B),
           if (!identical(ch$meilleur, ch$retenu))
             trf(" L'erreur de validation la plus faible est celle de %s, mais l'écart tient dans une erreur-type et ce modèle est plus complexe.",
-                r_de(ch$meilleur)$label)),
+                ch$meilleur_nom)),
         note)
     })
 
@@ -1037,7 +1056,7 @@ mod_ml_server <- function(id, values) {
           "Seuil de stabilite (%)" = 100 * s$seuil,
           "Tirages"                = s$B,
           "Lignes par tirage"      = s$lignes,
-          "Graine aleatoire"       = hstat_graine(input$mlSeed))
+          "Graine aleatoire"       = s$graine)
       })
     stab_gg <- shiny::reactive({
       s <- stab_cur(); d <- utils::head(s$freq, 30)

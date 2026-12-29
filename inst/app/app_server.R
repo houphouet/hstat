@@ -5563,8 +5563,10 @@ server <- function(input, output, session) {
   .mv_choix_exports <- function(ch) if (is.null(ch)) list() else
     c(list(Choix_du_modele = ch$table),
       if (!is.null(ch$freq)) list(Stabilite_variables = ch$freq))
+  # Libelle nu, traduit par le navigateur : tr() rendrait le panneau dependant de
+  # la langue, et changer de langue effacerait les variables choisies.
   .mv_choix_case <- function(id)
-    shiny::checkboxInput(id, tr("Proposer automatiquement le modèle le plus stable (variables stables)"),
+    shiny::checkboxInput(id, "Proposer automatiquement le modèle le plus stable (variables stables)",
                          value = TRUE)
 
   .mv_cond_render <- function(title, badges, msgs, level) {
@@ -7179,7 +7181,7 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$mv_regmult_run, {
     mv_res[["regmult"]] <- local({
       tryCatch({
-        d <- mv_data(); yv <- input$mv_regmult_y; xv <- input$mv_regmult_x
+        d <- mv_data(); yv <- input$mv_regmult_y; xv <- setdiff(input$mv_regmult_x, input$mv_regmult_y)
         if (is.null(yv) || is.null(xv) || length(xv) < 1)
           return(list(ok = FALSE, error = "Définissez Y et au moins 1 prédicteur X."))
         sub <- d[, c(yv, xv), drop = FALSE]
@@ -7668,7 +7670,7 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$mv_logit_run, {
     mv_res[["logit"]] <- local({
       tryCatch({
-        d <- mv_data(); yv <- input$mv_logit_y; xv <- input$mv_logit_x
+        d <- mv_data(); yv <- input$mv_logit_y; xv <- setdiff(input$mv_logit_x, input$mv_logit_y)
         if (is.null(yv) || is.null(xv) || length(xv) < 1)
           return(list(ok = FALSE, error = "Définissez Y et au moins 1 prédicteur X."))
         sub <- d[, c(yv, xv), drop = FALSE]

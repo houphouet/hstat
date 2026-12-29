@@ -29070,6 +29070,21 @@ test_that("Machine learning : aucune variable stable, un motif et les frequences
     expect_match(as.character(output$mlBest$html), "seuil de stabilité", fixed = TRUE)
     expect_equal(nrow(stab_df()), 5L)
   })
+  # Une seule variable stable et des modeles penalises seuls : la selection
+  # n'arrete pas l'entrainement, il se fait avec toutes les variables
+  if (requireNamespace("glmnet", quietly = TRUE)) {
+    set.seed(1); d3 <- as.data.frame(matrix(rnorm(200 * 8), 200)); d3$R <- 3 * d3$V1 + rnorm(200)
+    shiny::testServer(mod_ml_server, args = list(values = shiny::reactiveValues(cleanData = d3)), {
+      session$setInputs(mlTarget = "R", mlPreds = names(d3)[1:8], mlPartMode = "auto", mlSeed = 1,
+                        hpAuto = TRUE, mlModels = "lasso", mlCouches = "auto", mlNeurones = "",
+                        mlStab = TRUE, mlStabMeth = "backward", mlStabSeuil = 90, mlStabB = 20)
+      session$setInputs(mlRun = 1)
+      expect_identical(etat()$stab$retenues, "V1")
+      expect_true(isTRUE(fits()$res$lasso$ok))
+      expect_length(fits()$p$preds, 8L)
+      expect_match(etat()$stab_note, "seules variables stables", fixed = TRUE)
+    })
+  }
   # Une seule colonne : les modeles penalises sont ecartes, pas en echec
   p <- list(task = "regression", train = data.frame(y = 1:9, x = 1:9), ti = "y", pi = "x")
   if (requireNamespace("glmnet", quietly = TRUE))
@@ -30722,6 +30737,12 @@ test_that("Choix du modele le plus stable : le plus simple a moins d'une erreur-
   expect_identical(with(hstat_choix_stable(err3, list(c(1, 3)), bootstrap = TRUE),
                         Candidat[Retenu]), "A")
   expect_match(hstat_choix_stable(err[, "A", drop = FALSE])$Motif, "seul modèle", fixed = TRUE)
+  # Un candidat en echec sur la ligne aberrante n'y echappe pas : comparaison sur
+  # les reechantillons communs. Avant, B (erreur propre plus elevee) etait retenu.
+  err4 <- cbind(A = c(base[1:39], 9), B = c(base[1:39] + 0.1, NA))
+  ch4 <- hstat_choix_stable(err4, list(c(2, 1)))
+  expect_identical(ch4$Candidat[ch4$Retenu], "A")
+  expect_equal(ch4$Moyenne[1], mean(base[1:39]))
   # Rien d'evaluable : refus nomme
   expect_error(hstat_choix_stable(cbind(A = rep(NA_real_, 4))), "rééchantillonnages")
   # Plis : chaque ligne une fois par repetition, classes reparties
@@ -30774,6 +30795,20 @@ test_that("Regressions lineaire et logistique : les variables stables proposent 
   r4 <- hstat_reg_candidats(d, "Rendement", xv, B = 20, max_s = 0)
   expect_equal(r4$n_plis, 10L)
   expect_true(all(is.finite(r4$table[[r4$critere]])))
+  # Au-dela de 5000 lignes, une classe rare absente du tirage n'empeche rien
+  if (requireNamespace("nnet", quietly = TRUE)) {
+    set.seed(3); gr <- data.frame(a = rnorm(20000), b = rnorm(20000))
+    gr$y <- factor(ifelse(gr$a + rnorm(20000) > 0, "o", "n"), levels = c("o", "n", "rare"))
+    gr$y[1:2] <- "rare"; set.seed(1)
+    r5 <- hstat_reg_candidats(gr, "y", c("a", "b"), B = 20)
+    expect_true(all(is.finite(r5$table[[r5$critere]])))
+  }
+  # Une date est une quantite, pas une modalite par jour
+  set.seed(5)
+  dd <- data.frame(a = rnorm(150), b = rnorm(150), Jour = as.Date("2024-01-01") + sample(300, 150))
+  dd$y <- 2 * dd$a + 0.02 * as.numeric(dd$Jour - min(dd$Jour)) + rnorm(150)
+  s <- hstat_stab_selection(dd[c("a", "b", "Jour")], dd$y, "backward", 20)
+  expect_true("Jour" %in% hstat_stab_retenues(s$freq, 0.75))
 })
 
 test_that("Machine learning : le modele le plus stable est propose parmi les deux jeux de variables", {
@@ -30792,6 +30827,8 @@ test_that("Machine learning : le modele le plus stable est propose parmi les deu
     expect_true(isTRUE(f$res$lm$tout$ok))
     ch <- choix_ml()
     expect_equal(nrow(ch$table), 4L)
+    # Le nom du meilleur dit laquelle des deux versions
+    expect_match(ch$meilleur_nom, "—", fixed = TRUE)
     expect_equal(sum(ch$table[[tr("Modèle retenu")]] == tr("Oui")), 1L)
     # Le lineaire sur les vraies variables est le plus simple, et il est bon
     expect_identical(ch$retenu, "lm")
@@ -30800,11 +30837,27 @@ test_that("Machine learning : le modele le plus stable est propose parmi les deu
     session$setInputs(mlShow = "lm@tout")
     expect_equal(length(cur()$p$preds), 18L)
     expect_match(as.character(output$simForm$html), "Var 09", fixed = TRUE)
+    # Memes variables stables, mais moins de variables choisies : la version
+    # complete est reajustee, elle ne reste pas celle d'avant
+    session$setInputs(mlPreds = names(d)[1:10], mlRun = 11)
+    expect_setequal(fits()$p$preds, names(d)[1:3])
+    expect_equal(length(fits()$p_tout$preds), 10L)
+    expect_true(any(grepl("toutes les variables", names(comp_df()), fixed = TRUE)))
+    # Changer la graine sans relancer ne change ni le choix ni la graine ecrite
+    avant <- choix_ml()$table
+    session$setInputs(mlSeed = 99)
+    expect_identical(choix_ml()$table, avant)
+    expect_equal(stab_cur()$graine, 1L)
+    session$setInputs(mlSeed = 1)
     # Sans selection, le choix porte sur les modeles seuls
     session$setInputs(mlStab = FALSE, mlRun = 2)
     expect_null(fits()$p_tout)
     expect_equal(nrow(choix_ml()$table), 2L)
     expect_false(any(grepl("@tout", choix_ml()$retenu)))
+    # Toutes stables : pas de colonne « toutes les variables », elle serait vide
+    session$setInputs(mlStab = TRUE, mlPreds = names(d)[1:3], mlRun = 3)
+    expect_false(is.null(fits()$stab))
+    expect_false(any(grepl("toutes les variables", names(comp_df()), fixed = TRUE)))
   })
 })
 
@@ -30861,5 +30914,14 @@ test_that("Analyse multivariee : les regressions proposent le modele le plus sta
     r3 <- mv_res[["logit"]]
     expect_true(isTRUE(r3$ok))
     expect_true("Choix_du_modele" %in% names(r3$exports))
+    # Le panneau ne depend pas de la langue : la changer effacerait les variables
+    expect_false(any(grepl("tr\\(", deparse(body(.mv_choix_case)))))
+    # « Tout selectionner » met la reponse parmi les predicteurs : elle en sort
+    session$setInputs(mv_logit_x = names(iris), mv_logit_run = 2)
+    r4 <- mv_res[["logit"]]
+    expect_true(isTRUE(r4$ok))
+    tab <- r4$exports$Choix_du_modele
+    expect_false(any(grepl("Species", tab[[tr("Variables")]], fixed = TRUE)))
+    expect_true(all(is.finite(tab[[tr("Log-loss (validation croisée)")]])))
   })
 })
