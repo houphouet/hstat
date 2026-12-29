@@ -89,6 +89,7 @@ async function ouvrir(page) {
     .catch(() => console.log('avertissement : aperçu du jeu non vu après le chargement'));
 }
 
+const capturer = (p, k) => p.locator(`#mv_${k}_metrics`).screenshot({ path: path.join(OUT, `analyse-${k}.png`) }).catch(() => {});
 // Analyses réelles sur essai.csv : identifiants des modules, préfixe compris.
 const ANALYSES = {
   tests: async p => {
@@ -117,7 +118,18 @@ const ANALYSES = {
     await p.evaluate(() => window.mvSelectMethod('Analyse en Composantes Principales (ACP)', 'quanti'));
     await sleep(1500); await idle(p);
     await poser(p, 'pcaVars', ['Rendement', 'Hauteur', 'Masse', 'Dose']);
-    await clic(p, 'pcaRun'); return { acp: await etat(p, 'multivariate') };
+    await clic(p, 'pcaRun'); const r = { acp: await etat(p, 'multivariate') };
+    // Régressions : le modèle le plus stable est proposé d'office.
+    for (const [k, titre, cat, y] of [['regmult', 'Régression linéaire multiple', 'quanti', 'Rendement'],
+                                      ['logit', 'Régression logistique / multinomiale', 'quali', 'Statut']]) {
+      await p.evaluate(([t, c]) => window.mvSelectMethod(t, c), [titre, cat]);
+      await sleep(1500); await idle(p);
+      await poser(p, `mv_${k}_y`, y); await poser(p, `mv_${k}_x`, ['Hauteur', 'Masse', 'Dose', 'Traitement', 'Bloc']);
+      await clic(p, `mv_${k}_run`); r[k] = await etat(p, 'multivariate');
+      r[k].choix = await p.evaluate(k => /Modèle retenu : [^\n]*/.exec((document.getElementById(`mv_${k}_metrics`) || {}).innerText || '')?.[0] || '', k);
+      await capturer(p, k);
+    }
+    return r;
   },
   dl50: async p => {
     await poser(p, 'dl50-source', 'donnees'); await sleep(1000);

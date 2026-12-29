@@ -29062,7 +29062,12 @@ test_that("Machine learning : aucune variable stable, un motif et les frequences
                       hpAuto = TRUE, mlModels = "lm", mlCouches = "auto", mlNeurones = "",
                       mlStab = TRUE, mlStabMeth = "backward", mlStabSeuil = 100, mlStabB = 20)
     session$setInputs(mlRun = 1)
-    expect_error(fits(), "seuil de stabilité", fixed = TRUE)
+    # Aucune variable stable : les modeles sont ajustes avec toutes, et on le dit
+    expect_match(etat()$stab_note, "toutes les variables", fixed = TRUE)
+    expect_true(isTRUE(fits()$res$lm$ok))
+    expect_null(fits()$p_tout)
+    expect_setequal(fits()$p$preds, names(d)[1:5])
+    expect_match(as.character(output$mlBest$html), "seuil de stabilité", fixed = TRUE)
     expect_equal(nrow(stab_df()), 5L)
   })
   # Une seule colonne : les modeles penalises sont ecartes, pas en echec
@@ -30692,4 +30697,169 @@ test_that("Le GLM ecrit le ddl residuel sur chaque coefficient", {
   # Une ligne GLM seule range son ddl dans la colonne du residuel.
   d <- data.frame(Test = c("GLM", "ANOVA"), ddl = c("36", "3 ; 36"))
   expect_identical(hstat_ddl_colonnes(d)$ddl_residuel, c(36, 36))
+})
+
+
+test_that("Choix du modele le plus stable : le plus simple a moins d'une erreur-type du meilleur", {
+  set.seed(1)
+  base <- rnorm(40, 1, 0.1)
+  # B est le plus faible ; A, plus simple, reste dans l'erreur-type ; C est loin
+  err <- cbind(A = base + 0.005, B = base, C = base + 0.5, D = NA)
+  err[1:5, "D"] <- 1
+  ch <- hstat_choix_stable(err, list(c(1, 3, 1, 1)))
+  expect_identical(ch$Candidat[ch$Retenu], "A")
+  expect_match(ch$Motif[ch$Candidat == "B"], "plus complexe", fixed = TRUE)
+  expect_match(ch$Motif[ch$Candidat == "C"], "supérieure", fixed = TRUE)
+  expect_match(ch$Motif[ch$Candidat == "D"], "échoué", fixed = TRUE)
+  expect_equal(sum(ch$Part_meilleur, na.rm = TRUE), 1)
+  expect_true(is.na(ch$Part_meilleur[ch$Candidat == "D"]))
+  # A complexite egale, le plus souvent meilleur l'emporte
+  ch2 <- hstat_choix_stable(err[, 1:3], list(c(1, 1, 1)))
+  expect_identical(ch2$Candidat[ch2$Retenu], "B")
+  # Tirages avec remise : l'ecart-type est l'erreur-type, la tolerance s'elargit
+  err3 <- cbind(A = base + 0.05, B = base)
+  expect_identical(with(hstat_choix_stable(err3, list(c(1, 3))), Candidat[Retenu]), "B")
+  expect_identical(with(hstat_choix_stable(err3, list(c(1, 3)), bootstrap = TRUE),
+                        Candidat[Retenu]), "A")
+  expect_match(hstat_choix_stable(err[, "A", drop = FALSE])$Motif, "seul modèle", fixed = TRUE)
+  # Rien d'evaluable : refus nomme
+  expect_error(hstat_choix_stable(cbind(A = rep(NA_real_, 4))), "rééchantillonnages")
+  # Plis : chaque ligne une fois par repetition, classes reparties
+  y <- factor(rep(c("a", "b"), c(30, 10)))
+  pl <- hstat_cv_plis(y, 5, 3)
+  expect_length(pl, 15)
+  expect_equal(sort(unlist(pl[1:5])), 1:40)
+  expect_true(all(vapply(pl, function(i) sum(y[i] == "b"), integer(1)) == 2L))
+  # Bootstrap : memes tirages pour tous, RMSE et taux d'erreur
+  set.seed(2)
+  b <- hstat_erreurs_bootstrap(c(1, 2, 3, 4), list(a = c(1, 2, 3, 4), b = c(2, 3, 4, 5)), 10)
+  expect_equal(dim(b), c(10L, 2L))
+  expect_true(all(b[, "a"] == 0) && all(b[, "b"] == 1))
+  b2 <- hstat_erreurs_bootstrap(factor(c("x", "y")), list(a = factor(c("x", "x"))), 5)
+  expect_true(all(b2 >= 0 & b2 <= 1))
+})
+
+test_that("Regressions lineaire et logistique : les variables stables proposent un modele plus simple", {
+  skip_if_not_installed("glmnet")
+  d <- .donnees_stab(160)
+  xv <- names(d)[1:18]
+  set.seed(3)
+  r <- hstat_reg_candidats(d, "Rendement", xv, B = 30)
+  expect_setequal(r$retenu, names(d)[1:3])
+  expect_false(r$tout)
+  tab <- r$table
+  expect_identical(tab[[1]][1], "Toutes les variables")
+  expect_identical(tab[[tr("Modèle retenu")]][1], tr("Non"))
+  expect_equal(sum(tab[[tr("Modèle retenu")]] == tr("Oui")), 1L)
+  expect_equal(nrow(r$freq), 18L)
+  # La regle de l'erreur-type : le retenu est le plus simple a moins d'une erreur-type
+  crit <- tab[[r$critere]]
+  expect_lte(tab[[tr("Nombre de coefficients")]][tab[[tr("Modèle retenu")]] == tr("Oui")],
+             min(tab[[tr("Nombre de coefficients")]][crit <= min(crit) + max(tab[[tr("Écart-type")]])]))
+  # Logistique binaire sur la meme structure
+  d$Classe <- factor(ifelse(d$Rendement > stats::median(d$Rendement), "haut", "bas"))
+  set.seed(3)
+  r2 <- hstat_reg_candidats(d, "Classe", xv, B = 30)
+  expect_match(r2$critere, "Log-loss", fixed = TRUE)
+  expect_true(all(r2$retenu %in% xv))
+  expect_lt(length(r2$retenu), 18L)
+  # Trop peu de lignes : seul le modele complet, et le motif une seule fois
+  r3 <- hstat_reg_candidats(d[1:20, ], "Rendement", xv[1:3], B = 20)
+  expect_true(r3$tout)
+  expect_equal(nrow(r3$table), 1L)
+  expect_length(r3$notes, 1L)
+  expect_match(r3$notes, "30 lignes", fixed = TRUE)
+  # Un arret sur la duree garde au moins dix plis, communs a tous
+  set.seed(3)
+  r4 <- hstat_reg_candidats(d, "Rendement", xv, B = 20, max_s = 0)
+  expect_equal(r4$n_plis, 10L)
+  expect_true(all(is.finite(r4$table[[r4$critere]])))
+})
+
+test_that("Machine learning : le modele le plus stable est propose parmi les deux jeux de variables", {
+  skip_if_not_installed("glmnet")
+  d <- .donnees_stab(200)
+  v <- shiny::reactiveValues(cleanData = d)
+  shiny::testServer(mod_ml_server, args = list(values = v), {
+    session$setInputs(mlTarget = "Rendement", mlPreds = names(d)[1:18], mlPartMode = "auto",
+                      mlSeed = 1, hpAuto = TRUE, mlModels = c("lm", "rpart"), mlCouches = "auto",
+                      mlNeurones = "", mlStab = TRUE, mlStabMeth = "backward",
+                      mlStabSeuil = 75, mlStabB = 30)
+    session$setInputs(mlRun = 1)
+    f <- fits()
+    expect_setequal(f$p$preds, names(d)[1:3])
+    expect_setequal(f$p_tout$preds, names(d)[1:18])
+    expect_true(isTRUE(f$res$lm$tout$ok))
+    ch <- choix_ml()
+    expect_equal(nrow(ch$table), 4L)
+    expect_equal(sum(ch$table[[tr("Modèle retenu")]] == tr("Oui")), 1L)
+    # Le lineaire sur les vraies variables est le plus simple, et il est bon
+    expect_identical(ch$retenu, "lm")
+    expect_match(as.character(output$mlBest$html), "Modèle proposé", fixed = TRUE)
+    # La version complete se consulte : le diagnostic suit ses variables
+    session$setInputs(mlShow = "lm@tout")
+    expect_equal(length(cur()$p$preds), 18L)
+    expect_match(as.character(output$simForm$html), "Var 09", fixed = TRUE)
+    # Sans selection, le choix porte sur les modeles seuls
+    session$setInputs(mlStab = FALSE, mlRun = 2)
+    expect_null(fits()$p_tout)
+    expect_equal(nrow(choix_ml()$table), 2L)
+    expect_false(any(grepl("@tout", choix_ml()$retenu)))
+  })
+})
+
+test_that("Analyse multivariee : les regressions proposent le modele le plus stable, et la case l'arrete", {
+  root <- .hstat_repo_root()
+  skip_if(is.na(root))
+  skip_if_not_installed("shinydashboard")
+  skip_if_not_installed("DT")
+  skip_if_not_installed("glmnet")
+  e <- new.env(parent = globalenv())
+  monte <- tryCatch({
+    suppressMessages(suppressWarnings({
+      socle <- file.path(root, "R")
+      for (f in c(file.path(socle, "utils.R"),
+                  list.files(socle, pattern = "^mod_.*[.]R$", full.names = TRUE)))
+        sys.source(f, e)
+      hstat_installer_replis_ui(e)
+      assign("em", shiny::em, envir = e)
+      assign("margin", ggplot2::margin, envir = e)
+      old <- setwd(file.path(root, "inst", "app")); on.exit(setwd(old), add = TRUE)
+      sys.source("UX.R", e)
+      sys.source("app_server.R", e)
+    }))
+    TRUE
+  }, error = function(err) conditionMessage(err))
+  skip_if(!isTRUE(monte), paste("montage du serveur impossible :", monte))
+  texte <- function(x) gsub("[[:space:]]+", " ", gsub("<[^>]*>", " ",
+                            paste(as.character(x), collapse = " ")))
+  shiny::testServer(get("server", envir = e), {
+    session$setInputs(rDataName = "mtcars", loadRData = 1)
+    session$setInputs(mv_regmult_y = "mpg",
+                      mv_regmult_x = c("cyl", "disp", "hp", "drat", "wt", "qsec", "vs", "am"),
+                      mv_regmult_run = 1)
+    r <- mv_res[["regmult"]]
+    expect_true(isTRUE(r$ok))
+    expect_true(grepl("Choix automatique du modèle le plus stable", texte(r$render), fixed = TRUE))
+    expect_true("Choix_du_modele" %in% names(r$exports))
+    ret <- r$exports$Choix_du_modele
+    # Le verdict et son motif sont a l'ecran, pas seulement dans le classeur
+    expect_true(grepl("Motif du choix", texte(r$render), fixed = TRUE))
+    vars <- strsplit(ret[[tr("Variables")]][ret[[tr("Modèle retenu")]] == tr("Oui")], ", ")[[1]]
+    # Les coefficients affiches sont ceux du modele retenu
+    expect_setequal(setdiff(r$exports$Coefficients$Terme, "(Intercept)"), vars)
+    # Case decochee : le modele avec toutes les variables, sans choix
+    session$setInputs(mv_regmult_auto = FALSE, mv_regmult_run = 2)
+    r2 <- mv_res[["regmult"]]
+    expect_false("Choix_du_modele" %in% names(r2$exports))
+    expect_equal(nrow(r2$exports$Coefficients), 9L)
+    # Logistique : meme carte
+    session$setInputs(rDataName = "iris", loadRData = 2)
+    session$setInputs(mv_logit_y = "Species",
+                      mv_logit_x = c("Sepal.Length", "Sepal.Width", "Petal.Length", "Petal.Width"),
+                      mv_logit_run = 1)
+    r3 <- mv_res[["logit"]]
+    expect_true(isTRUE(r3$ok))
+    expect_true("Choix_du_modele" %in% names(r3$exports))
+  })
 })

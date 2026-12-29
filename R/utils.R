@@ -10298,7 +10298,8 @@ hstat_backward_bic <- function(x, y, groupe) {
 
 # `d` : variables explicatives completes ; `y` : cible numerique ou facteur.
 # `avancer(i, B)` est appele a chaque tirage. Rend le tableau des frequences.
-hstat_stab_selection <- function(d, y, methode = "enet", B = 100L, avancer = NULL) {
+hstat_stab_selection <- function(d, y, methode = "enet", B = 100L, avancer = NULL,
+                                 max_s = HSTAT_STAB_MAX_S) {
   if (!methode %in% HSTAT_STAB_METHODES) stop(tr("Méthode de sélection inconnue."))
   cls <- is.factor(y)
   if (cls) y <- droplevels(y)
@@ -10333,7 +10334,7 @@ hstat_stab_selection <- function(d, y, methode = "enet", B = 100L, avancer = NUL
   compte <- stats::setNames(numeric(length(vars)), vars)
   reussis <- 0L; motif <- NULL; debut <- proc.time()[["elapsed"]]
   for (i in seq_len(B)) {
-    if (i > HSTAT_STAB_MIN_B && proc.time()[["elapsed"]] - debut > HSTAT_STAB_MAX_S) {
+    if (i > HSTAT_STAB_MIN_B && proc.time()[["elapsed"]] - debut > max_s) {
       i <- i - 1L; break
     }
     ix <- if (cls) unlist(lapply(split(seq_along(y), y), function(w)
@@ -10373,6 +10374,209 @@ hstat_stab_correlees <- function(d, seuil = HSTAT_STAB_COR) {
 }
 
 hstat_stab_retenues <- function(freq, seuil) freq$Variable[freq$Frequence >= seuil - 1e-9]
+
+# Choix automatique du modele le plus stable
+# Les candidats sont compares sur les memes reechantillonnages ; est retenu le
+# plus simple de ceux dont l'erreur moyenne reste a moins d'une erreur-type de
+# la plus faible (regle de l'erreur-type, Breiman et al., 1984). A complexite
+# egale, celui qui est le plus souvent le meilleur.
+HSTAT_CHOIX_SEUIL <- 0.75
+HSTAT_CHOIX_B <- 50L
+HSTAT_CHOIX_MAX_S <- 30
+HSTAT_CHOIX_PLIS <- 5L
+HSTAT_CHOIX_REPETITIONS <- 10L
+HSTAT_CHOIX_BOOT <- 200L
+# Lignes au plus pour la validation croisee, et plis joues avant tout arret.
+HSTAT_CHOIX_MAX_N <- 5000L
+HSTAT_CHOIX_MIN_PLIS <- 10L
+
+# Plis de validation croisee repetee, stratifies par classe pour une cible
+# qualitative : chaque element est l'indice des lignes de test d'un pli.
+hstat_cv_plis <- function(y, k = HSTAT_CHOIX_PLIS, r = HSTAT_CHOIX_REPETITIONS) {
+  n <- length(y); k <- max(2L, min(as.integer(k), n))
+  grp <- if (is.factor(y)) split(seq_len(n), droplevels(y)) else list(seq_len(n))
+  out <- list()
+  for (i in seq_len(r)) {
+    pli <- integer(n)
+    for (w in grp) {
+      v <- rep_len(sample.int(k), length(w))
+      pli[w] <- v[sample.int(length(v))]
+    }
+    for (f in seq_len(k)) if (any(pli == f)) out[[length(out) + 1L]] <- which(pli == f)
+  }
+  out
+}
+
+# `err` : matrice reechantillons x candidats, plus bas = meilleur.
+# `complexite` : liste de cles par candidat, la plus basse etant la plus simple.
+# Sur des tirages avec remise (`bootstrap = TRUE`), l'ecart-type des tirages est
+# l'erreur-type ; sur des plis de validation croisee, celle de leur moyenne.
+hstat_choix_stable <- function(err, complexite = list(), bootstrap = FALSE) {
+  err <- as.matrix(err); err[!is.finite(err)] <- NA
+  k <- ncol(err)
+  reussis <- colSums(!is.na(err))
+  moy <- suppressWarnings(colMeans(err, na.rm = TRUE)); moy[reussis == 0] <- NA
+  et <- apply(err, 2, function(v) if (sum(!is.na(v)) > 1) stats::sd(v, na.rm = TRUE) else NA_real_)
+  es <- if (bootstrap) et else et / sqrt(reussis)
+  valide <- reussis >= nrow(err) / 2 & is.finite(moy)
+  if (!any(valide))
+    stop(tr("Aucun modèle n'a pu être évalué sur la moitié des rééchantillonnages."))
+  part <- rep(NA_real_, k)
+  complets <- stats::complete.cases(err[, valide, drop = FALSE])
+  if (any(complets)) {
+    gagnant <- which(valide)[apply(err[complets, valide, drop = FALSE], 1, which.min)]
+    part[valide] <- tabulate(gagnant, k)[valide] / sum(complets)
+  }
+  b <- which(valide)[which.min(moy[valide])]
+  tol <- moy[b] + if (is.finite(es[b])) es[b] else 0
+  proches <- which(valide & moy <= tol + 1e-12 * max(1, abs(tol)))
+  cles <- c(lapply(complexite, function(v) v[proches]),
+            list(-ifelse(is.na(part[proches]), 0, part[proches]), moy[proches]))
+  ret <- proches[do.call(order, unname(cles))[1]]
+  motif <- ifelse(!valide,
+    tr("Non retenu : l'évaluation a échoué sur plus de la moitié des rééchantillonnages."),
+    ifelse(seq_len(k) %in% proches,
+      tr("Non retenu : erreur équivalente, mais modèle plus complexe."),
+      tr("Non retenu : erreur supérieure de plus d'une erreur-type à la plus faible.")))
+  motif[ret] <- if (k == 1L) tr("Retenu : seul modèle à évaluer.")
+    else if (length(proches) == 1L)
+      tr("Retenu : erreur la plus faible, et aucun autre modèle ne s'en approche à moins d'une erreur-type.")
+    else if (ret == b) tr("Retenu : erreur la plus faible, et le plus simple des modèles équivalents.")
+    else tr("Retenu : le plus simple des modèles dont l'erreur reste à moins d'une erreur-type de la plus faible.")
+  data.frame(Candidat = colnames(err) %||% as.character(seq_len(k)), Moyenne = unname(moy),
+             Ecart_type = unname(et), Erreur_type = unname(es), Part_meilleur = part,
+             Reechantillons = unname(reussis), Retenu = seq_len(k) == ret,
+             Motif = motif, row.names = NULL, stringsAsFactors = FALSE)
+}
+
+# Erreur de chaque candidat sur des tirages avec remise du jeu de validation,
+# les memes pour tous : RMSE, ou taux d'erreur en classification.
+hstat_erreurs_bootstrap <- function(obs, preds, B = HSTAT_CHOIX_BOOT) {
+  n <- length(obs); cls <- is.factor(obs) || is.character(obs)
+  ix <- lapply(seq_len(B), function(i) sample.int(n, n, replace = TRUE))
+  vapply(preds, function(p) vapply(ix, function(i)
+    if (cls) mean(as.character(p[i]) != as.character(obs[i]))
+    else sqrt(mean((obs[i] - as.numeric(p[i]))^2)), numeric(1)), numeric(B))
+}
+
+.hstat_reg_formule <- function(yv, vars)
+  stats::as.formula(paste0("`", yv, "` ~ ", paste0("`", vars, "`", collapse = " + ")))
+
+# Erreur de prediction sur les lignes `test` d'un modele ajuste sur les autres :
+# RMSE (lineaire), ou log-loss (logistique binaire ou multinomiale).
+.hstat_reg_erreur <- function(d, yv, vars, test) {
+  app <- d[-test, , drop = FALSE]; tst <- d[test, , drop = FALSE]
+  fml <- .hstat_reg_formule(yv, vars); y <- d[[yv]]
+  if (!is.factor(y)) {
+    m <- stats::lm(fml, data = app)
+    return(sqrt(mean((tst[[yv]] - stats::predict(m, newdata = tst))^2)))
+  }
+  if (nlevels(droplevels(app[[yv]])) < nlevels(y)) return(NA_real_)
+  if (nlevels(y) == 2L) {
+    m <- suppressWarnings(stats::glm(fml, family = stats::binomial(), data = app))
+    p2 <- suppressWarnings(stats::predict(m, newdata = tst, type = "response"))
+    p <- ifelse(tst[[yv]] == levels(y)[2], p2, 1 - p2)
+  } else {
+    m <- nnet::multinom(fml, data = app, trace = FALSE)
+    pr <- stats::predict(m, newdata = tst, type = "probs")
+    if (is.null(dim(pr))) pr <- matrix(pr, nrow = nrow(tst), dimnames = list(NULL, names(pr)))
+    p <- pr[cbind(seq_len(nrow(tst)), match(as.character(tst[[yv]]), colnames(pr)))]
+  }
+  mean(-log(pmin(pmax(p, 1e-6), 1)))
+}
+
+# Regression lineaire (reponse numerique) ou logistique (facteur) : candidats =
+# toutes les variables, puis les variables stables de chaque methode
+# applicable ; tous sont evalues sur les memes plis. `d` : lignes completes.
+hstat_reg_candidats <- function(d, yv, xv, B = HSTAT_CHOIX_B, seuil = HSTAT_CHOIX_SEUIL,
+                                max_s = HSTAT_CHOIX_MAX_S) {
+  y <- d[[yv]]; cls <- is.factor(y)
+  if (cls && nlevels(y) > 2L && !requireNamespace("nnet", quietly = TRUE))
+    stop(hstat_pkg_manquant("nnet"))
+  meths <- HSTAT_STAB_METHODES[!(HSTAT_STAB_METHODES == "backward" & cls)]
+  meths <- meths[vapply(meths, function(m) switch(m,
+    enet = requireNamespace("glmnet", quietly = TRUE),
+    rf = requireNamespace("randomForest", quietly = TRUE), TRUE), logical(1))]
+  ens <- list(list(vars = xv, origine = tr("Variables choisies")))
+  freq <- list(Variable = xv); notes <- character(0); echecs <- list()
+  for (m in meths) {
+    lab <- tr(names(HSTAT_STAB_METHODES)[match(m, HSTAT_STAB_METHODES)])
+    s <- tryCatch(hstat_stab_selection(d[xv], y, m, B, max_s = max_s), error = function(e) e)
+    if (inherits(s, "error")) {
+      echecs[[conditionMessage(s)]] <- c(echecs[[conditionMessage(s)]], lab); next
+    }
+    freq[[lab]] <- round(100 * unname(stats::setNames(s$freq$Frequence, s$freq$Variable)[xv]), 1)
+    r <- xv[xv %in% hstat_stab_retenues(s$freq, seuil)]
+    if (!length(r)) {
+      notes <- c(notes, trf("%s : aucune variable n'atteint le seuil de stabilité de %s %%.",
+                            lab, format(100 * seuil)))
+      next
+    }
+    k <- which(vapply(ens, function(e) setequal(e$vars, r), logical(1)))
+    if (length(k)) ens[[k]]$origine <- c(ens[[k]]$origine, lab)
+    else ens[[length(ens) + 1L]] <- list(vars = r, origine = lab)
+  }
+  # Un meme motif d'echec ne se repete pas une fois par methode
+  for (msg in names(echecs))
+    notes <- c(notes, trf("%s : %s", paste(echecs[[msg]], collapse = ", "), msg))
+  nom <- vapply(seq_along(ens), function(j)
+    if (j == 1L) tr("Toutes les variables")
+    else trf("Variables stables — %s", paste(ens[[j]]$origine, collapse = " ; ")), character(1))
+  coefs <- vapply(ens, function(e) tryCatch(ncol(stats::model.matrix(
+    stats::as.formula(paste0("~ ", paste0("`", e$vars, "`", collapse = " + "))), d)),
+    error = function(err) NA_integer_), integer(1))
+  # Le processus R est partage : lignes et duree de la validation croisee sont
+  # bornees. Les plis restent communs a tous les candidats.
+  dv <- d
+  if (nrow(d) > HSTAT_CHOIX_MAX_N) {
+    dv <- d[sample.int(nrow(d), HSTAT_CHOIX_MAX_N), , drop = FALSE]
+    notes <- c(notes, trf("Validation croisée faite sur %d lignes tirées au hasard parmi %d.",
+                          HSTAT_CHOIX_MAX_N, nrow(d)))
+  }
+  plis <- hstat_cv_plis(dv[[yv]])
+  err <- matrix(NA_real_, length(plis), length(ens), dimnames = list(NULL, nom))
+  debut <- proc.time()[["elapsed"]]; faits <- 0L
+  for (i in seq_along(plis)) {
+    if (faits >= HSTAT_CHOIX_MIN_PLIS && proc.time()[["elapsed"]] - debut > max_s) break
+    for (j in seq_along(ens))
+      err[i, j] <- tryCatch(.hstat_reg_erreur(dv, yv, ens[[j]]$vars, plis[[i]]),
+                            error = function(e) NA_real_)
+    faits <- i
+  }
+  plis <- plis[seq_len(faits)]; err <- err[seq_len(faits), , drop = FALSE]
+  ch <- tryCatch(hstat_choix_stable(err, list(coefs, lengths(lapply(ens, `[[`, "vars")))),
+                 error = function(e) e)
+  if (inherits(ch, "error")) {
+    notes <- c(notes, conditionMessage(ch))
+    ch <- data.frame(Candidat = nom, Moyenne = NA_real_, Ecart_type = NA_real_,
+                     Erreur_type = NA_real_, Part_meilleur = NA_real_, Reechantillons = 0L,
+                     Retenu = seq_along(ens) == 1L,
+                     Motif = c(tr("Retenu : la validation croisée n'a pas pu départager les modèles."),
+                               rep(tr("Non retenu : l'évaluation a échoué sur plus de la moitié des rééchantillonnages."),
+                                   length(ens) - 1L)))
+  }
+  aic <- vapply(ens, function(e) tryCatch({
+    f <- .hstat_reg_formule(yv, e$vars)
+    stats::AIC(if (!cls) stats::lm(f, data = d)
+               else if (nlevels(y) == 2L) suppressWarnings(stats::glm(f, family = stats::binomial(), data = d))
+               else nnet::multinom(f, data = d, trace = FALSE))
+  }, error = function(e) NA_real_), numeric(1))
+  crit <- if (cls) tr("Log-loss (validation croisée)") else tr("RMSE (validation croisée)")
+  tab <- data.frame(nom, vapply(ens, function(e) paste(e$vars, collapse = ", "), character(1)),
+                    lengths(lapply(ens, `[[`, "vars")), coefs, ch$Moyenne, ch$Ecart_type,
+                    round(100 * ch$Part_meilleur, 1), aic,
+                    ifelse(ch$Retenu, tr("Oui"), tr("Non")), ch$Motif,
+                    stringsAsFactors = FALSE)
+  names(tab) <- c(tr("Modèle"), tr("Variables"), tr("Nombre de variables"), tr("Nombre de coefficients"),
+                  crit, tr("Écart-type"),
+                  tr("Part des rééchantillonnages où il est le meilleur (%)"), "AIC",
+                  tr("Modèle retenu"), tr("Motif du choix"))
+  j <- which(ch$Retenu)
+  list(table = tab, retenu = ens[[j]]$vars, nom = nom[j], tout = j == 1L,
+       freq = if (length(freq) > 1L) as.data.frame(freq, check.names = FALSE,
+                                                    stringsAsFactors = FALSE),
+       notes = unique(notes), critere = crit, n_plis = length(plis), seuil = seuil, B = B)
+}
 
 # Perceptron multicouche par neuralnet, sur une matrice deja standardisee.
 # La prediction rend la classe et les probabilites, ou la valeur
