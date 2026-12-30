@@ -1248,12 +1248,22 @@ test_that("hstat_q_apply_style applique titres, tailles, rotation et style", {
                show_grid = FALSE, black_axes = TRUE, black_ticks = TRUE)
   p <- hstat_q_apply_style(p0, opts)
   expect_equal(p$labels$title, "Mon titre")
-  expect_equal(p$labels$x, "Cat")
+  # Barres retournees : l'axe X lu a l'ecran est l'esthetique y
+  expect_equal(p$labels$y, "Cat")
+  expect_equal(p$labels$x, "Eff")
   expect_equal(p$theme$plot.title$size, 22)
   expect_equal(p$theme$axis.text.x$angle, 90)
   expect_equal(p$theme$axis.title.x$face, "bold.italic")
   expect_s3_class(p$theme$panel.grid.major, "element_blank")
   expect_s3_class(p$theme$axis.line, "element_line")
+  # Graphique non retourne : pas d'echange
+  bi <- hstat_q_nominal_bivariate(rep(c("A", "B"), 40), rep(c("X", "Y", "Y", "X"), 20), "G", "R")
+  pb <- hstat_q_apply_style(bi$plotfns[[1]](), list(xlab = "Cat", ylab = "Eff", echelle_textes = 2))
+  expect_equal(pb$labels$x, "Cat")
+  expect_equal(pb$labels$y, "Eff")
+  # Echelle commune : 2 x les tailles par defaut
+  expect_equal(pb$theme$plot.title$size, 32)
+  expect_equal(pb$theme$axis.text.x$size, 20)
   # champs vides -> ne remplace pas les labels existants
   p2 <- hstat_q_apply_style(p0, list())
   expect_silent(ggplot2::ggplot_build(p2))
@@ -31050,4 +31060,91 @@ test_that("Un accent grave ne se colle dans une formule que par hstat_bt()", {
     if (any(colle)) fautes <- c(fautes, paste0(basename(f), ":", s$line1[colle]))
   }
   expect_identical(fautes, character(0))
+})
+
+test_that("Analyses qualitatives : modalites renommees, valeurs agrandies ou masquees", {
+  skip_if_not_installed("ggplot2")
+  set.seed(1)
+  oui <- function(n) sample(c("Oui", "Non"), n, TRUE)
+  d <- data.frame(Traite = oui(120), Malade = oui(120), Avis = sample(c("a;b", "b;c", "a"), 120, TRUE))
+  libelles <- function(p, aes) {
+    b <- ggplot2::ggplot_build(p)
+    sc <- switch(aes, x = b$layout$panel_scales_x[[1]], y = b$layout$panel_scales_y[[1]],
+                 b$plot$scales$get_scales(aes))
+    unname(as.character(sc$get_labels()))
+  }
+  bi <- hstat_q_nominal_bivariate(d$Traite, d$Malade, "Traite", "Malade")
+  p <- bi$plotfns[["Barres groupées (effectifs)"]]()
+  m <- hstat_q_modalites(p)
+  expect_identical(unname(vapply(m, `[[`, "", "place")), c("horizontal", "legende"))
+  # « Oui » de l'axe et « Oui » de la legende sont deux modalites distinctes
+  q <- hstat_q_renommer(p, list(.Xvar = c(Oui = "Traité")))
+  expect_setequal(libelles(q, "x"), c("Traité", "Non"))
+  expect_setequal(libelles(q, "fill"), c("Oui", "Non"))
+  q <- hstat_q_renommer(p, list(.Yvar = c(Oui = "Malade")))
+  expect_setequal(libelles(q, "fill"), c("Malade", "Non"))
+  # Les donnees du graphique ne changent pas
+  expect_setequal(as.character(unique(q$data$.Yvar)), c("Oui", "Non"))
+  # La palette choisie survit au renommage
+  v <- hstat_q_apply_palette(p, "viridis")
+  coul <- function(p) unique(ggplot2::ggplot_build(p)$data[[1]]$fill)
+  expect_identical(coul(hstat_q_renommer(v, list(.Yvar = c(Oui = "M")))), coul(v))
+  # Meme variable sur les deux axes : une seule saisie, deux axes renommes
+  co <- hstat_q_multiple_choice(d, sep_col = "Avis", sep = ";")$plotfns[["Co-occurrences"]]()
+  expect_length(hstat_q_modalites(co), 1L)
+  co <- hstat_q_renommer(co, list(Option = c(a = "Prix")))
+  expect_true("Prix" %in% libelles(co, "x") && "Prix" %in% libelles(co, "y"))
+  # Valeurs : taille, gras, marge agrandie, masquage
+  txt <- function(p) Filter(function(l) inherits(l$geom, "GeomText"), p$layers)
+  g <- hstat_q_valeurs(p, 2, gras = TRUE)
+  expect_equal(txt(g)[[1]]$aes_params$size, 6.4)
+  expect_identical(txt(g)[[1]]$aes_params$fontface, "bold")
+  expect_equal(txt(p)[[1]]$aes_params$size, 3.2)
+  haut <- function(p) ggplot2::ggplot_build(p)$layout$panel_params[[1]]$y.range[2]
+  expect_gt(haut(g), haut(p))
+  expect_length(txt(hstat_q_valeurs(p, montrer = FALSE)), 0L)
+  # Nuage de mots : les mots ne se masquent pas, ils grandissent
+  nu <- hstat_q_text_analysis(rep(c("prix trop cher ici", "service rapide agreable"), 15))$plotfns[["Nuage de mots"]]()
+  expect_length(txt(hstat_q_valeurs(nu, montrer = FALSE)), 1L)
+  expect_gt(max(ggplot2::ggplot_build(hstat_q_valeurs(nu, 2))$data[[1]]$size),
+            max(ggplot2::ggplot_build(nu)$data[[1]]$size))
+})
+
+test_that("Analyses qualitatives : le panneau renomme et redimensionne le graphique affiche", {
+  skip_if_not_installed("ggplot2")
+  set.seed(2)
+  d <- data.frame(Traite = sample(c("Oui", "Non"), 90, TRUE), Malade = sample(c("Oui", "Non"), 90, TRUE))
+  v <- shiny::reactiveValues(data = d, resetSignal = 0)
+  axe <- function(p) unname(as.character(ggplot2::ggplot_build(p)$layout$panel_scales_x[[1]]$get_labels()))
+  shiny::testServer(mod_qualitative_server, args = list(values = v), {
+    poser <- function(id, val) do.call(session$setInputs, stats::setNames(list(val), id))
+    session$setInputs(family = "nominal", nom_mode = "uni", nom_var1 = "Traite", run = 1)
+    expect_match(output$sty_libelles$html, "Modalités de l&#39;axe vertical|Modalités de l'axe vertical")
+    poser(lib_id("Modalite", "Oui"), "Traité")
+    expect_setequal(axe(current_plot()), c("Traité", "Non"))
+    # Le nom suit la modalite d'un graphique a l'autre...
+    session$setInputs(which_plot = "Diagramme circulaire")
+    b <- ggplot2::ggplot_build(current_plot())
+    expect_true("Traité" %in% b$plot$scales$get_scales("fill")$get_labels())
+    # ... et pas a la modalite homonyme d'une autre variable
+    session$setInputs(which_plot = "Diagramme en barres", nom_var1 = "Malade", run = 2)
+    expect_setequal(axe(current_plot()), c("Oui", "Non"))
+    session$setInputs(nom_var1 = "Traite", run = 3)
+    expect_setequal(axe(current_plot()), c("Traité", "Non"))
+    # Deux modalites sous un meme nom : refuse, et dit
+    poser(lib_id("Modalite", "Oui"), "Non")
+    expect_setequal(axe(current_plot()), c("Oui", "Non"))
+    expect_match(output$sty_libelles_note$html, "Non", fixed = TRUE)
+    # Tailles : le pourcentage des textes agit aussi sur les valeurs
+    taille <- function() Filter(function(l) inherits(l$geom, "GeomText"), current_plot()$layers)[[1]]$aes_params$size
+    t0 <- taille()
+    session$setInputs(sty_valeurs_pct = 150, sty_textes_pct = 200)
+    expect_equal(taille(), t0 * 3)
+    session$setInputs(sty_valeurs_pct = 1e6, sty_textes_pct = 100)
+    expect_equal(taille(), t0 * 3)
+    # Retour aux noms d'origine
+    poser(lib_id("Modalite", "Oui"), "Traité")
+    session$setInputs(sty_lib_reset = 1)
+    expect_setequal(axe(current_plot()), c("Oui", "Non"))
+  })
 })

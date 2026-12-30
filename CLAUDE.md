@@ -14617,3 +14617,29 @@ l'écran en gras comme dans les exports. `.hstat_q_marges()`
   attendus et les résidus ne les voient pas.
 - **Une modalité déjà nommée « Total »** fait prendre à la marge le nom « Total
   général ».
+
+## Analyses qualitatives : modalités renommées, valeurs et textes à la taille voulue (1.97.0)
+
+Demandé à l'écran, dans « Personnaliser le graphique ». Le calcul vit dans
+trois fonctions de `R/mod_qualitative.R` : `hstat_q_modalites()` relève les
+modalités du graphique affiché (axe horizontal, axe vertical, légende),
+`hstat_q_renommer()` les renomme, `hstat_q_valeurs()` règle les valeurs écrites.
+
+- **Le renommage passe par les libellés de l'échelle**, jamais par les données :
+  tableaux et exports gardent les noms d'origine, couleurs et palette ne bougent
+  pas.
+- **Un nom appartient à une variable, pas à un graphique.** L'identifiant du
+  champ porte les variables analysées, la variable et la modalité : le nom suit
+  d'un graphique à l'autre, et ne passe pas au « Oui » d'une autre variable.
+  Un fichier rechargé repart des noms d'origine.
+- **Deux modalités ne prennent pas le même nom** (`hstat_etiquettes_x()`), et
+  c'est dit.
+- **« Axe X » est l'axe horizontal affiché.** Sur les barres retournées
+  (`coord_flip`), le titre saisi partait sur l'axe vertical : un test figeait ce
+  comportement, il exige désormais l'inverse.
+- **« Tous les textes (%) »** agrandit titre, axes, graduations, légende et
+  valeurs ensemble ; « Valeurs sur le graphique (%) » les seules valeurs, dont la
+  marge grandit pour ne pas les rogner. Sur un nuage de mots, les mots grandissent
+  mais ne se masquent pas : ils sont le graphique.
+- **Les champs sont rendus même cachés** : ouvrir un `<details>` ne prévient pas
+  Shiny, et la liste resterait vide.
