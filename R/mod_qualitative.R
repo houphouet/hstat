@@ -17,6 +17,12 @@ hstat_q_apply_style <- function(p, opts = list()) {
   if (!requireNamespace("ggplot2", quietly = TRUE)) return(p)
   g <- function(k, d) { v <- opts[[k]]; if (is.null(v) || (is.character(v) && !nzchar(trimws(v)))) d else v }
 
+  # Un diagramme retourne (coord_flip) porte l'esthetique y a l'horizontale : le
+  # titre saisi va sur l'axe qu'on lit a l'ecran, comme les tailles et la rotation.
+  if (inherits(p$coordinates, "CoordFlip"))
+    opts[c("xlab", "ylab")] <- list(g("ylab", ""), g("xlab", ""))
+  k <- g("echelle_textes", 1)
+
   # 1) Titres et étiquettes (uniquement si l'utilisateur les renseigne)
   labs_args <- list()
   if (nzchar(trimws(g("title", ""))))  labs_args$title  <- g("title", "")
@@ -34,26 +40,120 @@ hstat_q_apply_style <- function(p, opts = list()) {
   face_axtext <- face(isTRUE(g("axis_text_bold", FALSE)), isTRUE(g("axis_text_italic", FALSE)))
   face_axtitle <- face(isTRUE(g("axis_title_bold", TRUE)), isTRUE(g("axis_title_italic", FALSE)))
 
+  if (k != 1) p <- p + ggplot2::theme(plot.subtitle = ggplot2::element_text(size = 12 * k))
   p + ggplot2::theme(
-    plot.title = ggplot2::element_text(size = g("title_size", 16), hjust = 0.5, face = "bold"),
+    plot.title = ggplot2::element_text(size = k * g("title_size", 16), hjust = 0.5, face = "bold"),
     axis.line = if (black_axes) ggplot2::element_line(color = "black", linewidth = 0.75) else ggplot2::element_blank(),
     axis.ticks = if (black_ticks) ggplot2::element_line(color = "black", linewidth = 0.5) else ggplot2::element_blank(),
     axis.ticks.length = if (black_ticks) grid::unit(0.2, "cm") else grid::unit(0, "cm"),
-    axis.title.x = hstat_axe_titre(g("axis_label_size", 12), face_axtitle,
+    axis.title.x = hstat_axe_titre(k * g("axis_label_size", 12), face_axtitle,
                                    g("axis_title_align", "0.5"), "x",
                                    retour = isTRUE(g("axis_title_wrap", TRUE))),
-    axis.title.y = hstat_axe_titre(g("axis_label_size", 12), face_axtitle,
+    axis.title.y = hstat_axe_titre(k * g("axis_label_size", 12), face_axtitle,
                                    g("axis_title_align", "0.5"), "y",
                                    retour = isTRUE(g("axis_title_wrap", TRUE))),
     axis.text.x = ggplot2::element_text(angle = x_rot, hjust = x_hjust,
-                                        size = g("axis_text_size", 10),
+                                        size = k * g("axis_text_size", 10),
                                         face = face_axtext, color = axis_text_color),
-    axis.text.y = ggplot2::element_text(size = g("axis_text_size", 10),
+    axis.text.y = ggplot2::element_text(size = k * g("axis_text_size", 10),
                                         face = face_axtext, color = axis_text_color),
-    legend.text = ggplot2::element_text(size = g("legend_text_size", 10)),
-    legend.title = ggplot2::element_text(size = g("legend_text_size", 10), face = "bold"),
+    legend.text = ggplot2::element_text(size = k * g("legend_text_size", 10)),
+    legend.title = ggplot2::element_text(size = k * g("legend_text_size", 10), face = "bold"),
     panel.grid.major = if (isTRUE(g("show_grid", TRUE))) ggplot2::element_line(color = "gray90", linewidth = 0.4) else ggplot2::element_blank(),
     panel.grid.minor = ggplot2::element_blank())
+}
+
+# Champs de renommage proposes au plus par graphique.
+HSTAT_Q_LIBELLES_MAX <- 60L
+
+# Variable portee par une esthetique : colonne citee dans aes(), .data[["x"]] ou
+# reorder(x, y) compris. C'est elle qui identifie une modalite d'un graphique a l'autre.
+# Le suffixe « .bis » marque la meme variable portee par le second axe.
+.hstat_q_var_aes <- function(p, aes) {
+  m <- p$mapping[[aes]]
+  if (is.null(m)) return(NA_character_)
+  e <- if (rlang::is_quosure(m)) rlang::quo_get_expr(m) else m
+  if (is.call(e) && identical(e[[1]], as.name("[[")) && identical(e[[2]], as.name(".data")))
+    return(as.character(e[[3]])[1])
+  sub("[.]bis$", "", intersect(all.vars(e), names(p$data))[1])
+}
+
+# Modalites affichees par un graphique, axe par axe puis legende. Une variable
+# portee a la fois par un axe et par la couleur ne sort qu'une fois.
+hstat_q_modalites <- function(p) {
+  if (!inherits(p, "ggplot")) return(list())
+  b <- tryCatch(suppressWarnings(suppressMessages(ggplot2::ggplot_build(p))),
+                error = function(e) NULL)
+  if (is.null(b)) return(list())
+  retourne <- inherits(p$coordinates, "CoordFlip")
+  ech <- list(x = b$layout$panel_scales_x[[1]], y = b$layout$panel_scales_y[[1]],
+              fill = b$plot$scales$get_scales("fill"),
+              colour = b$plot$scales$get_scales("colour"))
+  out <- list()
+  for (a in names(ech)) {
+    sc <- ech[[a]]; v <- .hstat_q_var_aes(p, a)
+    if (is.null(sc) || is.na(v) || !isTRUE(sc$is_discrete())) next
+    niv <- as.character(sc$get_limits())
+    niv <- niv[!is.na(niv) & nzchar(niv)]
+    if (!length(niv)) next
+    if (!is.null(out[[v]])) { out[[v]]$aes <- c(out[[v]]$aes, a); next }
+    place <- if (!a %in% c("x", "y")) "legende"
+             else if (xor(a == "x", retourne)) "horizontal" else "vertical"
+    if (place == "vertical") niv <- rev(niv)   # de haut en bas, comme a l'ecran
+    out[[v]] <- list(aes = a, niveaux = niv, place = place)
+  }
+  out
+}
+
+# Renomme les modalites affichees : par les libelles des echelles, jamais par les
+# donnees. `ren` : une liste nommee par variable, de vecteurs ancien -> nouveau.
+hstat_q_renommer <- function(p, ren = list()) {
+  ren <- Filter(length, ren)
+  if (!length(ren) || !inherits(p, "ggplot")) return(p)
+  mods <- hstat_q_modalites(p)
+  for (v in intersect(names(ren), names(mods))) for (a in mods[[v]]$aes) {
+    sc <- if (a == "x") p$scales$get_scales("x") %||% ggplot2::scale_x_discrete()
+          else if (a == "y") p$scales$get_scales("y") %||% ggplot2::scale_y_discrete()
+          else ggplot2::ggplot_build(p)$plot$scales$get_scales(a)
+    cl <- sc$clone()
+    cl$labels <- .hstat_legende_libelles(sc$labels, ren[[v]])
+    p <- suppressMessages(p + cl)
+  }
+  p
+}
+
+# Valeurs ecrites sur le graphique : affichage, taille relative et gras.
+hstat_q_valeurs <- function(p, taille = 1, montrer = TRUE, gras = FALSE) {
+  if (!inherits(p, "ggplot")) return(p)
+  texte <- vapply(p$layers, function(l) inherits(l$geom, c("GeomText", "GeomLabel")), logical(1))
+  if (!any(texte)) return(p)
+  # Nuage de mots : les mots SONT le graphique, leur taille suit une echelle.
+  if (!is.null(p$mapping$size)) {
+    if (taille != 1)
+      p <- suppressMessages(p + ggplot2::scale_size_continuous(range = c(3, 12) * taille))
+  } else if (!montrer) {
+    p$layers <- p$layers[!texte]
+    return(p)
+  }
+  p$layers[texte] <- lapply(p$layers[texte], function(l) {
+    ap <- l$aes_params
+    if (is.null(p$mapping$size)) ap$size <- (ap$size %||% 3.88) * taille
+    if (gras) ap$fontface <- "bold"
+    ggplot2::ggproto(NULL, l, aes_params = ap)
+  })
+  # Une valeur agrandie se rogne au bord : la marge de l'axe grandit avec elle.
+  if (taille > 1 && !inherits(p$coordinates, "CoordPolar") && is.null(p$mapping$size)) {
+    b <- tryCatch(suppressWarnings(suppressMessages(ggplot2::ggplot_build(p))),
+                  error = function(e) NULL)
+    if (!is.null(b) && !isTRUE(b$layout$panel_scales_y[[1]]$is_discrete())) {
+      sc <- p$scales$get_scales("y")
+      cl <- if (is.null(sc)) ggplot2::scale_y_continuous() else sc$clone()
+      e <- if (is.numeric(cl$expand)) rep_len(cl$expand, 4) else c(0.05, 0, 0.05, 0)
+      cl$expand <- c(e[1:2], e[3] * taille, e[4])
+      p <- suppressMessages(p + cl)
+    }
+  }
+  p
 }
 
 # Applique une palette de couleurs choisie a un ggplot, quel que soit le
@@ -1214,8 +1314,8 @@ hstat_q_multiple_choice <- function(df, cols = NULL, sep_col = NULL,
   plot_cooc <- function() {
     if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
     cc <- cooc; diag(cc) <- NA
-    dd <- as.data.frame(as.table(cc)); names(dd) <- c("A", "B", "Cooccurrence")
-    ggplot2::ggplot(dd, ggplot2::aes(A, B, fill = Cooccurrence)) +
+    dd <- as.data.frame(as.table(cc)); names(dd) <- c("Option", "Option.bis", "Cooccurrence")
+    ggplot2::ggplot(dd, ggplot2::aes(Option, Option.bis, fill = Cooccurrence)) +
       ggplot2::geom_tile(color = "white") +
       ggplot2::geom_text(ggplot2::aes(label = Cooccurrence), size = 3, color = "grey70") +
       ggplot2::labs(title = "Co-occurrences entre options", x = NULL, y = NULL) +
@@ -2554,9 +2654,9 @@ mod_qualitative_ui <- function(id) {
                   shiny::column(3,
                     shiny::tags$strong(shiny::icon("heading"), " Titres"),
                     shiny::textInput(ns("sty_title"), "Titre", placeholder = "Automatique si vide"),
-                    shiny::textInput(ns("sty_xlab"), "Axe X", placeholder = "Automatique si vide"),
-                    shiny::textInput(ns("sty_ylab"), "Axe Y", placeholder = "Automatique si vide"),
-                    shiny::textInput(ns("sty_legend"), "Légende", placeholder = "Automatique si vide")),
+                    shiny::textInput(ns("sty_xlab"), "Titre de l'axe X (horizontal)", placeholder = "Automatique si vide"),
+                    shiny::textInput(ns("sty_ylab"), "Titre de l'axe Y (vertical)", placeholder = "Automatique si vide"),
+                    shiny::textInput(ns("sty_legend"), "Titre de la légende", placeholder = "Automatique si vide")),
                   shiny::column(3,
                     shiny::tags$strong(shiny::icon("font"), " Tailles (pt)"),
                     shiny::sliderInput(ns("sty_title_size"), "Titre", min = 8, max = 32, value = 16, step = 1),
@@ -2577,7 +2677,21 @@ mod_qualitative_ui <- function(id) {
                     shiny::sliderInput(ns("sty_x_rotation"), "Rotation axe X (°)", min = 0, max = 90, value = 45, step = 5),
                     shiny::checkboxInput(ns("sty_show_grid"), "Grille de fond", value = TRUE),
                     shiny::checkboxInput(ns("sty_black_axes"), "Axes en noir", value = FALSE),
-                    shiny::checkboxInput(ns("sty_black_ticks"), "Graduations en noir", value = FALSE)))),
+                    shiny::checkboxInput(ns("sty_black_ticks"), "Graduations en noir", value = FALSE))),
+                shiny::hr(),
+                shiny::fluidRow(
+                  shiny::column(3,
+                    shiny::tags$strong(shiny::icon("text-height"), " Agrandir ou réduire"),
+                    shiny::sliderInput(ns("sty_textes_pct"), "Tous les textes (%)",
+                                       min = 50, max = 250, value = 100, step = 10),
+                    shiny::sliderInput(ns("sty_valeurs_pct"), "Valeurs sur le graphique (%)",
+                                       min = 50, max = 300, value = 100, step = 10),
+                    shiny::checkboxInput(ns("sty_valeurs"), "Afficher les valeurs", value = TRUE),
+                    shiny::checkboxInput(ns("sty_valeurs_gras"), "Valeurs en gras", value = FALSE)),
+                  shiny::column(9,
+                    shiny::tags$strong(shiny::icon("tags"), " Renommer les modalités affichées"),
+                    shiny::uiOutput(ns("sty_libelles")),
+                    shiny::uiOutput(ns("sty_libelles_note"))))),
               # LA POLICE DE BASE RESTE HORS DU KIT ICI, et c'est un choix.
               hstat_plot_extras_ui(ns, "sty_",
                                    familles = c("axe", "cles", "marges")),
@@ -2916,6 +3030,14 @@ mod_qualitative_server <- function(id, values) {
           }
         }
       }, error = function(e) list(ok = FALSE, notes = hstat_err_fr(e)))
+      # Ce que l'analyse a lu : identifie les modalites renommees sur le graphique
+      res$variables <- list(values$resetSignal, fam, lapply(
+        switch(fam,
+          nominal = c("nom_var1", "nom_var2", "gof_x", "multi_cols", "multi_sepcol"),
+          ordinal = c("ord_var1", "ord_var2", "ord_group", "ord_items"),
+          textual = "txt_var",
+          c("tools_mode", "orrr_expo", "orrr_issue")),
+        function(i) input[[i]]))
       res
     })
 
@@ -2933,22 +3055,89 @@ mod_qualitative_server <- function(id, values) {
       r <- result(); if (is.null(r) || !isTRUE(r$ok) || length(r$plotfns) == 0) return(NULL)
       shiny::selectInput(ns("which_plot"), "Choisir un graphique", choices = names(r$plotfns), width = "350px")
     })
-    current_plot <- shiny::reactive({
+    plot_brut <- shiny::reactive({
       r <- result(); shiny::req(isTRUE(r$ok), length(r$plotfns) > 0)
       wp <- input$which_plot %||% names(r$plotfns)[1]
       fn <- r$plotfns[[wp]]; if (is.null(fn)) fn <- r$plotfns[[1]]
-      p <- fn()
+      fn()
+    })
+    # Renommage des modalites. L'identifiant d'un champ porte les variables
+    # analysees, la variable et la modalite : le nom suit la modalite d'un graphique
+    # a l'autre, et ne passe jamais a la modalite homonyme d'une autre variable.
+    modalites <- shiny::reactive(hstat_q_modalites(plot_brut()))
+    lib_remise <- shiny::reactiveVal(0)
+    shiny::observeEvent(input$sty_lib_reset, lib_remise(lib_remise() + 1))
+    lib_id <- function(v, niveau)
+      paste0("sty_lib_", rlang::hash(list(result()$variables, lib_remise(), v, niveau)))
+    renommage <- shiny::reactive({
+      m <- modalites()
+      lapply(stats::setNames(names(m), names(m)), function(v) {
+        niv <- m[[v]]$niveaux
+        et <- vapply(niv, function(n) trimws(hstat_texte_client(input[[lib_id(v, n)]])), character(1))
+        r <- hstat_etiquettes_x(niv, et)
+        structure(r[r != niv], collisions = attr(r, "collisions"))
+      })
+    })
+    output$sty_libelles <- shiny::renderUI({
+      r <- result()
+      m <- if (!is.null(r) && isTRUE(r$ok) && length(r$plotfns)) modalites() else list()
+      if (!length(m))
+        return(shiny::tags$small(style = "color:#5f6b7a;",
+          "Lancez une analyse : les modalités du graphique affiché se renomment ici."))
+      titre <- c(horizontal = "Modalités de l'axe horizontal", vertical = "Modalités de l'axe vertical",
+                 legende = "Éléments de la légende")
+      reste <- HSTAT_Q_LIBELLES_MAX
+      blocs <- lapply(names(m), function(v) {
+        niv <- utils::head(m[[v]]$niveaux, reste)
+        reste <<- reste - length(niv)
+        if (!length(niv)) return(NULL)
+        shiny::tagList(
+          shiny::tags$small(shiny::tags$b(titre[[m[[v]]$place]])),
+          shiny::fluidRow(lapply(niv, function(n) {
+            id <- lib_id(v, n)
+            shiny::column(4, shiny::textInput(ns(id),
+              shiny::tags$span(`data-hstat-notranslate` = "1", n),
+              value = shiny::isolate(input[[id]]) %||% "", placeholder = "Nouveau nom"))
+          })))
+      })
+      shiny::tagList(
+        shiny::tags$small(style = "color:#5f6b7a;",
+          "Seul le graphique change : les données et les tableaux gardent les noms d'origine. Un champ vide garde le nom affiché."),
+        shiny::br(), blocs,
+        shiny::actionButton(ns("sty_lib_reset"), "Rétablir les noms d'origine",
+                            icon = shiny::icon("undo"), class = "btn-sm"))
+    })
+    output$sty_libelles_note <- shiny::renderUI({
+      r <- result(); shiny::req(isTRUE(r$ok), length(r$plotfns) > 0)
+      col <- unique(unlist(lapply(renommage(), attr, "collisions")))
+      trop <- sum(lengths(lapply(modalites(), `[[`, "niveaux"))) - HSTAT_Q_LIBELLES_MAX
+      shiny::tagList(
+        if (length(col)) shiny::div(class = "callout callout-warning",
+          trf("Nom déjà porté par une autre modalité, laissé de côté : %s.", paste(col, collapse = ", "))),
+        if (trop > 0) shiny::tags$small(trf("%d modalité(s) de plus ne sont pas listées ici.", trop)))
+    })
+    # Rendus meme caches : ouvrir le panneau replie ne previent pas Shiny.
+    shiny::outputOptions(output, "sty_libelles", suspendWhenHidden = FALSE)
+    shiny::outputOptions(output, "sty_libelles_note", suspendWhenHidden = FALSE)
+
+    current_plot <- shiny::reactive({
+      p <- plot_brut()
       p <- hstat_q_apply_palette(p, input$plot_palette %||% "default",
                                  input$plot_col_low %||% "#aed6f1",
                                  input$plot_col_high %||% "#1f618d")
+      k_textes <- hstat_borne_client(input$sty_textes_pct, 100, 50, 250) / 100
+      p <- hstat_q_renommer(p, renommage())
+      p <- hstat_q_valeurs(p, k_textes * hstat_borne_client(input$sty_valeurs_pct, 100, 50, 300) / 100,
+                           montrer = !isFALSE(input$sty_valeurs), gras = isTRUE(input$sty_valeurs_gras))
       # LE THEME DU KIT D'EXPORT.
       th <- input$qDlTheme %||% "minimal"
       if (inherits(p, "ggplot") && !identical(th, "minimal"))
         p <- p + viz_get_theme(th, base_size = 12)
       # Mise en forme interactive : lit tous les curseurs sty_* -> re-rendu live
       hstat_q_apply_style(p, list(
-        title = input$sty_title, xlab = input$sty_xlab, ylab = input$sty_ylab,
-        legend = input$sty_legend,
+        title = hstat_texte_client(input$sty_title), xlab = hstat_texte_client(input$sty_xlab),
+        ylab = hstat_texte_client(input$sty_ylab), legend = hstat_texte_client(input$sty_legend),
+        echelle_textes = k_textes,
         title_size = input$sty_title_size %||% 16,
         axis_label_size = input$sty_axis_label_size %||% 12,
         axis_title_wrap = isTRUE(input$sty_axisTitreRetour %||% TRUE),
