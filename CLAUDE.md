@@ -14601,3 +14601,19 @@ Deux défauts trouvés en chemin :
   des conditions compris.
 - **La PLS à réponse numérique échouait** si pls n'est pas attaché :
   `pls::R2()` appelle `mvrValstats()` depuis son appelant.
+
+## Tableaux croisés : une ligne et une colonne « Total » (1.96.0)
+
+Signalé à l'écran : « Pourcentages du total (%) » ne donnait le total d'aucune
+ligne ni d'aucune colonne. Les quatre tableaux croisés (effectifs, profils ligne,
+profils colonne, pourcentages du total) portent désormais les deux marges, à
+l'écran en gras comme dans les exports. `.hstat_q_marges()`
+(`R/mod_qualitative.R`) les calcule.
+
+- **Un total se lit sur les effectifs, jamais sur les pourcentages arrondis.** Sur
+  l'essai signalé, la somme des cases affichées vaut 98,9 et le total juste 98,8
+  (168 insectes sur 170). Une addition à la main peut donc différer d'un dixième.
+- **Les marges restent dans les tableaux** : le khi², les figures, les effectifs
+  attendus et les résidus ne les voient pas.
+- **Une modalité déjà nommée « Total »** fait prendre à la marge le nom « Total
+  général ».

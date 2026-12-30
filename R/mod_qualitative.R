@@ -899,6 +899,25 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
 
 # ANALYSE NOMINALE -- deux variables (table de contingence + association)
 # `poids` : une colonne d'effectifs facultative.
+# Table croisee avec ses totaux de ligne et de colonne. Les totaux se calculent
+# sur les effectifs, jamais sur des pourcentages deja arrondis.
+.hstat_q_marges <- function(tab, type = c("effectif", "ligne", "colonne", "total")) {
+  type <- match.arg(type)
+  m <- unclass(tab); m <- matrix(as.numeric(m), nrow(m), dimnames = list(rownames(tab), colnames(tab)))
+  m <- cbind(m, rowSums(m)); m <- rbind(m, colSums(m))
+  k <- nrow(m); p <- ncol(m)
+  m <- switch(type, effectif = m,
+              ligne   = round(100 * m / m[, p], 1),
+              colonne = round(100 * sweep(m, 2, m[k, ], "/"), 1),
+              total   = round(100 * m / m[k, p], 1))
+  # Une modalite du fichier peut deja s'appeler « Total »
+  nom <- if ("Total" %in% c(rownames(tab), colnames(tab))) tr("Total général") else "Total"
+  out <- data.frame(Modalite = c(rownames(tab), nom), m, check.names = FALSE, stringsAsFactors = FALSE)
+  names(out) <- c("Modalite", colnames(tab), nom); rownames(out) <- NULL
+  attr(out, "hstat_total") <- nom
+  out
+}
+
 hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
                                       poids = NULL, poids_nom = NULL) {
   w <- if (is.null(poids)) rep(1, length(x)) else suppressWarnings(as.numeric(poids))
@@ -972,18 +991,10 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
                                         "upr.ci" = v_ci[2]), 7))))
 
   # Tableaux
-  tab_df <- as.data.frame.matrix(tab); tab_df <- cbind(Modalite = rownames(tab_df), tab_df)
-  rownames(tab_df) <- NULL
-  prop_row <- round(100 * prop.table(tab, 1), 1)
-  prop_row_df <- as.data.frame.matrix(prop_row); prop_row_df <- cbind(Modalite = rownames(prop_row_df), prop_row_df)
-  rownames(prop_row_df) <- NULL
-  # Tableaux croisés complets : profils colonne et pourcentages du total
-  prop_col <- round(100 * prop.table(tab, 2), 1)
-  prop_col_df <- as.data.frame.matrix(prop_col); prop_col_df <- cbind(Modalite = rownames(prop_col_df), prop_col_df)
-  rownames(prop_col_df) <- NULL
-  prop_tot <- round(100 * prop.table(tab), 1)
-  prop_tot_df <- as.data.frame.matrix(prop_tot); prop_tot_df <- cbind(Modalite = rownames(prop_tot_df), prop_tot_df)
-  rownames(prop_tot_df) <- NULL
+  tab_df      <- .hstat_q_marges(tab)
+  prop_row_df <- .hstat_q_marges(tab, "ligne")
+  prop_col_df <- .hstat_q_marges(tab, "colonne")
+  prop_tot_df <- .hstat_q_marges(tab, "total")
   resid_df <- NULL
   if (!is.null(chi)) {
     rs <- round(chi$stdres, 2)
@@ -3013,8 +3024,13 @@ mod_qualitative_server <- function(id, values) {
     })
     output$detail_table <- DT::renderDT({
       tb <- current_table(); shiny::req(!is.null(tb))
-      DT::datatable(tb, rownames = FALSE, filter = "top",
-                    options = list(pageLength = 15, scrollX = TRUE))
+      d <- DT::datatable(tb, rownames = FALSE, filter = "top",
+                         options = list(pageLength = 15, scrollX = TRUE))
+      nom <- attr(tb, "hstat_total")
+      if (!is.null(nom))
+        d <- DT::formatStyle(DT::formatStyle(d, ncol(tb), fontWeight = "bold"), 1, target = "row",
+                             fontWeight = DT::styleEqual(nom, "bold"))
+      d
     })
     output$dl_table <- shiny::downloadHandler(
       filename = function() paste0("tableau_", .safe_name(input$which_table %||% "resultat"),

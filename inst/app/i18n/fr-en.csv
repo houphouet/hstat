@@ -8490,3 +8490,4 @@ La sélection est refaite sur des moitiés tirées au hasard du jeu d'entraînem
 "Validation croisée faite sur %d lignes tirées au hasard parmi %d.","Cross-validation run on %d rows drawn at random from %d."
 "Retenu : seul modèle à évaluer.","Retained: the only model to evaluate."
 "Aucun des modèles choisis ne s'applique aux seules variables stables (%s) : ils sont ajustés avec toutes les variables.","None of the chosen models can use the stable variables alone (%s): they are fitted with all variables."
+"Total général","Grand total"

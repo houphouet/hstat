@@ -1120,7 +1120,34 @@ test_that("les tableaux croisés intégrés fournissent profils et métriques in
   expect_true(all(nzchar(r$metrics$Interpretation)))
   expect_true("Barres groupées (effectifs)" %in% names(r$plotfns))
   pc <- r$tables[["Profils colonne (%)"]]
-  expect_true(all(abs(colSums(pc[, -1]) - 100) < 0.5))
+  expect_equal(unlist(pc[nrow(pc), -1], use.names = FALSE), rep(100, ncol(pc) - 1))
+  expect_true(all(abs(colSums(pc[-nrow(pc), -1]) - 100) < 0.5))
+})
+
+test_that("Tableaux croises : chaque ligne et chaque colonne porte son total", {
+  # L'essai signale : 170 insectes, 6 localites, 2 especes
+  eff <- rbind(c(30, 0), c(23, 0), c(29, 0), c(28, 1), c(29, 0), c(29, 1))
+  loc <- c("Bouaké", "Kong", "Korhogo", "Odienne", "Ouangolo", "Seguela"); esp <- c("Amrasca", "Jacobiasca")
+  x <- c(rep(loc, eff[, 1]), rep(loc, eff[, 2])); y <- rep(esp, colSums(eff))
+  r <- hstat_q_nominal_bivariate(x, y, "Localite", "Espece"); tb <- r$tables
+  tot <- tb[["Pourcentages du total (%)"]]
+  expect_identical(tot$Modalite, c(loc, "Total")); expect_identical(names(tot), c("Modalite", esp, "Total"))
+  # Totaux lus sur les effectifs : la somme des cases arrondies donnerait 98,9
+  expect_equal(sum(tot$Amrasca[1:6]), 98.9)
+  expect_equal(unlist(tot[7, -1], use.names = FALSE), c(98.8, 1.2, 100))
+  expect_equal(tot$Total, round(100 * c(rowSums(eff), 170) / 170, 1))
+  expect_equal(tb[["Table de contingence"]]$Total, c(rowSums(eff), 170))
+  expect_equal(unlist(tb[["Table de contingence"]][7, -1], use.names = FALSE), c(168, 2, 170))
+  lig <- tb[["Profils ligne (%)"]]; col <- tb[["Profils colonne (%)"]]
+  expect_equal(lig$Total, rep(100, 7)); expect_equal(lig$Amrasca[7], 98.8); expect_equal(lig$Amrasca[4], 96.6)
+  expect_equal(unlist(col[7, -1], use.names = FALSE), rep(100, 3))
+  expect_equal(col$Total, tot$Total); expect_equal(col$Jacobiasca[4], 50)
+  # Le total n'entre ni dans le test ni dans les figures
+  expect_true(any(r$metrics$Valeur == "170"))
+  expect_false("Total" %in% as.character(r$plotfns[[1]]()$data$.Xvar))
+  # Une modalite deja nommee « Total » ne se confond pas avec la marge
+  r2 <- hstat_q_nominal_bivariate(rep(c("Total", "B"), 20), rep(c("u", "v"), each = 20))
+  expect_identical(r2$tables[[1]]$Modalite, c("B", "Total", "Total général"))
 })
 
 
@@ -24352,8 +24379,8 @@ test_that("un tableau croise deplie se compte comme xtabs(Freq ~ X + Y)", {
                                  poids = df$Freq, poids_nom = "Freq")
   expect_true(isTRUE(r$ok))
   tc <- r$tables[["Table de contingence"]]
-  expect_equal(sum(tc[, -1]), sum(ref))
-  m <- as.matrix(tc[, colnames(ref)]); rownames(m) <- tc[[1]]
+  expect_equal(tc$Total[nrow(tc)], sum(ref))
+  m <- as.matrix(tc[-nrow(tc), colnames(ref)]); rownames(m) <- tc[[1]][-nrow(tc)]
   expect_equal(m[rownames(ref), , drop = FALSE], unclass(ref)[, , drop = FALSE], ignore_attr = TRUE)
   chi <- suppressWarnings(stats::chisq.test(ref, correct = FALSE))$statistic
   expect_true(any(grepl(format(round(unname(chi), 2), nsmall = 2), unlist(r$metrics), fixed = TRUE)) ||
@@ -24361,7 +24388,7 @@ test_that("un tableau croise deplie se compte comme xtabs(Freq ~ X + Y)", {
   expect_true(grepl("Freq", r$notes, fixed = TRUE))
   # Sans la colonne d'effectifs, la meme table compte des lignes : 6 partout.
   r0 <- hstat_q_nominal_bivariate(df$Gender, df$Admit, "Gender", "Admit")
-  expect_true(all(as.matrix(r0$tables[["Table de contingence"]][, c("Admitted", "Rejected")]) == 6))
+  expect_true(all(as.matrix(r0$tables[["Table de contingence"]][1:2, c("Admitted", "Rejected")]) == 6))
   # Un effectif negatif est ecarte et compte.
   w <- df$Freq; w[1] <- -5
   rn <- hstat_q_nominal_bivariate(df$Gender, df$Admit, poids = w, poids_nom = "Freq")
