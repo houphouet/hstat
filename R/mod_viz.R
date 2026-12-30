@@ -3686,7 +3686,7 @@ mod_viz_server <- function(id, values) {
     
     if(!is.null(input$vizFacetVar) && input$vizFacetVar != "Aucun") {
       facet_var_safe <- if (grepl("[/+*^()%$@!? -]|^[0-9]", input$vizFacetVar, perl = TRUE)) {
-        paste0("`", input$vizFacetVar, "`")
+        hstat_bt(input$vizFacetVar)
       } else { input$vizFacetVar }
       p <- p + ggplot2::facet_wrap(stats::as.formula(paste("~", facet_var_safe)),
                           scales = if(isTRUE(input$facetScalesFree)) "free" else "fixed")

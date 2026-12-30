@@ -77,6 +77,15 @@ HSTAT_SVM_MAX_N <- 5000L
 .ML_COMPLEXITE <- c(lm = 1, logit = 1, ridge = 2, lasso = 2, enet = 2, nb = 3, knn = 4,
                     rpart = 5, svm = 6, nnet = 7, rf = 8, xgb = 9)
 
+# Une version ajustee : `rf` (variables stables, ou toutes sans selection) ou
+# `rf@tout` (toutes, quand la selection en a ecarte).
+.ml_cle <- function(id, tout) if (tout) paste0(id, "@tout") else id
+.ml_id <- function(cle) sub("@tout$", "", cle)
+.ml_version <- function(f, cle) {
+  r <- f$res[[.ml_id(cle)]]
+  if (endsWith(cle, "@tout")) list(r = r$tout, p = f$p_tout) else list(r = r, p = f$p)
+}
+
 # Reglages lus par chaque modele : en changer un ne reajuste que lui
 .ML_REGLAGES <- list(enet = "hpAlpha", rpart = "hpCp", rf = "hpTrees",
                      xgb = c("hpRounds", "hpDepth", "hpEta"), svm = c("hpKernel", "hpCost"),
@@ -790,7 +799,7 @@ mod_ml_server <- function(id, values) {
       s$retenues <- nom(retenues); s$internes <- p$pi[p$pi %in% retenues]
       s$freq$Variable <- nom(s$freq$Variable); s$constantes <- nom(s$constantes)
       s$paires$a <- nom(s$paires$a); s$paires$b <- nom(s$paires$b)
-      c(s, list(seuil = seuil, methode = names(HSTAT_STAB_METHODES)[match(meth, HSTAT_STAB_METHODES)]))
+      c(s, list(seuil = seuil, graine = hstat_graine(input$mlSeed), methode = names(HSTAT_STAB_METHODES)[match(meth, HSTAT_STAB_METHODES)]))
     }
     restreindre <- function(p, internes) {
       p$preds <- p$preds[match(internes, p$pi)]; p$pi <- internes
@@ -811,7 +820,9 @@ mod_ml_server <- function(id, values) {
       if (!length(ids)) return(etat(list(erreur = tr("Sélectionnez au moins un modèle."))))
       # La selection n'arrete jamais l'entrainement : faute de variables stables,
       # les modeles sont ajustes avec toutes les variables, et on le dit.
-      stab <- NULL; stab_note <- NULL; p_tout <- p; restreint <- FALSE
+      # `p_tout` : le jeu complet, seulement si la selection a ecarte des variables.
+      stab <- NULL; stab_note <- NULL; p_tout <- NULL
+      sig_tout <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target))
       if (isTRUE(input$mlStab)) {
         stab <- tryCatch(selectionner(p), error = function(e) e)
         if (inherits(stab, "error")) {
@@ -824,12 +835,22 @@ mod_ml_server <- function(id, values) {
             format(100 * stab$seuil), stab$freq$Variable[1], format(round(100 * stab$freq$Frequence[1])))
         else if (length(stab$internes) == length(p$pi))
           stab_note <- tr("Toutes les variables sont stables : les modèles sont ajustés avec toutes les variables.")
-        else { p <- restreindre(p, stab$internes); restreint <- TRUE }
+        else {
+          q <- restreindre(p, stab$internes)
+          # Ridge, Lasso et Elastic-Net seuls, une seule variable stable
+          sans <- function(p) all(vapply(union(ids, intersect(input$mlModels, cat)),
+                                         function(i) !is.null(.ml_inapplicable(i, p)), logical(1)))
+          if (sans(q) && !sans(p))
+            stab_note <- trf("Aucun des modèles choisis ne s'applique aux seules variables stables (%s) : ils sont ajustés avec toutes les variables.",
+                             paste(stab$retenues, collapse = ", "))
+          else { p_tout <- p; p <- q }
+        }
       }
-      sig <- rlang::hash(list(p$train, p$val, p$test, p$task, p$target, restreint))
+      # Les variables ecartees comptent : la version « toutes les variables » en depend
+      sig <- if (is.null(p_tout)) sig_tout else rlang::hash(list(sig_tout, p$pi))
       e0 <- shiny::isolate(etat())
       # Memes donnees : les modeles gardes et le nouveau partagent un seul exemplaire
-      if (identical(e0$sig, sig)) { p <- e0$p; if (restreint) p_tout <- e0$p_tout %||% p_tout }
+      if (identical(e0$sig, sig)) { p <- e0$p; p_tout <- e0$p_tout }
       exclus <- unlist(lapply(stats::setNames(ids, ids), .ml_inapplicable, p = p))
       # Un modele lance seul ne fait pas oublier ceux deja ecartes et encore coches
       exclus_vus <- if (seul && identical(e0$sig, sig)) {
@@ -839,7 +860,7 @@ mod_ml_server <- function(id, values) {
       if (!length(setdiff(ids, names(exclus)))) {
         if (seul && identical(e0$sig, sig))
           return(etat(utils::modifyList(e0, list(exclus = exclus_vus, dernier = character(0)))))
-        return(etat(list(stab = stab, stab_note = stab_note, erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
+        return(etat(list(stab = stab, erreur = trf("Aucun des modèles choisis ne s'applique aux variables choisies : %s",
           paste(sprintf("%s (%s)", .ml_label(names(exclus)), exclus), collapse = " ; ")))))
       }
       ids <- setdiff(ids, names(exclus))
@@ -852,27 +873,36 @@ mod_ml_server <- function(id, values) {
       # Graine propre au modele, tiree de son identifiant et non de son rang
       graine <- hstat_graine(input$mlSeed)
       graine_de <- function(id) hstat_graine(graine + strtoi(substr(rlang::hash(id), 1, 6), 16L))
+      ajuster <- function(id, p) {
+        set.seed(graine_de(id))
+        tryCatch(fit_ml(id, p), error = function(e)
+          list(ok = FALSE, err = conditionMessage(e), label = .ml_label(id)))
+      }
+      # La version « toutes les variables » ne depend pas des variables stables :
+      # changer le seuil, la methode ou la case ne la reajuste pas.
+      deja_tout <- function(id) {
+        r <- e0$res[[id]]
+        if (seul || !identical(e0$sig_tout, sig_tout) || !identical(r$sig_hp, reglages(id)))
+          return(NULL)
+        if (is.null(e0$p_tout)) r$tout <- NULL else r <- r$tout
+        if (isTRUE(r$ok)) r
+      }
       if (length(a_faire))
         shiny::withProgress(message = "Entraînement des modèles", value = 0, {
           for (id in a_faire) {
-            lab <- .ml_label(id)
-            shiny::incProgress(1 / length(a_faire), detail = lab)
-            set.seed(graine_de(id))
-            r <- tryCatch(fit_ml(id, p),
-              error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
-            # Le meme modele avec toutes les variables, sur la meme validation
-            if (restreint && isTRUE(r$ok)) {
-              set.seed(graine_de(id))
-              r$tout <- tryCatch(fit_ml(id, p_tout),
-                error = function(e) list(ok = FALSE, err = conditionMessage(e), label = lab))
-              r$metrics_val_tout <- if (isTRUE(r$tout$ok)) r$tout$metrics_val
+            shiny::incProgress(1 / length(a_faire), detail = .ml_label(id))
+            if (is.null(p_tout)) r <- deja_tout(id) %||% ajuster(id, p)
+            else {
+              r <- ajuster(id, p)
+              # Le meme modele avec toutes les variables, sur la meme validation
+              if (isTRUE(r$ok)) r$tout <- deja_tout(id) %||% ajuster(id, p_tout)
             }
             r$sig_hp <- reglages(id); r$graine <- graine_de(id)
             res[[id]] <- r
           }
         })
       etat(list(res = res[intersect(cat, names(res))], p = p, sig = sig,
-                p_tout = if (restreint) p_tout, stab_note = stab_note,
+                sig_tout = sig_tout, p_tout = p_tout, stab_note = stab_note, graine = graine,
                 dernier = if (seul) ids else a_faire, exclus = exclus_vus, stab = stab))
     }
     shiny::observeEvent(input$mlRun, lancer(input$mlModels %||% character(0), seul = FALSE))
@@ -908,8 +938,7 @@ mod_ml_server <- function(id, values) {
         if (!isTRUE(r$ok))
           return(data.frame(Modele = r$label, V = NA, C1 = NA, C2 = NA, C3 = NA,
                             HP = "", Statut = trf("Échec : %s", r$err)))
-        v <- function(m, d = r$metrics) { i <- match(m, d$Metrique)
-                                          if (is.na(i)) NA else d$Valeur[i] }
+        v <- function(m, d = r$metrics) .hstat_metrique(d, m)
         if (cls) data.frame(Modele = r$label,
                             V = v("Exactitude (accuracy)", r$metrics_val),
                             C1 = v("Exactitude (accuracy)"),
@@ -920,17 +949,15 @@ mod_ml_server <- function(id, values) {
                         C3 = v("R2"), HP = r$hp %||% "", Statut = "OK")
       })
       out <- do.call(rbind, rows)
-      if (!is.null(f$stab))
-        vt <- vapply(f$res, function(r) {
-          i <- match(if (cls) "Exactitude (accuracy)" else "RMSE", r$metrics_val_tout$Metrique)
-          if (!length(i) || is.na(i)) NA_real_ else as.numeric(r$metrics_val_tout$Valeur[i])
-        }, numeric(1))
+      if (!is.null(f$p_tout))
+        vt <- vapply(f$res, function(r) .hstat_metrique(r$tout$metrics_val,
+          if (cls) "Exactitude (accuracy)" else "RMSE"), numeric(1))
       names(out) <- if (cls) c("Modèle", "Exactitude (validation)", "Exactitude (test)",
                                "F1 macro (test)", "AUC (test)",
                                "Hyperparamètres retenus", "Statut")
                     else c("Modèle", "RMSE (validation)", "RMSE (test)", "MAE (test)",
                            "R2 (test)", "Hyperparamètres retenus", "Statut")
-      if (!is.null(f$stab))
+      if (!is.null(f$p_tout))
         out <- cbind(out[1:5], stats::setNames(data.frame(vt), if (cls)
           "Exactitude (validation, toutes les variables)"
           else "RMSE (validation, toutes les variables)"), out[6:7])
@@ -949,21 +976,16 @@ mod_ml_server <- function(id, values) {
     choix_ml <- shiny::reactive({
       f <- fits(); cls <- f$p$task == "classification"
       cand <- list(); info <- NULL
-      ajoute <- function(cle, r, p, vars) {
-        cand[[cle]] <<- r$pred_val
-        info <<- rbind(info, data.frame(cle = cle, label = r$label, vars = vars,
-          nv = length(p$pi), rang = unname(.ML_COMPLEXITE[sub("@tout$", "", cle)]),
-          stringsAsFactors = FALSE))
-      }
-      for (id in names(f$res)) {
-        r <- f$res[[id]]
-        if (!isTRUE(r$ok) || is.null(r$pred_val)) next
-        ajoute(id, r, f$p, if (is.null(f$p_tout)) "toutes" else "stables")
-        if (isTRUE(r$tout$ok) && !is.null(r$tout$pred_val))
-          ajoute(paste0(id, "@tout"), r$tout, f$p_tout, "toutes")
+      for (id in names(f$res)) for (tout in c(FALSE, if (!is.null(f$p_tout)) TRUE)) {
+        cle <- .ml_cle(id, tout); w <- .ml_version(f, cle)
+        if (!isTRUE(w$r$ok) || is.null(w$r$pred_val)) next
+        cand[[cle]] <- w$r$pred_val
+        info <- rbind(info, data.frame(cle = cle, label = w$r$label,
+          vars = if (tout || is.null(f$p_tout)) "toutes" else "stables",
+          nv = length(w$p$pi), rang = unname(.ML_COMPLEXITE[id]), stringsAsFactors = FALSE))
       }
       shiny::validate(shiny::need(length(cand), tr("Aucun modèle ajusté à comparer.")))
-      set.seed(hstat_graine(input$mlSeed))
+      set.seed(f$graine)
       err <- hstat_erreurs_bootstrap(f$p$val[[f$p$ti]], cand)
       ch <- hstat_choix_stable(err, list(info$nv, info$rang), bootstrap = TRUE)
       quoi <- ifelse(info$vars == "stables",
@@ -979,6 +1001,13 @@ mod_ml_server <- function(id, values) {
       o <- order(!ch$Retenu, ch$Moyenne)
       list(table = tab[o, , drop = FALSE], retenu = info$cle[ch$Retenu],
            info = info[ch$Retenu, ], meilleur = info$cle[which.min(ch$Moyenne)],
+           # Le meme modele existe en deux versions : son nom seul ne dit pas laquelle
+           meilleur_nom = local({
+             i <- which.min(ch$Moyenne)
+             if (is.null(f$p_tout)) info$label[i]
+             else if (info$vars[i] == "stables") trf("%s — variables stables", info$label[i])
+             else trf("%s — toutes les variables", info$label[i])
+           }),
            cls = cls, B = nrow(err))
     })
     output$mlChoix <- DT::renderDataTable({
@@ -996,12 +1025,8 @@ mod_ml_server <- function(id, values) {
         shiny::div(class = "callout callout-warning", style = "margin-top:10px;",
                    shiny::icon("triangle-exclamation"), " ", f$stab_note)
       if (is.null(ch)) return(note)
-      r_de <- function(cle) {
-        r <- f$res[[sub("@tout$", "", cle)]]
-        if (endsWith(cle, "@tout")) r$tout else r
-      }
-      r <- r_de(ch$retenu)
-      v <- function(m) { i <- match(m, r$metrics$Metrique); if (is.na(i)) NA else r$metrics$Valeur[i] }
+      r <- .ml_version(f, ch$retenu)$r
+      v <- function(m) .hstat_metrique(r$metrics, m)
       quoi <- if (ch$info$vars == "stables") trf("variables stables, %d", ch$info$nv)
               else trf("toutes les variables, %d", ch$info$nv)
       shiny::tagList(
@@ -1012,7 +1037,7 @@ mod_ml_server <- function(id, values) {
           trf("C'est le plus simple des modèles dont l'erreur de validation reste à moins d'une erreur-type de la plus faible, sur %d tirages avec remise du jeu de validation ; le jeu de test, resté à l'écart de l'entraînement et du choix, mesure sa performance.", ch$B),
           if (!identical(ch$meilleur, ch$retenu))
             trf(" L'erreur de validation la plus faible est celle de %s, mais l'écart tient dans une erreur-type et ce modèle est plus complexe.",
-                r_de(ch$meilleur)$label)),
+                ch$meilleur_nom)),
         note)
     })
 
@@ -1037,7 +1062,7 @@ mod_ml_server <- function(id, values) {
           "Seuil de stabilite (%)" = 100 * s$seuil,
           "Tirages"                = s$B,
           "Lignes par tirage"      = s$lignes,
-          "Graine aleatoire"       = hstat_graine(input$mlSeed))
+          "Graine aleatoire"       = s$graine)
       })
     stab_gg <- shiny::reactive({
       s <- stab_cur(); d <- utils::head(s$freq, 30)
@@ -1113,7 +1138,7 @@ mod_ml_server <- function(id, values) {
       if (!is.null(f$p_tout)) {
         tt <- ok[vapply(f$res[ok], function(r) isTRUE(r$tout$ok), logical(1))]
         labs <- c(trf("%s — variables stables", labs), trf("%s — toutes les variables", labs[tt]))
-        ok <- c(ok, paste0(tt, "@tout"))
+        ok <- c(ok, vapply(tt, .ml_cle, character(1), tout = TRUE, USE.NAMES = FALSE))
       }
       propose <- tryCatch(shiny::isolate(choix_ml())$retenu, error = function(e) NULL)
       sel <- if (length(f$dernier) == 1L && f$dernier %in% ok) f$dernier
@@ -1126,7 +1151,7 @@ mod_ml_server <- function(id, values) {
 
     output$mlDoc <- shiny::renderUI({
       shiny::req(nzchar(input$mlShow %||% ""))
-      hstat_model_doc_ui(sub("@tout$", "", input$mlShow))
+      hstat_model_doc_ui(.ml_id(input$mlShow))
     })
     output$mlHp <- shiny::renderUI({
       c0 <- tryCatch(cur(), error = function(e) NULL)
@@ -1147,11 +1172,9 @@ mod_ml_server <- function(id, values) {
 
     cur <- shiny::reactive({
       f <- fits(); shiny::req(f, nzchar(input$mlShow %||% ""))
-      tout <- endsWith(input$mlShow, "@tout")
-      r <- f$res[[sub("@tout$", "", input$mlShow)]]
-      if (tout) r <- r$tout
-      shiny::validate(shiny::need(isTRUE(r$ok), "Ce modèle a échoué sur ces données."))
-      list(r = r, p = if (tout) f$p_tout else f$p)
+      w <- .ml_version(f, input$mlShow)
+      shiny::validate(shiny::need(isTRUE(w$r$ok), "Ce modèle a échoué sur ces données."))
+      w
     })
 
     # Graphique principal : obs vs préd / ROC

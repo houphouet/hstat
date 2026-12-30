@@ -260,7 +260,7 @@ mod_dl_server <- function(id, values) {
       xlev <- lapply(d[preds], function(x) if (is.factor(x)) levels(x) else NULL)
       xlev <- xlev[!vapply(xlev, is.null, logical(1))]
       tt <- stats::terms(stats::as.formula(
-        paste("~", paste(sprintf("`%s`", preds), collapse = "+"))))
+        paste("~", paste(hstat_bt(preds), collapse = "+"))))
       make_x <- function(nd) {
         mm <- stats::model.matrix(tt, data = nd, xlev = xlev)
         mm[, colnames(mm) != "(Intercept)", drop = FALSE]
@@ -833,8 +833,7 @@ mod_dl_server <- function(id, values) {
 
     output$lstmInterp <- shiny::renderUI({
       r <- lstm_res()
-      v <- function(m) { i <- match(m, r$metrics$Metrique)
-                         if (is.na(i)) NA else r$metrics$Valeur[i] }
+      v <- function(m) .hstat_metrique(r$metrics, m)
       converge <- length(r$losses) > 5 &&
         utils::tail(r$losses, 1) < r$losses[1] * 0.9
       shiny::div(class = "callout callout-info", style = "margin-top:10px;",

@@ -14521,3 +14521,83 @@ arrêt garde des comparaisons sur les mêmes plis.
 Les en-têtes sont des phrases (« Modèle retenu », « Motif du choix »,
 « Nombre de coefficients ») : « Retenu » ou « Motif » seuls seraient des
 modalités plausibles d'un fichier.
+
+### Revue 1.95.1 : onze défauts du choix automatique
+
+- **La version « toutes les variables » restait celle d'avant.** La signature
+  des modèles gardés ne portait que sur les variables stables : ajouter ou
+  retirer une variable non stable ne réajustait rien. Elle porte aussi sur les
+  jeux complets.
+- **La réponse choisie parmi les prédicteurs** (« Tout sélectionner » en
+  régression logistique) faisait échouer toute la validation croisée : elle
+  ressortait comme la variable la plus stable. `setdiff()` la retire.
+- **Les candidats se comparent sur les rééchantillonnages communs.** Un modèle
+  qui échoue sur un pli (modalité rare absente de l'ajustement) échappait à
+  l'erreur que les autres y payaient.
+- **Une date est une quantité** dans la sélection par stabilité, comme pour
+  `lm()` : en facteur, elle portait une modalité par jour.
+- **Un ajustement lent s'arrête avant dix plis**, au bout de
+  `HSTAT_CHOIX_ARRET_S` (60 s) et de deux plis au moins : 800 modalités sur
+  5 000 lignes bloquaient le processus partagé 193 s.
+- **La graine écrite et celle des tirages sont celles du calcul**, pas celle du
+  champ au moment de l'affichage. Et la colonne « toutes les variables » de la
+  comparaison n'apparaît que si une version complète existe : elle sortait vide.
+- **La case du choix automatique porte un libellé nu**, traduit par le
+  navigateur : `tr()` rendait le panneau dépendant de la langue, et passer en
+  anglais effaçait la réponse et les prédicteurs choisis (vu au navigateur).
+- **Ridge, Lasso ou Elastic-Net seuls avec une seule variable stable**
+  arrêtaient l'entraînement ; ils s'ajustent avec toutes les variables, et une
+  note le dit.
+- **Une classe rare absente des 5 000 lignes tirées** faisait échouer tous les
+  plis de la validation croisée.
+- **Le modèle à l'erreur la plus faible est nommé avec sa version** (stables ou
+  toutes) : le texte opposait un modèle à lui-même.
+
+### Un nom de colonne ne s'exécute jamais (1.95.2)
+
+Revue de sécurité. Les formules se composaient en collant le nom de la colonne
+entre deux accents graves. Une colonne nommée
+`` Y` + system("…") + `Y `` refermait la citation, et `lm()` exécutait le reste
+du nom : un fichier piégé faisait tourner du code R sur le serveur, donc dans le
+processus de toutes les sessions. Le défaut touchait une quarantaine de
+formules (tests, post-hoc, multivarié, épidémiologie, mesures répétées,
+facettes) et existait depuis le début.
+
+- **`hstat_bt()` est la seule façon de citer un nom** dans une formule : elle
+  échappe l'accent grave et la barre oblique inverse. Un test balaie les
+  chaînes des sources et refuse tout accent grave collé à la main.
+- **`hstat_nom_colonne()` est la seconde barrière**, à l'import et aux
+  renommages : l'accent grave y devient une apostrophe. Elle couvre les paquets
+  qui recollent les noms de leur côté.
+- **Le test mesure l'exécution, pas la chaîne.** Un nom piégé, passé sans le
+  nettoyage d'entrée, traverse les régressions, MANOVA, PERMANOVA,
+  l'épidémiologie et dix-sept boutons du module de tests ; un compteur dit s'il
+  s'est exécuté. L'ancienne écriture sert de témoin : elle l'incrémente.
+- **emmeans 2 recolle les noms lui-même** (1.95.3) : un nom à accent grave y
+  lève à l'analyse, sans s'exécuter. Seul l'import protège ce chemin. Le test
+  n'exige donc un post-hoc que par Tukey (agricolae), absent de `R CMD check`,
+  où Bonferroni (emmeans 2.0.5) restait seul et échouait.
+
+Allègement du même lot :
+
+- **`.hstat_reg_ajuste()`** ajuste le modèle pour la validation croisée comme
+  pour l'AIC ; `.hstat_reg_formule()` écrit la formule partout. Son
+  environnement est celui de l'appelant : `summary()` d'un `multinom` y relit
+  ses arguments.
+- **`.ml_version(f, clé)`** lit une version (`rf` ou `rf@tout`) : la convention
+  était décodée à sept endroits. `.hstat_metrique()` lit une métrique par son
+  nom (six copies).
+- **Changer le seuil, la méthode ou la case ne réajuste plus les versions
+  « toutes les variables »** : elles ne dépendent pas des variables stables
+  (`sig_tout`).
+- **`hstat_backward_bic()`** met à jour ses coefficients au lieu de refaire un QR
+  par variable retirée ; mêmes sélections.
+
+Deux défauts trouvés en chemin :
+
+- **PLS et AFD gardaient la réponse parmi les prédicteurs.** En PLS, toutes les
+  numériques sont cochées d'office : une réponse numérique s'expliquait
+  elle-même. `mv_predicteurs()` et `afd_vars()` la retirent, effectif du bandeau
+  des conditions compris.
+- **La PLS à réponse numérique échouait** si pls n'est pas attaché :
+  `pls::R2()` appelle `mvrValstats()` depuis son appelant.

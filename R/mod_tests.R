@@ -2699,7 +2699,7 @@ mod_tests_server <- function(id, values) {
           }
           data_hom[[fvar]] <- droplevels(data_hom[[fvar]])
         }
-        formula_str <- stats::as.formula(paste0("`", var, "` ~ `", fvar, "`"))
+        formula_str <- stats::as.formula(paste0(hstat_bt(var), " ~ ", hstat_bt(fvar)))
         levene_test <- car::leveneTest(formula_str, data = data_hom)
         
         results_list[[var]] <- data.frame(
@@ -2807,7 +2807,7 @@ mod_tests_server <- function(id, values) {
         homogeneity_results[[var]] <- homogeneity_test
         
         # Exécuter le t-test et le modèle pour les diagnostics
-        formula_str <- stats::as.formula(paste0("`", var, "` ~ `", fvar, "`"))
+        formula_str <- stats::as.formula(paste0(hstat_bt(var), " ~ ", hstat_bt(fvar)))
         test_result <- stats::t.test(formula_str, data = values$filteredData,
                                      var.equal = isTRUE(var_equal))
         
@@ -2879,7 +2879,7 @@ mod_tests_server <- function(id, values) {
     for (var in input$responseVar) {
       tryCatch({
         fvar <- input$factorVar[1]
-        formula_str <- stats::as.formula(paste0("`", var, "` ~ `", fvar, "`"))
+        formula_str <- stats::as.formula(paste0(hstat_bt(var), " ~ ", hstat_bt(fvar)))
         test_result <- stats::wilcox.test(formula_str, data = values$filteredData, exact = FALSE)
         
         results_list[[var]] <- data.frame(
@@ -3466,7 +3466,7 @@ mod_tests_server <- function(id, values) {
     for (var in input$responseVar) {
       tryCatch({
         fvar <- fvar_kw
-        formula_str <- stats::as.formula(paste0("`", var, "` ~ `", fvar, "`"))
+        formula_str <- stats::as.formula(paste0(hstat_bt(var), " ~ ", hstat_bt(fvar)))
         test_result <- stats::kruskal.test(formula_str, data = df_kw)
         
         results_list[[var]] <- data.frame(
@@ -3783,7 +3783,7 @@ mod_tests_server <- function(id, values) {
           }
           df_clean[[f]] <- droplevels(df_clean[[f]])
         }
-        formula_str <- paste0("`", var, "` ~ ", paste(sapply(input$factorVar, function(x) paste0("`", x, "`")), collapse = ifelse(input$interaction, "*", "+")))
+        formula_str <- paste0(hstat_bt(var), " ~ ", paste(hstat_bt(input$factorVar), collapse = ifelse(input$interaction, "*", "+")))
         model <- stats::aov(stats::as.formula(formula_str), data = df_clean)
         anova_table <- summary(model)[[1]]
         
@@ -3870,7 +3870,7 @@ mod_tests_server <- function(id, values) {
       df <- .donnees_tests()
       # UN `tryCatch` QUI COUVRE LA BOUCLE EMPORTE TOUTE LA SORTIE.
       for (var in input$responseVar) tryCatch({
-        formula_str <- paste0("`", var, "` ~ ", paste(sapply(input$factorVar, function(x) paste0("`", x, "`")), collapse = "+"))
+        formula_str <- paste0(hstat_bt(var), " ~ ", paste(hstat_bt(input$factorVar), collapse = "+"))
         model <- stats::lm(stats::as.formula(formula_str), data = df)
         summary_model <- summary(model)
         
@@ -3955,7 +3955,7 @@ mod_tests_server <- function(id, values) {
       # Meme regle que la regression : une variable qui echoue ne doit pas
       # emporter les autres.
       for (var in input$responseVar) tryCatch({
-        formula_str <- paste0("`", var, "` ~ ", paste(sapply(input$factorVar, function(x) paste0("`", x, "`")), collapse = "+"))
+        formula_str <- paste0(hstat_bt(var), " ~ ", paste(hstat_bt(input$factorVar), collapse = "+"))
         gl <- hstat_glm_fit(stats::as.formula(formula_str), data = df, family = stats::gaussian())
         model <- gl$fit
         if (!is.null(gl$note))
@@ -4184,7 +4184,7 @@ mod_tests_server <- function(id, values) {
     groups <- input$glmmRandom
     if (is.null(groups) || length(groups) == 0) return(NULL)
     
-    bt <- function(x) paste0("`", x, "`")
+    bt <- hstat_bt
     use_slope <- isTRUE(input$glmmUseSlope) && !is.null(input$glmmSlopeVar) && nzchar(input$glmmSlopeVar %||% "")
     slope_var <- input$glmmSlopeVar
     corr      <- isTRUE(input$glmmCorrSlope)
@@ -4216,7 +4216,7 @@ mod_tests_server <- function(id, values) {
     rand <- glmm_random_term()
     resp <- if (!is.null(input$responseVar) && length(input$responseVar) > 0) input$responseVar[1] else "réponse"
     fixed <- if (!is.null(input$factorVar) && length(input$factorVar) > 0) {
-      paste(sapply(input$factorVar, function(x) paste0("`", x, "`")),
+      paste(hstat_bt(input$factorVar),
             collapse = if (isTRUE(input$interaction)) " * " else " + ")
     } else "facteur"
     if (is.null(rand) || !nzchar(rand)) {
@@ -4224,7 +4224,7 @@ mod_tests_server <- function(id, values) {
                  shiny::icon("triangle-exclamation"), " Sélectionnez au moins une variable de groupement."))
     }
     shiny::div(style = "font-family:monospace; font-size:12px; color:#4a235a; word-break:break-all;",
-        paste0("`", resp, "` ~ ", fixed, " + ", rand))
+        paste0(hstat_bt(resp), " ~ ", fixed, " + ", rand))
   })
   
   # Modele lineaire (generalise) mixte : lme4 ou glmmTMB : UN SEUL
@@ -4351,9 +4351,9 @@ mod_tests_server <- function(id, values) {
         # MEME REGLE QUE LA REGRESSION ET LE GLM : un modele mixte qui ne
         # converge pas -- le cas ordinaire des le plan un peu desequilibre.
         for (var in input$responseVar) tryCatch({
-          fixed <- paste(sapply(input$factorVar, function(x) paste0("`", x, "`")),
+          fixed <- paste(hstat_bt(input$factorVar),
                          collapse = if (isTRUE(input$interaction)) " * " else " + ")
-          formula_str <- paste0("`", var, "` ~ ", fixed, " + ", rand_term)
+          formula_str <- paste0(hstat_bt(var), " ~ ", fixed, " + ", rand_term)
           form <- stats::as.formula(formula_str)
           
           # LMM gaussien -> lmer (lme4) ; sinon glmer / glmmTMB.
@@ -4495,7 +4495,7 @@ mod_tests_server <- function(id, values) {
     posthoc_list <- list()
     moyennes_list <- list()
     notes_rm     <- character(0)
-    bt <- function(x) paste0("`", x, "`")
+    bt <- hstat_bt
     
     shiny::withProgress(message = "ANOVA à mesures répétées...", value = 0.2, {
       tryCatch({
@@ -4665,7 +4665,7 @@ mod_tests_server <- function(id, values) {
     results_list <- list()
     posthoc_list <- list()
     notes_rm <- character(0)
-    bt <- function(x) paste0("`", x, "`")
+    bt <- hstat_bt
     
     shiny::withProgress(message = "Test non paramétrique répété...", value = 0.3, {
       tryCatch({
@@ -6611,7 +6611,7 @@ mod_tests_server <- function(id, values) {
       groups <- NULL
       
       if (test_type == "param") {
-        bt <- function(x) paste0("`", x, "`")
+        bt <- hstat_bt
         model <- stats::aov(stats::as.formula(paste0(bt(var), " ~ ", bt(factor1))), data = df_subset)
         
         if (test_method %in% c("lsd", "tukey", "duncan", "snk", "scheffe", "regw", "waller")) {
@@ -6628,7 +6628,7 @@ mod_tests_server <- function(id, values) {
           colnames(groups)[1:2] <- c("means", "groups")
           groups[[factor1]] <- rownames(groups)
         } else if (test_method == "bonferroni") {
-          emm <- emmeans::emmeans(model, stats::as.formula(paste0("~ `", factor1, "`")))
+          emm <- emmeans::emmeans(model, stats::as.formula(paste("~", hstat_bt(factor1))))
           mc <- graphics::pairs(emm, adjust = "bonferroni")
           # MEME DEFAUT QUE LE BONFERRONI PRINCIPAL, non corrige ici :
           # `summary(pairs(emm))$p.value` est un VECTEUR, pas une matrice.
@@ -6640,14 +6640,14 @@ mod_tests_server <- function(id, values) {
           groups <- data.frame(groups = as.character(groups_letters))
           groups[[factor1]] <- niv_se
         } else if (test_method == "dunnett") {
-          emm <- emmeans::emmeans(model, stats::as.formula(paste0("~ `", factor1, "`")))
+          emm <- emmeans::emmeans(model, stats::as.formula(paste("~", hstat_bt(factor1))))
           groups_cld <- multcomp::cld(emm, Letters = letters)
           groups <- as.data.frame(groups_cld)
           groups <- groups[, c(factor1, ".group")]
           colnames(groups) <- c(factor1, "groups")
           groups$groups <- trimws(groups$groups)
         } else if (test_method == "games") {
-          bt_loc <- function(x) paste0("`", x, "`")
+          bt_loc <- hstat_bt
           mc <- PMCMRplus::gamesHowellTest(stats::as.formula(paste0(bt_loc(var), " ~ ", bt_loc(factor1))), data = df_subset)
           # LA DEMI-MATRICE DE PMCMRplus NE PORTE PAS LE PREMIER NIVEAU :
           # on la reconstruit sur les niveaux CONNUS du facteur.
@@ -6952,7 +6952,7 @@ mod_tests_server <- function(id, values) {
           }
           if (nrow(df_var) < 4) { next }
           if (input$testType == "param") {
-            bt <- function(x) paste0("`", x, "`")
+            bt <- hstat_bt
             model <- stats::aov(stats::as.formula(paste0(bt(var), " ~ ", bt(fvar))), data = df_var)
             
             if (input$multiTest %in% c("lsd", "tukey", "duncan", "snk", "scheffe", "regw", "waller")) {
@@ -6982,7 +6982,7 @@ mod_tests_server <- function(id, values) {
               colnames(groups)[1:2] <- c("means", "groups")
               groups[[fvar]] <- rownames(groups)
             } else if (input$multiTest == "bonferroni") {
-              emm <- emmeans::emmeans(model, stats::as.formula(paste0("~ `", fvar, "`")))
+              emm <- emmeans::emmeans(model, stats::as.formula(paste("~", hstat_bt(fvar))))
               # emmeans accepte tukey/bonferroni/holm/BH/... ; "none" = brut
               pm_adj <- input$multiParamAdjust %||% "bonferroni"
               mc <- graphics::pairs(emm, adjust = if (identical(pm_adj, "none")) "none" else pm_adj)
@@ -7001,14 +7001,14 @@ mod_tests_server <- function(id, values) {
               groups <- data.frame(groups = as.character(groups_letters))
               groups[[fvar]] <- niv
             } else if (input$multiTest == "dunnett") {
-              emm <- emmeans::emmeans(model, stats::as.formula(paste0("~ `", fvar, "`")))
+              emm <- emmeans::emmeans(model, stats::as.formula(paste("~", hstat_bt(fvar))))
               groups_cld <- multcomp::cld(emm, Letters = letters)
               groups <- as.data.frame(groups_cld)
               groups <- groups[, c(fvar, ".group")]
               colnames(groups) <- c(fvar, "groups")
               groups$groups <- trimws(groups$groups)
             } else if (input$multiTest == "games") {
-              mc <- PMCMRplus::gamesHowellTest(stats::as.formula(paste0("`", var, "` ~ `", fvar, "`")), data = df)
+              mc <- PMCMRplus::gamesHowellTest(stats::as.formula(paste0(hstat_bt(var), " ~ ", hstat_bt(fvar))), data = df)
               # LA DEMI-MATRICE DE PMCMRplus NE PORTE PAS LE PREMIER NIVEAU :
               # on la reconstruit sur les niveaux CONNUS du facteur.
               pmat <- hstat_pmat_demi(mc$p.value, levels(droplevels(factor(df[[fvar]]))))
@@ -7194,7 +7194,7 @@ mod_tests_server <- function(id, values) {
             fit_i <- NULL
             
             if (input$testType == "param") {
-              formula_inter <- paste0("`", var, "` ~ `", fvar1, "` * `", fvar2, "`")
+              formula_inter <- paste0(hstat_bt(var), " ~ ", hstat_bt(fvar1), " * ", hstat_bt(fvar2))
               model <- tryCatch(stats::aov(stats::as.formula(formula_inter), data = df_temp), error = function(e) NULL)
               if (is.null(model)) return(NULL)
               anova_res <- tryCatch(summary(model)[[1]], error = function(e) NULL)
