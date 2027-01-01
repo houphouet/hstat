@@ -3378,6 +3378,39 @@ hstat_barre_style <- function(alpha = 0.8, contour = FALSE,
 
 # Ou poser l'etiquette de valeur d'une barre : ordonnee ET calage vertical,
 # ensemble, parce qu'ils ne se choisissent pas separement.
+# Un titre saisi ou un nom de colonne n'est pas du balisage. gridtext charge toute
+# image citee (`<img>`, `![](...)`) : il lirait un fichier du serveur, ou
+# appellerait une adresse. Et il leve sur toute balise inconnue et tout lien,
+# adresse nue et « 1. Quel age ? » compris. Seules ses balises de style passent ;
+# le reste s'affiche tel quel.
+.hstat_texte_sans_image <- function(x) {
+  if (is.null(x)) return(x)
+  x <- gsub("<(?!/?(br|b|strong|i|em|sub|sup|span|p)\\b)", "&lt;", as.character(x),
+            perl = TRUE, ignore.case = TRUE)
+  x <- gsub("(?<!\\\\)\\[", "\\\\[", x, perl = TRUE)
+  x <- gsub("://", "&#58;//", x, fixed = TRUE)
+  x <- gsub("www.", "www&#46;", x, fixed = TRUE)
+  x <- gsub("`", "&#96;", x, fixed = TRUE)
+  x <- gsub("~", "&#126;", x, fixed = TRUE)
+  x <- gsub("$", "&#36;", x, fixed = TRUE)
+  # Une adresse de courriel : une balise vide coupe le mot que markdown lierait
+  x <- gsub("(?<=[[:alnum:]._+-])@(?=[[:alnum:]])", "<span></span>@", x, perl = TRUE)
+  # En tete de ligne, elle empeche « 1. Quel age ? » ou « # plants » de devenir
+  # une liste ou un titre, que gridtext refuse.
+  gsub("(?m)^(?=[^\\S\\n]*(#|>|[-+*=_]|[0-9]+[.)]|[ \\t]{4}))", "<span></span>", x, perl = TRUE)
+}
+.hstat_sans_image_grob <- function(element, label = "", ...) {
+  class(element) <- setdiff(class(element), "hstat_sans_image")
+  ggplot2::element_grob(element, label = .hstat_texte_sans_image(label), ...)
+}
+# Seule porte vers les textes de ggtext.
+.hstat_sans_image <- function(element) {
+  registerS3method("element_grob", "hstat_sans_image", .hstat_sans_image_grob,
+                   envir = asNamespace("ggplot2"))
+  class(element) <- c("hstat_sans_image", class(element))
+  element
+}
+
 HSTAT_ALIGN_TITRE <- c("Gauche" = "0", "Centré" = "0.5", "Droite" = "1")
 
 hstat_axe_titre <- function(size = 12, face = "plain", align = "0.5",
@@ -3392,14 +3425,14 @@ hstat_axe_titre <- function(size = 12, face = "plain", align = "0.5",
     return(ggplot2::element_text(size = size, face = face, hjust = h,
                                  colour = colour, margin = marges))
   if (!isTRUE(retour))
-    return(ggtext::element_markdown(size = size, face = face, hjust = h,
-                                    colour = colour, margin = marges))
-  ggtext::element_textbox_simple(
+    return(.hstat_sans_image(ggtext::element_markdown(
+      size = size, face = face, hjust = h, colour = colour, margin = marges)))
+  .hstat_sans_image(ggtext::element_textbox_simple(
     size = size, face = face, colour = colour,
     halign = h, hjust = 0.5,
     width = grid::unit(1, "npc"),
     orientation = if (axe == "y") "left-rotated" else "upright",
-    margin = marges)
+    margin = marges))
 }
 
 # Etendue d'un axe : les donnees, ET tout ce qu'on trace par-dessus.
@@ -11696,12 +11729,16 @@ hstat_etiquettes_x <- function(niveaux, etiquettes = NULL) {
   com <- intersect(niveaux, names(et))
   if (!length(com)) return(out)
   out[com] <- unname(et[com])
-  dup <- unique(out[duplicated(out)])
-  if (length(dup)) {
-    fautifs <- names(out)[out %in% dup]
-    out[fautifs] <- fautifs
-    attr(out, "collisions") <- sort(dup)
+  # Un niveau qui reprend son nom peut heurter un autre renommage : on recommence.
+  collisions <- character(0)
+  repeat {
+    dup <- unique(out[duplicated(out)])
+    fautifs <- which(out %in% dup & out != names(out))
+    if (!length(fautifs)) break
+    collisions <- union(collisions, dup)
+    out[fautifs] <- names(out)[fautifs]
   }
+  if (length(collisions)) attr(out, "collisions") <- sort(collisions)
   out
 }
 
@@ -11933,7 +11970,10 @@ hstat_installer_replis_ui <- function(envir = globalenv()) {
     })
 
   # ggtext
-  poser("element_markdown", if (has("ggtext")) ggtext::element_markdown
+  poser("element_markdown", if (has("ggtext")) local({
+          protege <- .hstat_sans_image
+          function(...) protege(ggtext::element_markdown(...))
+        })
         else function(family = NULL, face = NULL, size = NULL, colour = NULL,
                       fill = NULL, box.colour = NULL, linetype = NULL,
                       linewidth = NULL, hjust = NULL, vjust = NULL,
