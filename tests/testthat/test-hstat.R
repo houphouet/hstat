@@ -15055,6 +15055,53 @@ test_that("element_markdown est toujours defini, avec ou sans ggtext", {
   expect_s3_class(poser(TRUE)(size = 12), "element_markdown")
 })
 
+test_that("un titre d'axe ou un nom de colonne ne charge aucune image", {
+  skip_if_not_installed("ggplot2"); skip_if_not_installed("ggtext")
+  skip_if_not_installed("png")
+  # gridtext lit le fichier, ou appelle l'adresse, d'une image citee dans un
+  # texte : on compte ses lectures sur la figure reellement construite.
+  img <- tempfile(fileext = ".png"); png::writePNG(matrix(0.5, 4, 4), img)
+  lus <- new.env(); lus$n <- 0L
+  suppressMessages(trace("read_image", tracer = function() lus$n <- lus$n + 1L,
+                         print = FALSE, where = asNamespace("gridtext")))
+  on.exit(suppressMessages(untrace("read_image", where = asNamespace("gridtext"))), add = TRUE)
+  env <- new.env(parent = globalenv()); suppressMessages(hstat_installer_replis_ui(env))
+  figure <- function(txt, el) {
+    lus$n <- 0L
+    ggplot2::ggplotGrob(ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg)) + ggplot2::geom_point() +
+      ggplot2::labs(x = txt) + ggplot2::theme(axis.title.x = el))
+    lus$n
+  }
+  textes <- c(sprintf("<img src='%s' width='20'/>", img), sprintf("a <IMG SRC='%s' width='20'/>", img),
+              sprintf("![x](%s)", img), sprintf("![x][y]\n\n[y]: %s", img))
+  # Temoin : ggtext seul lit bien l'image, sinon le compte ne prouverait rien
+  expect_gt(figure(textes[1], el = ggtext::element_markdown()), 0L)
+  for (txt in textes) for (el in list(hstat_axe_titre(), hstat_axe_titre(retour = FALSE),
+                                      env$element_markdown(size = 12)))
+    expect_identical(figure(txt, el = el), 0L, info = txt)
+  # Un nom de colonne que markdown prendrait pour une liste, un titre, un lien :
+  # gridtext leve sur ces balises, et la figure tombait
+  for (txt in c("1. Quel est votre \u00e2ge ?", "# plants", "- Dose", "> 5 ans", "~5 kg~", "`code`",
+                "a\n---", "http://a.org/x", "www.a.org", "a.b@c.org", "[a](b)", "<div>x</div>", "<2023>"))
+    for (el in list(hstat_axe_titre(), env$element_markdown(size = 12)))
+      expect_error(figure(txt, el = el), NA, info = txt)
+  expect_error(figure("1. x", el = ggtext::element_markdown()), "supported")
+  # Le markdown voulu passe toujours
+  expect_identical(.hstat_texte_sans_image("a **g** R<sup>2</sup><br>n"), "a **g** R<sup>2</sup><br>n")
+  skip_if_not_installed("markdown")
+  rendu <- as.character(markdown::markdownToHTML(text = .hstat_texte_sans_image("**gras** et *ital*"),
+                                                 fragment.only = TRUE))
+  expect_match(rendu, "<strong>gras</strong> et <em>ital</em>", fixed = TRUE)
+  # ggtext ne s'appelle que par cette porte
+  root <- .hstat_repo_root(); skip_if(is.na(root))
+  for (f in .hstat_sources_app()) {
+    pd <- utils::getParseData(parse(f, keep.source = TRUE, encoding = "UTF-8"))
+    l <- readLines(f, encoding = "UTF-8", warn = FALSE)[
+      pd$line1[pd$token == "SYMBOL_PACKAGE" & pd$text == "ggtext"]]
+    expect_true(all(grepl("(\\.hstat_sans_image|protege)\\(ggtext::", l)), info = basename(f))
+  }
+})
+
 test_that("les modules appellent element_markdown sans prefixe", {
   root <- .hstat_repo_root()
   skip_if(is.na(root))
@@ -31094,6 +31141,14 @@ test_that("Analyses qualitatives : modalites renommees, valeurs agrandies ou mas
   expect_length(hstat_q_modalites(co), 1L)
   co <- hstat_q_renommer(co, list(Option = c(a = "Prix")))
   expect_true("Prix" %in% libelles(co, "x") && "Prix" %in% libelles(co, "y"))
+  # Une collision en chaine ne laisse pas deux modalites sous un meme nom
+  ch <- hstat_etiquettes_x(c("Oui", "Non", "NSP"), c(Oui = "Non", Non = "NSP"))
+  expect_identical(as.character(ch), c("Oui", "Non", "NSP"))
+  expect_identical(attr(ch, "collisions"), c("Non", "NSP")[order(c("Non", "NSP"))])
+  # Stratifiee : Y porte la meme identite sur tous ses graphiques
+  st <- hstat_q_gof_stratified(d$Malade, d$Traite, "Malade", "Traite")$plotfns
+  for (k in c("Distribution de Y selon X", "Observé vs attendu"))
+    expect_true("Modalite" %in% names(hstat_q_modalites(st[[k]]())), info = k)
   # Valeurs : taille, gras, marge agrandie, masquage
   txt <- function(p) Filter(function(l) inherits(l$geom, "GeomText"), p$layers)
   g <- hstat_q_valeurs(p, 2, gras = TRUE)
@@ -31131,6 +31186,13 @@ test_that("Analyses qualitatives : le panneau renomme et redimensionne le graphi
     expect_setequal(axe(current_plot()), c("Oui", "Non"))
     session$setInputs(nom_var1 = "Traite", run = 3)
     expect_setequal(axe(current_plot()), c("Traité", "Non"))
+    # Un selecteur d'un mode masque ne fait pas perdre les noms saisis
+    session$setInputs(nom_var2 = "Malade", gof_x = "Malade", run = 4)
+    expect_setequal(axe(current_plot()), c("Traité", "Non"))
+    # Changer de type d'analyse garde la variable choisie dans la liste reconstruite
+    session$setInputs(nom_var1 = "Malade", nom_mode = "bi")
+    expect_match(output$nom_var1_ui$html, '<option value="Malade" selected>', fixed = TRUE)
+    session$setInputs(nom_var1 = "Traite", nom_mode = "uni")
     # Deux modalites sous un meme nom : refuse, et dit
     poser(lib_id("Modalite", "Oui"), "Non")
     expect_setequal(axe(current_plot()), c("Oui", "Non"))

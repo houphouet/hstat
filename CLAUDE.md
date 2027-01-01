@@ -14633,7 +14633,18 @@ modalités du graphique affiché (axe horizontal, axe vertical, légende),
   d'un graphique à l'autre, et ne passe pas au « Oui » d'une autre variable.
   Un fichier rechargé repart des noms d'origine.
 - **Deux modalités ne prennent pas le même nom** (`hstat_etiquettes_x()`), et
-  c'est dit.
+  c'est dit. La règle se rejoue tant qu'il reste un doublon (1.97.1) : avec
+  Oui → « Non » et Non → « NSP », rendre son nom à « Non » créait le doublon
+  suivant, et l'axe portait deux « Non ».
+- **L'analyse stratifiée nomme Y comme ses autres graphiques** (`Modalite`) :
+  sous `.Y`, un nom saisi sur « Distribution de Y selon X » se perdait sur
+  « Observé vs attendu » (1.97.1).
+- **L'identifiant d'un champ ne lit que les sélecteurs du mode lancé** (1.97.1) :
+  ouvrir « Tableaux croisés » remplissait « Variable 2 », et l'analyse à une
+  variable, relancée, perdait les noms saisis.
+- **Changer de type d'analyse garde les variables choisies** (1.97.1) : la liste
+  reconstruite revenait à la première colonne du fichier, sans un mot, et la
+  relance portait sur une autre variable. Vu au navigateur.
 - **« Axe X » est l'axe horizontal affiché.** Sur les barres retournées
   (`coord_flip`), le titre saisi partait sur l'axe vertical : un test figeait ce
   comportement, il exige désormais l'inverse.
@@ -14643,3 +14654,21 @@ modalités du graphique affiché (axe horizontal, axe vertical, légende),
   mais ne se masquent pas : ils sont le graphique.
 - **Les champs sont rendus même cachés** : ouvrir un `<details>` ne prévient pas
   Shiny, et la liste resterait vide.
+
+### Un titre de figure n'est pas du balisage (1.97.1)
+
+Revue de sécurité. ggtext lit toute image citée dans un titre : `<img src=…>`
+ou `![](…)`. Un titre d'axe saisi, ou un nom de colonne pris comme titre,
+faisait afficher un fichier image du serveur, ou envoyer une requête à une
+adresse interne. Trouvé en corrigeant : gridtext lève sur toute balise qu'il ne
+connaît pas, et markdown en fabrique avec des noms de colonnes ordinaires —
+« 1. Quel est votre âge ? » (liste), « # plants » (titre), « > 5 ans », une
+adresse web ou de courriel. La figure entière tombait.
+
+- **`.hstat_sans_image()` est la seule porte vers ggtext** (`hstat_axe_titre()`
+  et l'aiguillage `element_markdown`). Elle pose une classe sur l'élément ; au
+  tracé, `.hstat_texte_sans_image()` ne laisse passer que les balises de style
+  de gridtext (gras, italique, exposant, indice, couleur, retour à la ligne) et
+  écrit le reste tel quel.
+- **Le test compte les lectures d'image**, avec ggtext nu pour témoin, et trace
+  treize noms qui faisaient tomber la figure. Vérifié sous ggplot2 3.4 et 4.0.

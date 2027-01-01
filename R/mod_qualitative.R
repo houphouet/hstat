@@ -712,8 +712,8 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
   # Graphique : distribution de Y par groupe de X (barres groupées, ggplot défaut)
   plot_strat <- function() {
     if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
-    dd <- as.data.frame(ct); names(dd) <- c(".X", ".Y", "Effectif")
-    ggplot2::ggplot(dd, ggplot2::aes(.X, Effectif, fill = .Y)) +
+    dd <- as.data.frame(ct); names(dd) <- c(".X", "Modalite", "Effectif")
+    ggplot2::ggplot(dd, ggplot2::aes(.X, Effectif, fill = Modalite)) +
       ggplot2::geom_col(position = ggplot2::position_dodge(width = 0.85), width = 0.8) +
       ggplot2::labs(title = trf("Distribution de %s selon %s", yname, xname),
                     x = xname, y = "Effectif", fill = yname) +
@@ -2752,17 +2752,20 @@ mod_qualitative_server <- function(id, values) {
     col_names <- shiny::reactive(names(get_data()))
 
     # Selecteurs dynamiques de colonnes
+    # Une liste reconstruite (autre type d'analyse, recodage) garde le choix fait
+    garde <- function(id, choix = col_names())
+      hstat_garder_choix(shiny::isolate(input[[id]]), choix)
     output$nom_var1_ui <- shiny::renderUI({
       lab <- if (identical(input$nom_mode, "gof")) "Variable analysée (Y)"
              else if (identical(input$nom_mode, "bi")) "Variable 1"
              else "Variable"
-      shiny::selectInput(ns("nom_var1"), lab, choices = col_names())
+      shiny::selectInput(ns("nom_var1"), lab, choices = col_names(), selected = garde("nom_var1"))
     })
     output$gof_x_ui <- shiny::renderUI({
       ch <- setdiff(col_names(), input$nom_var1 %||% "")
-      shiny::selectInput(ns("gof_x"), "Facteur étudié (X, groupes)", choices = ch)
+      shiny::selectInput(ns("gof_x"), "Facteur étudié (X, groupes)", choices = ch, selected = garde("gof_x", ch))
     })
-    output$nom_var2_ui <- shiny::renderUI(shiny::selectInput(ns("nom_var2"), "Variable 2 (croisement)", choices = col_names()))
+    output$nom_var2_ui <- shiny::renderUI(shiny::selectInput(ns("nom_var2"), "Variable 2 (croisement)", choices = col_names(), selected = garde("nom_var2")))
     # Colonne d'effectifs : proposée d'après son nom (Freq, effectif, n...),
     # jamais d'après ses valeurs.
     output$nom_poids_ui <- shiny::renderUI({
@@ -2785,37 +2788,37 @@ mod_qualitative_server <- function(id, values) {
                 paste(lv, collapse = ", "), length(lv)))
     })
     output$multi_cols_ui <- shiny::renderUI(shiny::selectInput(ns("multi_cols"), "Colonnes binaires des options",
-                                                              choices = col_names(), multiple = TRUE))
-    output$multi_sepcol_ui <- shiny::renderUI(shiny::selectInput(ns("multi_sepcol"), "Colonne à valeurs séparées", choices = col_names()))
-    output$ord_var1_ui <- shiny::renderUI(shiny::selectInput(ns("ord_var1"), "Variable ordinale", choices = col_names()))
-    output$ord_var2_ui <- shiny::renderUI(shiny::selectInput(ns("ord_var2"), "Variable ordinale 2", choices = col_names()))
-    output$ord_group_ui <- shiny::renderUI(shiny::selectInput(ns("ord_group"), "Variable de groupe", choices = col_names()))
-    output$ord_items_ui <- shiny::renderUI(shiny::selectInput(ns("ord_items"), "Items de l'échelle", choices = col_names(), multiple = TRUE))
-    output$txt_var_ui <- shiny::renderUI(shiny::selectInput(ns("txt_var"), "Variable textuelle", choices = col_names()))
+                                                              choices = col_names(), selected = garde("multi_cols"), multiple = TRUE))
+    output$multi_sepcol_ui <- shiny::renderUI(shiny::selectInput(ns("multi_sepcol"), "Colonne à valeurs séparées", choices = col_names(), selected = garde("multi_sepcol")))
+    output$ord_var1_ui <- shiny::renderUI(shiny::selectInput(ns("ord_var1"), "Variable ordinale", choices = col_names(), selected = garde("ord_var1")))
+    output$ord_var2_ui <- shiny::renderUI(shiny::selectInput(ns("ord_var2"), "Variable ordinale 2", choices = col_names(), selected = garde("ord_var2")))
+    output$ord_group_ui <- shiny::renderUI(shiny::selectInput(ns("ord_group"), "Variable de groupe", choices = col_names(), selected = garde("ord_group")))
+    output$ord_items_ui <- shiny::renderUI(shiny::selectInput(ns("ord_items"), "Items de l'échelle", choices = col_names(), selected = garde("ord_items"), multiple = TRUE))
+    output$txt_var_ui <- shiny::renderUI(shiny::selectInput(ns("txt_var"), "Variable textuelle", choices = col_names(), selected = garde("txt_var")))
 
     # Sélecteurs OUTILS
     output$tools_vars_ui <- shiny::renderUI(
       shiny::selectInput(ns("tools_vars"), "Variables (laisser vide = toutes)",
-                         choices = col_names(), multiple = TRUE))
+                         choices = col_names(), selected = garde("tools_vars"), multiple = TRUE))
     output$recode_var_ui <- shiny::renderUI(
-      shiny::selectInput(ns("recode_var"), "Variable à recoder", choices = col_names()))
+      shiny::selectInput(ns("recode_var"), "Variable à recoder", choices = col_names(), selected = garde("recode_var")))
     output$orrr_expo_ui <- shiny::renderUI(
-      shiny::selectInput(ns("orrr_expo"), "Variable d'exposition (X)", choices = col_names()))
+      shiny::selectInput(ns("orrr_expo"), "Variable d'exposition (X)", choices = col_names(), selected = garde("orrr_expo")))
     output$orrr_issue_ui <- shiny::renderUI(
-      shiny::selectInput(ns("orrr_issue"), "Variable d'issue (Y)", choices = col_names()))
+      shiny::selectInput(ns("orrr_issue"), "Variable d'issue (Y)", choices = col_names(), selected = garde("orrr_issue")))
     output$orrr_expo_lvl_ui <- shiny::renderUI({
       if (isTRUE(input$orrr_all_pairs)) return(NULL)
       d <- get_data(); v <- input$orrr_expo
       if (is.null(v) || !(v %in% names(d))) return(NULL)
       lv <- sort(unique(as.character(stats::na.omit(d[[v]]))))
-      shiny::selectInput(ns("orrr_expo_lvl"), "Modalité « exposé + »", choices = lv)
+      shiny::selectInput(ns("orrr_expo_lvl"), "Modalité « exposé + »", choices = lv, selected = garde("orrr_expo_lvl", lv))
     })
     output$orrr_issue_lvl_ui <- shiny::renderUI({
       if (isTRUE(input$orrr_all_pairs)) return(NULL)
       d <- get_data(); v <- input$orrr_issue
       if (is.null(v) || !(v %in% names(d))) return(NULL)
       lv <- sort(unique(as.character(stats::na.omit(d[[v]]))))
-      shiny::selectInput(ns("orrr_issue_lvl"), "Modalité « issue + »", choices = lv)
+      shiny::selectInput(ns("orrr_issue_lvl"), "Modalité « issue + »", choices = lv, selected = garde("orrr_issue_lvl", lv))
     })
 
     # Application du recodage (écrit dans data, cleanData, filteredData)
@@ -3030,14 +3033,19 @@ mod_qualitative_server <- function(id, values) {
           }
         }
       }, error = function(e) list(ok = FALSE, notes = hstat_err_fr(e)))
-      # Ce que l'analyse a lu : identifie les modalites renommees sur le graphique
-      res$variables <- list(values$resetSignal, fam, lapply(
-        switch(fam,
-          nominal = c("nom_var1", "nom_var2", "gof_x", "multi_cols", "multi_sepcol"),
-          ordinal = c("ord_var1", "ord_var2", "ord_group", "ord_items"),
-          textual = "txt_var",
-          c("tools_mode", "orrr_expo", "orrr_issue")),
-        function(i) input[[i]]))
+      # Ce que l'analyse a lu : identifie les modalites renommees sur le graphique.
+      # Seuls comptent les selecteurs du mode lance, jamais ceux d'un mode masque.
+      lus <- switch(fam,
+        nominal = switch(input$nom_mode %||% "uni",
+          uni = "nom_var1", bi = c("nom_var1", "nom_var2"),
+          gof = c("nom_var1", if (isTRUE(input$gof_use_x)) "gof_x"),
+          if ((input$multi_fmt %||% "binary") == "binary") "multi_cols" else "multi_sepcol"),
+        ordinal = switch(input$ord_mode %||% "uni",
+          uni = "ord_var1", likert = "ord_items", compare = c("ord_var1", "ord_group"),
+          c("ord_var1", "ord_var2")),
+        textual = "txt_var",
+        c("tools_mode", if (identical(input$tools_mode, "orrr")) c("orrr_expo", "orrr_issue")))
+      res$variables <- list(values$resetSignal, fam, lapply(lus, function(i) input[[i]]))
       res
     })
 
