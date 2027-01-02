@@ -3110,6 +3110,13 @@ hstat_palette_couleurs <- function(pal, n) {
   scales::hue_pal()(n)
 }
 
+# Une echelle discrete dont la palette RECOIT le nombre de modalites.
+.hstat_echelle_discrete <- function(aes, palette, ...) {
+  args <- list(aesthetics = aes, palette = palette, ...)
+  if (utils::packageVersion("ggplot2") < "3.5.0") args$scale_name <- "hstat"
+  do.call(ggplot2::discrete_scale, args)
+}
+
 # Rend les echelles a ajouter au graphique, ou NULL quand il n'y a rien a poser.
 hstat_scales_palette <- function(pal, fill = TRUE, colour = TRUE, ...) {
   pal <- as.character(pal %||% "")[1]
@@ -3122,13 +3129,8 @@ hstat_scales_palette <- function(pal, fill = TRUE, colour = TRUE, ...) {
   }
   if (!pal %in% c(HSTAT_PALETTES_QUALI, HSTAT_PALETTES_DEGRADE,
                   HSTAT_PALETTES_AUTRES, HSTAT_PALETTE_DISTINCTE)) return(NULL)
-  # Une echelle discrete dont la palette RECOIT le nombre de modalites.
-  echelle <- function(aes) {
-    args <- list(aesthetics = aes,
-                 palette = function(n) hstat_palette_couleurs(pal, n), ...)
-    if (utils::packageVersion("ggplot2") < "3.5.0") args$scale_name <- "hstat"
-    do.call(ggplot2::discrete_scale, args)
-  }
+  echelle <- function(aes)
+    .hstat_echelle_discrete(aes, function(n) hstat_palette_couleurs(pal, n), ...)
   if (isTRUE(fill))   out <- c(out, list(echelle("fill")))
   if (isTRUE(colour)) out <- c(out, list(echelle("colour")))
   out
@@ -3385,9 +3387,18 @@ hstat_barre_style <- function(alpha = 0.8, contour = FALSE,
 # le reste s'affiche tel quel.
 .hstat_texte_sans_image <- function(x) {
   if (is.null(x)) return(x)
-  x <- gsub("<(?!/?(br|b|strong|i|em|sub|sup|span|p)\\b)", "&lt;", as.character(x),
-            perl = TRUE, ignore.case = TRUE)
-  x <- gsub("(?<!\\\\)\\[", "\\\\[", x, perl = TRUE)
+  x <- as.character(x); ok <- !is.na(x)
+  # Un caractere deja echappe (« \$ ») devient son entite : echapper l'entite qui
+  # le remplacerait plus bas l'afficherait en toutes lettres (« &#36; »).
+  m <- gregexpr("\\\\[!-/:-@\\[-`{-~]", x[ok], perl = TRUE)
+  regmatches(x[ok], m) <- lapply(regmatches(x[ok], m), function(e)
+    vapply(substring(e, 2), function(k) sprintf("&#%d;", utf8ToInt(k)), "", USE.NAMES = FALSE))
+  # La balise se lit en entier, `style` pour seul attribut : « <b:img src=...> »
+  # commence comme une balise permise, et le lecteur HTML y voit une image.
+  x <- gsub(paste0("<(?!/?(br|b|strong|i|em|sub|sup|span|p)",
+                   "(\\s+style\\s*=\\s*(\"[^\"<>]*\"|'[^'<>]*'))?\\s*/?>)"),
+            "&lt;", x, perl = TRUE, ignore.case = TRUE)
+  x <- gsub("[", "&#91;", x, fixed = TRUE)
   x <- gsub("://", "&#58;//", x, fixed = TRUE)
   x <- gsub("www.", "www&#46;", x, fixed = TRUE)
   x <- gsub("`", "&#96;", x, fixed = TRUE)
@@ -3397,7 +3408,7 @@ hstat_barre_style <- function(alpha = 0.8, contour = FALSE,
   x <- gsub("(?<=[[:alnum:]._+-])@(?=[[:alnum:]])", "<span></span>@", x, perl = TRUE)
   # En tete de ligne, elle empeche « 1. Quel age ? » ou « # plants » de devenir
   # une liste ou un titre, que gridtext refuse.
-  gsub("(?m)^(?=[^\\S\\n]*(#|>|[-+*=_]|[0-9]+[.)]|[ \\t]{4}))", "<span></span>", x, perl = TRUE)
+  gsub("(?m)^(?=[^\\S\\n]*(#|>|[-+*=_]|[0-9]+[.)]|\\t|[ ]{4}))", "<span></span>", x, perl = TRUE)
 }
 .hstat_sans_image_grob <- function(element, label = "", ...) {
   class(element) <- setdiff(class(element), "hstat_sans_image")

@@ -219,8 +219,7 @@ hstat_q_apply_palette <- function(p, palette = "default",
         ggplot2::scale_fill_viridis_d()
       else if (!is.null(brew))
         ggplot2::scale_fill_brewer(palette = brew)
-      else ggplot2::scale_fill_manual(
-        values = grDevices::colorRampPalette(grad)(24))
+      else .hstat_echelle_discrete("fill", grDevices::colorRampPalette(grad))
     }
     if (isTRUE(cc)) {
       p <- p + if (identical(palette, "viridis"))
@@ -231,8 +230,7 @@ hstat_q_apply_palette <- function(p, palette = "default",
         ggplot2::scale_colour_viridis_d()
       else if (!is.null(brew))
         ggplot2::scale_colour_brewer(palette = brew)
-      else ggplot2::scale_colour_manual(
-        values = grDevices::colorRampPalette(grad)(24))
+      else .hstat_echelle_discrete("colour", grDevices::colorRampPalette(grad))
     }
   })
   p
@@ -283,12 +281,10 @@ hstat_q_ordinal_levels <- function(x) {
     c("Très faible","Faible","Moyen","Élevé","Très élevé"),
     c("Mauvais","Passable","Moyen","Bon","Excellent"))
   norm <- function(s) tolower(trimws(s))
-  for (sc in scales) {
-    if (all(norm(lv) %in% norm(sc))) {
-      ord <- sc[norm(sc) %in% norm(lv)]
-      return(ord)
-    }
-  }
+  # Les libelles rendus sont ceux du fichier (« jamais »), jamais ceux de l'echelle
+  # type (« Jamais ») : un facteur construit dessus serait vide.
+  for (sc in scales)
+    if (length(lv) && all(norm(lv) %in% norm(sc))) return(lv[order(match(norm(lv), norm(sc)))])
   # sinon, tri naturel
   suppressWarnings({
     nums <- as.numeric(lv)
@@ -649,6 +645,11 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
                                    method = "chisq", B = 10000,
                                    posthoc_adjust = "bonferroni",
                                    ordre = NULL, kw_proteger = TRUE) {
+  n_x <- length(unique(stats::na.omit(as.character(x))))
+  if (n_x > HSTAT_Q_MODALITES_MAX)
+    return(list(ok = FALSE, notes = trf(
+      "%d modalités de « %s » : trop pour une analyse stratifiée. Choisissez un facteur d'au plus %d modalités.",
+      n_x, xname, HSTAT_Q_MODALITES_MAX)))
   # Kruskal-Wallis entre les modalites de X, sur Y tel qu'il est saisi.
   kw <- hstat_q_kw_strates(y, x, yname, xname, ordre = ordre,
                            adjust = posthoc_adjust, proteger = kw_proteger)
@@ -662,11 +663,14 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
 
   # Test global (toutes modalités de Y confondues)
   glob <- hstat_q_gof_analysis(y, yname, expected_props, method, B, posthoc_adjust)
+  if (!isTRUE(glob$ok)) return(glob)
 
-  # Un test par groupe de X
+  # Un test par groupe de X, toujours sur TOUTES les modalites de Y : une modalite
+  # absente d'un groupe y compte zero, elle ne quitte pas l'hypothese testee.
+  mod_y <- sort(unique(y))
   per_group <- lapply(groups, function(g) {
     r <- hstat_q_gof_analysis(y[x == g], sprintf("%s | %s = %s", yname, xname, g),
-                              expected_props, method, B, posthoc_adjust)
+                              expected_props, method, B, posthoc_adjust, modalites = mod_y)
     list(group = g, res = r)
   })
 
@@ -745,18 +749,27 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
        notes = trf("Analyse stratifiée : %d groupes de %s.", length(groups), xname))
 }
 
+# Au-dela, ni les paires de modalites ni les tirages ne tiennent dans un clic.
+HSTAT_Q_MODALITES_MAX <- 100L
+HSTAT_Q_EXACT_MAX <- 1e5
+HSTAT_Q_PAIRES_MAX <- 1000L
+
+# `modalites` : l'ensemble teste, quand l'echantillon peut ne pas toutes les porter.
 hstat_q_gof_analysis <- function(x, var_name = "Variable",
                                  expected_props = NULL,
                                  method = c("chisq", "multinomial"),
-                                 B = 10000, posthoc_adjust = "bonferroni") {
+                                 B = 10000, posthoc_adjust = "bonferroni",
+                                 modalites = NULL) {
   method <- match.arg(method)
   x <- as.character(x)
   x <- x[!is.na(x) & nzchar(trimws(x))]
   n <- length(x)
   if (n < 5) return(list(ok = FALSE, notes = "Trop peu d'observations (n < 5)."))
-  tab <- table(x)
+  tab <- table(if (is.null(modalites)) x else factor(x, levels = modalites))
   k <- length(tab)
   if (k < 2) return(list(ok = FALSE, notes = "Une seule modalité : rien à tester."))
+  if (k > HSTAT_Q_MODALITES_MAX)
+    return(list(ok = FALSE, notes = trf("%d modalités distinctes : trop pour un test d'ajustement. Choisissez une variable catégorielle.", k)))
 
   # Proportions attendues : equiprobables ou fournies (recyclees/normalisees)
   if (is.null(expected_props) || length(expected_props) == 0 || anyNA(expected_props)) {
@@ -784,14 +797,15 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
   v_gof <- sqrt(chi2 / (n * (k - 1)))
 
   # p Monte-Carlo du khi-deux (utile si attendus < 5)
-  p_mc <- tryCatch(suppressWarnings(
-    stats::chisq.test(obs, p = p0, simulate.p.value = TRUE, B = B)$p.value),
-    error = function(e) NA_real_)
+  # Tirages par modalite : chisq.test(simulate.p.value = TRUE) tire n x B individus,
+  # soit 2 Go des 20 000 lignes.
+  ss <- colSums((stats::rmultinom(B, n, p0) - exp_eff)^2 / exp_eff)
+  p_mc <- (1 + sum(ss >= chi2 * (1 - 64 * .Machine$double.eps))) / (B + 1)
 
   # Test multinomial exact
   p_multi <- NA_real_; multi_meth <- NULL
   if (method == "multinomial") {
-    if (requireNamespace("EMT", quietly = TRUE) && n <= 200 && k <= 5) {
+    if (requireNamespace("EMT", quietly = TRUE) && choose(n + k - 1, k - 1) <= HSTAT_Q_EXACT_MAX) {
       em <- tryCatch(EMT::multinomial.test(obs, prob = p0, useChisq = FALSE),
                      error = function(e) NULL)
       if (!is.null(em)) { p_multi <- em$p.value; multi_meth <- "EMT (énumération exacte)" }
@@ -860,21 +874,18 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
   # POST-HOC : comparaisons par paires de modalités + lettres de groupes.
   posthoc_df <- NULL; groups_letters <- NULL
   if (k >= 2) {
-    N_total <- sum(obs)
-    comps <- character(0); chi2_v <- numeric(0); p_raw <- numeric(0)
-    for (i in 1:(k - 1)) for (j in (i + 1):k) {
-      m2 <- matrix(c(obs[i], obs[j], N_total - obs[i], N_total - obs[j]), nrow = 2)
-      tt <- tryCatch(suppressWarnings(stats::chisq.test(m2, correct = (k == 2))),
-                     error = function(e) NULL)
-      comps <- c(comps, paste0(names(tab)[i], " vs ", names(tab)[j]))
-      chi2_v <- c(chi2_v, if (is.null(tt)) NA_real_ else round(unname(tt$statistic), 4))
-      p_raw <- c(p_raw, if (is.null(tt)) NA_real_ else tt$p.value)
-    }
+    # Les deux effectifs, rapportes a leur somme et a leurs proportions attendues :
+    # « modalite contre reste » compare des cases qui ne sont pas independantes.
+    cb <- utils::combn(k, 2); i <- cb[1, ]; j <- cb[2, ]
+    comps <- paste0(names(tab)[i], " vs ", names(tab)[j])
+    s <- obs[i] + obs[j]; q <- p0[i] / (p0[i] + p0[j])
+    chi2_v <- ifelse(s > 0, (obs[i] - s * q)^2 / (s * q * (1 - q)), NA_real_)
+    p_raw <- stats::pchisq(chi2_v, 1, lower.tail = FALSE)
     adj_m <- if (posthoc_adjust %in% c("holm","hochberg","hommel","bonferroni","BH","BY","fdr","none"))
       posthoc_adjust else "bonferroni"
     p_adj <- stats::p.adjust(p_raw, method = adj_m)
     posthoc_df <- data.frame(
-      Comparaison = comps, Khi2 = chi2_v,
+      Comparaison = comps, Khi2 = round(chi2_v, 4),
       p_brute = round(p_raw, 6), p_ajustee = round(p_adj, 6),
       Significatif = ifelse(!is.na(p_adj) & p_adj < 0.05, "OUI *", "non"),
       Ajustement = adj_m, stringsAsFactors = FALSE)
@@ -984,7 +995,7 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
               nrow(posthoc_df), posthoc_df$Ajustement[1], n_grp))
   }
   if (!is.null(posthoc_df)) {
-    console <- c(console, "", "Post-hoc -- comparaisons par paires (khi-deux 2x2) :",
+    console <- c(console, "", "Post-hoc -- comparaisons par paires (khi-deux de la paire) :",
                  utils::capture.output(print(posthoc_df, row.names = FALSE)),
                  if (!is.null(groups_letters)) c("", "Lettres de groupes homogènes :",
                    utils::capture.output(print(groups_letters))) else NULL)
@@ -1039,10 +1050,14 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
   tab <- if (is.null(poids)) table(d$x, d$y) else {
     m <- tapply(d$w, list(d$x, d$y), sum)
     m[is.na(m)] <- 0
-    as.table(m)
+    # Une modalite d'effectif nul n'a pas d'effectif attendu : le khi-deux serait NaN
+    as.table(m[rowSums(m) > 0, colSums(m) > 0, drop = FALSE])
   }
   if (nrow(tab) < 2 || ncol(tab) < 2)
     return(list(ok = FALSE, notes = "Chaque variable doit avoir au moins 2 modalités."))
+  if (length(tab) > HSTAT_Q_MODALITES_MAX^2)
+    return(list(ok = FALSE, notes = trf(
+      "Trop de modalités à croiser (%d x %d) : choisissez des variables catégorielles.", nrow(tab), ncol(tab))))
 
   n <- sum(tab)
   # Khi-deux
@@ -1051,11 +1066,12 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
                   error = function(e) NULL)
   expected_ok <- if (!is.null(chi)) all(chi$expected >= 5) else NA
   # Test exact de Fisher si petits effectifs et table pas trop grande
-  fisher_p <- NA_real_
-  if (!isTRUE(expected_ok) && nrow(tab) * ncol(tab) <= 25) {
-    fisher_p <- tryCatch(stats::fisher.test(tab, simulate.p.value = TRUE, B = 2000)$p.value,
-                         error = function(e) NA_real_)
-  }
+  # Un seul calcul, exact quand il aboutit : la metrique et la console le lisent
+  fisher_print <- tryCatch(suppressWarnings(stats::fisher.test(tab)), error = function(e)
+    tryCatch(suppressWarnings(stats::fisher.test(tab, simulate.p.value = TRUE, B = 10000)),
+             error = function(e2) NULL))
+  fisher_p <- if (!isTRUE(expected_ok) && length(tab) <= 25 && !is.null(fisher_print))
+    fisher_print$p.value else NA_real_
   # Mesures d'association
   chi2 <- if (!is.null(chi)) unname(chi$statistic) else NA_real_
   ddl <- if (!is.null(chi)) unname(chi$parameter) else NA_real_
@@ -1071,9 +1087,6 @@ hstat_q_nominal_bivariate <- function(x, y, xname = "X", yname = "Y",
   # Presentation "console R" (khi-deux, attendus, residus, Fisher, V)
   chi_print <- tryCatch(suppressWarnings(stats::chisq.test(tab)),  # Yates auto en 2x2
                         error = function(e) NULL)
-  fisher_print <- tryCatch(stats::fisher.test(tab), error = function(e)
-    tryCatch(stats::fisher.test(tab, simulate.p.value = TRUE, B = 10000),
-             error = function(e2) NULL))
   console <- c(
     if (!is.null(chi_print)) utils::capture.output(print(chi_print)),
     "", "Effectifs théoriques (attendus) :",
@@ -1251,12 +1264,13 @@ hstat_q_multiple_choice <- function(df, cols = NULL, sep_col = NULL,
     split_list <- strsplit(vals, sep)
     split_list <- lapply(split_list, function(z) trimws(z[nzchar(trimws(z))]))
     options <- sort(unique(unlist(split_list)))
-    bin <- t(vapply(split_list, function(z) as.integer(options %in% z), integer(length(options))))
+    bin <- matrix(as.integer(unlist(lapply(split_list, function(z) options %in% z))),
+                  ncol = length(options), byrow = TRUE)
     colnames(bin) <- options
     n_resp <- nrow(bin)
   } else if (!is.null(cols)) {
     sub <- df[, cols, drop = FALSE]
-    bin <- as.matrix(sapply(sub, function(z) {
+    bin <- do.call(cbind, lapply(sub, function(z) {
       if (is.numeric(z)) as.integer(z > 0)
       else as.integer(!is.na(z) & nzchar(trimws(as.character(z))) &
                         !tolower(trimws(as.character(z))) %in% c("non","no","0","false","faux"))
@@ -1308,7 +1322,9 @@ hstat_q_multiple_choice <- function(df, cols = NULL, sep_col = NULL,
       ggplot2::theme(panel.grid.major.y = ggplot2::element_blank())
   }
   # Co-occurrences entre options
-  cooc <- t(bin) %*% bin
+  # Une case vide n'est pas une citation : laissee a NA, elle viderait sa ligne.
+  cite <- bin; cite[is.na(cite)] <- 0L
+  cooc <- t(cite) %*% cite
   cooc_df <- as.data.frame.matrix(cooc); cooc_df <- cbind(Option = rownames(cooc_df), cooc_df)
   rownames(cooc_df) <- NULL
   plot_cooc <- function() {
@@ -1340,16 +1356,19 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
     else if (is.numeric(x)) levels_order <- sort(unique(stats::na.omit(x)))
     else levels_order <- hstat_q_ordinal_levels(x)
   }
-  xc <- if (is.numeric(x)) as.character(x) else as.character(x)
-  xf <- factor(xc, levels = as.character(levels_order), ordered = TRUE)
+  levels_order <- unique(trimws(as.character(levels_order)))
+  xc <- trimws(as.character(x))
+  xf <- factor(xc, levels = levels_order, ordered = TRUE)
   xv <- xf[!is.na(xf)]
+  hors <- sum(!is.na(xc) & nzchar(xc) & is.na(xf))
   n_valid <- length(xv)
   if (n_valid == 0) return(list(ok = FALSE, notes = "Aucune donnée ordinale valide."))
   ranks <- as.integer(xv)              # 1..k selon l'ordre
   k <- length(levels_order)
 
   # Statistiques de position (sur les rangs)
-  med <- stats::median(ranks)
+  # La mediane est une modalite : entre deux niveaux (effectif pair), le plus bas.
+  med <- as.integer(stats::quantile(ranks, 0.5, type = 1, names = FALSE))
   q1 <- stats::quantile(ranks, 0.25, type = 1); q3 <- stats::quantile(ranks, 0.75, type = 1)
   mode_idx <- which.max(table(ranks)); mode_lab <- levels_order[as.integer(names(mode_idx))]
   med_lab <- levels_order[med]
@@ -1370,7 +1389,7 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
   # par 1 - dispersion normalisee)
   p <- as.integer(freq) / n_valid
   d_levels <- abs(outer(seq_len(k), seq_len(k), "-"))
-  dispersion <- sum(outer(p, p) * d_levels) / (k - 1)  # 0 (consensus) a 1 (polarise)
+  dispersion <- if (k < 2) 0 else sum(outer(p, p) * d_levels) / (k - 1)  # 0 (consensus) a 1 (polarise)
   consensus <- 1 - dispersion
 
   metrics <- data.frame(
@@ -1411,7 +1430,9 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
        tables = list("Distribution ordinale" = freq_df),
        plotfns = list("Barres ordonnées" = plot_bar),
        interpretation = interp,
-       notes = trf("Ordre des niveaux : %s.", paste(levels_order, collapse = " < ")),
+       notes = paste(c(trf("Ordre des niveaux : %s.", paste(levels_order, collapse = " < ")),
+                       if (hors) trf("%d réponse(s) absente(s) de l'ordre déclaré ont été écartée(s).", hors)),
+                     collapse = " "),
        ranks = ranks, levels_order = levels_order)
 }
 
@@ -1420,11 +1441,14 @@ hstat_q_ordinal_univariate <- function(x, var_name = "Variable", levels_order = 
 hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NULL) {
   if (is.null(scale_name)) scale_name <- "Échelle"
   items_df <- as.data.frame(items_df)
-  to_rank <- function(col) {
-    lo <- levels_order %||% (if (is.numeric(col)) sort(unique(stats::na.omit(col))) else hstat_q_ordinal_levels(col))
-    as.integer(factor(as.character(col), levels = as.character(lo), ordered = TRUE))
-  }
-  M <- sapply(items_df, to_rank)
+  # Une seule echelle pour tous les items : un niveau jamais coche dans l'un d'eux
+  # decalerait sinon ses rangs.
+  items_txt <- lapply(items_df, function(z) trimws(as.character(z)))
+  lo <- unique(trimws(as.character(levels_order %||%
+    hstat_q_ordinal_levels(unlist(items_txt, use.names = FALSE)))))
+  lo <- lo[nzchar(lo)]
+  to_rank <- function(col) match(col, lo)
+  M <- sapply(items_txt, to_rank)
   M <- as.matrix(M)
   keep <- rowSums(is.na(M)) == 0
   Mc <- M[keep, , drop = FALSE]
@@ -1473,7 +1497,9 @@ hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NUL
     if (alpha_val >= 0.6) "discutable" else "insuffisante"
   interp <- c(
     trf("Cohérence interne de l'échelle (alpha de Cronbach = %.3f) : %s.", alpha_val, fiab),
-    if (!is.na(alpha_val) && alpha_val < 0.7)
+    if (is.na(alpha_val))
+      "L'alpha n'est pas défini : les scores ne varient pas d'un répondant à l'autre."
+    else if (alpha_val < 0.7)
       "Examinez la colonne \"Alpha si retiré\" : un item dont le retrait augmente nettement l'alpha peut être problématique." else
       "L'échelle peut être considérée comme mesurant un construit cohérent.",
     trf("Le score total moyen est de %.1f (somme de %d items).", mean(scores), n_items))
@@ -1481,7 +1507,6 @@ hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NUL
   # Graphique de Likert empile par item
   plot_likert <- function() {
     if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
-    lo <- levels_order %||% seq_len(max(Mc))
     long <- do.call(rbind, lapply(seq_len(ncol(Mc)), function(j) {
       tb <- table(factor(Mc[, j], levels = seq_along(lo)))
       data.frame(Item = colnames(Mc)[j], Niveau = factor(lo, levels = lo),
@@ -1516,10 +1541,18 @@ hstat_q_likert_scale <- function(items_df, levels_order = NULL, scale_name = NUL
 hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
                                     xname = "Ordinale", gname = "Groupe",
                                     second_ordinal = FALSE, levels_order_y = NULL) {
+  # L'ordre lu et les reponses qu'il ne porte pas se disent sous l'analyse
+  avis <- character(0)
   to_rank <- function(v, lo) {
     if (is.numeric(v)) return(as.numeric(v))
-    if (is.null(lo)) lo <- hstat_q_ordinal_levels(v)
-    as.integer(factor(as.character(v), levels = as.character(lo), ordered = TRUE))
+    v <- trimws(as.character(v))
+    lo <- unique(trimws(as.character(lo %||% hstat_q_ordinal_levels(v))))
+    lo <- lo[nzchar(lo)]
+    r <- match(v, lo)
+    hors <- sum(!is.na(v) & nzchar(v) & is.na(r))
+    avis <<- c(avis, trf("Ordre des niveaux : %s.", paste(lo, collapse = " < ")),
+               if (hors) trf("%d réponse(s) absente(s) de l'ordre déclaré ont été écartée(s).", hors))
+    r
   }
   rx <- to_rank(ordinal_x, levels_order)
 
@@ -1537,6 +1570,8 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
       Valeur = c(length(rx), round(unname(sp$estimate), 3), hstat_p_txt(sp$p.value),
                  round(unname(kd$estimate), 3), hstat_p_txt(kd$p.value)),
       stringsAsFactors = FALSE)
+    if (!isTRUE(is.finite(sp$estimate)))
+      return(list(ok = FALSE, notes = "Corrélation non calculable : l'une des deux variables ne prend qu'une seule valeur sur les paires complètes."))
     rho <- unname(sp$estimate); pval_sp <- sp$p.value; tau <- unname(kd$estimate)
     force <- tr(if (abs(rho) < 0.2) "très faible" else if (abs(rho) < 0.4) "faible" else
       if (abs(rho) < 0.6) "modérée" else if (abs(rho) < 0.8) "forte" else "très forte")
@@ -1584,7 +1619,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
     return(list(ok = TRUE, metrics = metrics, tables = list(),
                 plotfns = list("Nuage de points (rangs)" = plot_fn),
                 interpretation = interp, console = console,
-                notes = trf("%d paires analysées.", length(rx))))
+                notes = paste(c(trf("%d paires analysées.", length(rx)), avis), collapse = " ")))
   }
 
   # Comparaison entre groupes
@@ -1682,7 +1717,7 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
        plotfns = list("Boîtes à moustaches (rangs)" = plot_box),
        interpretation = interp,
        console = console,
-       notes = trf("Comparaison de %d groupes (rangs et médianes).", ng))
+       notes = paste(c(trf("Comparaison de %d groupes (rangs et médianes).", ng), avis), collapse = " "))
 }
 
 # ANALYSE TEXTUELLE -- questions ouvertes
@@ -1920,7 +1955,8 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
             colSums(m[terms_t, , drop = FALSE])
           })
           if (is.null(dim(doc_theme))) doc_theme <- matrix(doc_theme, ncol = n_topics)
-          theme_assign <- apply(doc_theme, 1, which.max)
+          # Une reponse sans aucun terme retenu n'appartient a aucun theme
+          theme_assign <- apply(doc_theme, 1, function(s) if (max(s) > 0) which.max(s) else NA_integer_)
         }
       }
     }
@@ -1935,6 +1971,10 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
                  "probleme","difficile","complique","incompetent","desagreable",
                  "insatisfait","mecontent","retard","attente","echec","panne","bug",
                  "impossible","jamais","aucun","pire","catastrophe","arnaque","honte")
+  # Le lexique suit la racinisation des mots, sinon il n'en rencontre plus aucun.
+  if (stem) {
+    pos_words <- hstat_q_stem_fr(pos_words); neg_words <- hstat_q_stem_fr(neg_words)
+  }
   sent_scores <- vapply(toks, function(w) {
     sum(w %in% pos_words) - sum(w %in% neg_words)
   }, numeric(1))
@@ -2036,7 +2076,7 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
     excerpt <- substr(texts, 1, 70)
     theme_doc_df <- data.frame(
       Reponse = paste0("R", seq_along(theme_assign)),
-      Theme_dominant = paste("Thème", theme_assign),
+      Theme_dominant = ifelse(is.na(theme_assign), tr("Aucun thème retenu"), paste("Thème", theme_assign)),
       Extrait = ifelse(nchar(texts) > 70, paste0(excerpt, "..."), excerpt),
       stringsAsFactors = FALSE)
   }
@@ -2082,6 +2122,24 @@ hstat_q_text_analysis <- function(texts, var_name = "Texte libre", min_char = 3,
 # OUTILS SUPPLEMENTAIRES -- recodage, modalités, valeurs manquantes, OR/RR
 # (Ajouts : analyse qualitative HStat)
 
+# Table « ancienne = nouvelle », une par ligne -> vecteur nomme. Une modalite peut
+# porter un « = » (« <=5 ») : la ligne se rapproche des modalites connues, la plus
+# longue d'abord, elle ne se coupe pas au premier signe.
+hstat_q_recode_lignes <- function(txt, lv) {
+  out <- stats::setNames(lv, lv)
+  # Telle quelle d'abord : « Jamais  » et « Jamais » sont deux modalites
+  cle <- c(lv, trimws(lv))
+  for (ln in trimws(strsplit(as.character(txt %||% "")[1], "\n", fixed = TRUE)[[1]]))
+    for (sep in c(" =", "=")) {
+      i <- which(nzchar(cle) & startsWith(ln, paste0(cle, sep)))
+      if (!length(i)) next
+      i <- i[which.max(nchar(cle[i]))]
+      out[[(i - 1L) %% length(lv) + 1L]] <- trimws(substr(ln, nchar(cle[i]) + nchar(sep) + 1L, nchar(ln)))
+      break
+    }
+  out
+}
+
 # Liste des modalités de plusieurs variables (avec effectifs et pourcentages)
 # Renvoie un tableau long : une ligne par couple (variable, modalité).
 hstat_q_list_modalities <- function(df, vars = NULL, max_modalites = 200) {
@@ -2118,17 +2176,20 @@ hstat_q_list_modalities <- function(df, vars = NULL, max_modalites = 200) {
                Effectif = integer(), Pourcentage = numeric(), stringsAsFactors = FALSE)
   rownames(modal_df) <- NULL
   resume_df <- do.call(rbind, per_var); rownames(resume_df) <- NULL
+  n_mod <- sum(resume_df$Nb_modalites)
 
   metrics <- data.frame(
     Metrique = c("Variables analysées", "Total de modalités distinctes",
                  "Modalités par variable (moyenne)"),
-    Valeur = c(length(vars), nrow(modal_df),
+    Valeur = c(length(vars), n_mod,
                round(mean(resume_df$Nb_modalites), 1)),
     stringsAsFactors = FALSE)
 
   interp <- c(
     trf("%d variable(s) passée(s) en revue, totalisant %d modalités distinctes.",
-            length(vars), nrow(modal_df)),
+            length(vars), n_mod),
+    if (n_mod > nrow(modal_df))
+      trf("Le tableau détaillé se limite aux %d modalités les plus fréquentes de chaque variable.", max_modalites),
     {
       vmax <- resume_df$Variable[which.max(resume_df$Nb_modalites)]
       trf("La variable la plus diversifiée est \"%s\" (%d modalités).",
@@ -2303,12 +2364,21 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
   if (length(lx) < 2 || length(ly) < 2)
     return(list(ok = FALSE, notes = "Chaque variable doit avoir au moins 2 modalités."))
 
+  if (length(lx) * (if (all_pairs) length(ly) else 1) > HSTAT_Q_PAIRES_MAX)
+    return(list(ok = FALSE, notes = trf(
+      "Trop de modalités à croiser (%d x %d) : choisissez des variables catégorielles.", length(lx), length(ly))))
+
   # Cas strictement 2x2 : OR/RR direct
   est_2x2 <- (length(lx) == 2 && length(ly) == 2)
 
   # Détermine la modalité "exposé +" et "issue +"
   xp <- x_expose %||% lx[1]
   yp <- y_issue %||% ly[1]
+  # Une modalite sans aucune paire complete donnerait un OR bati sur des cases vides
+  absent <- if (!all_pairs) c(if (est_2x2) setdiff(xp, lx), setdiff(yp, ly))
+  if (length(absent))
+    return(list(ok = FALSE, notes = trf(
+      "La modalité « %s » n'apparaît dans aucune paire complète : choisissez-en une autre.", absent[1])))
 
   rows <- list()
   build_one <- function(expo_lab, issue_lab) {
@@ -2331,9 +2401,9 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
       Exposition = sprintf("%s = %s (vs reste)", xname, expo_lab),
       Issue = sprintf("%s = %s", yname, issue_lab),
       a = a, b = b, c = cc, d = dd,
-      OR = round(rr$or, 3), OR_IC_bas = round(rr$or_lo, 3), OR_IC_haut = round(rr$or_hi, 3),
-      RR = round(rr$rr, 3), RR_IC_bas = round(rr$rr_lo, 3), RR_IC_haut = round(rr$rr_hi, 3),
-      Risque_expose = round(rr$risk_expo, 3), Risque_non_expose = round(rr$risk_nonexpo, 3),
+      OR = rr$or, OR_IC_bas = rr$or_lo, OR_IC_haut = rr$or_hi,
+      RR = rr$rr, RR_IC_bas = rr$rr_lo, RR_IC_haut = rr$rr_hi,
+      Risque_expose = rr$risk_expo, Risque_non_expose = rr$risk_nonexpo,
       Correction = ifelse(rr$corrected, "Haldane (+0,5)", "-"),
       Interpretation = interp_line,
       stringsAsFactors = FALSE)
@@ -2353,10 +2423,14 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
     for (xl in lx) rows[[length(rows) + 1]] <- build_one(xl, yp)
     note <- trf("Généralisation par paires : %d exposition(s) vs issue \"%s\".", length(lx), yp)
   }
-  res_df <- do.call(rbind, rows); rownames(res_df) <- NULL
+  brut <- do.call(rbind, rows); rownames(brut) <- NULL
+  # Le tableau est arrondi ; phrases, verdicts et figure lisent les valeurs completes
+  res_df <- brut
+  arr <- names(res_df)[match("OR", names(res_df)):match("Risque_non_expose", names(res_df))]
+  res_df[arr] <- lapply(res_df[arr], round, 3)
 
   # Métriques + interprétation sur la (première) ligne de référence
-  ref <- res_df[1, ]
+  ref <- brut[1, ]
   int_or <- hstat_q_interpret_ratio(ref$OR, ref$OR_IC_bas, ref$OR_IC_haut, "OR", conf)
   int_rr <- hstat_q_interpret_ratio(ref$RR, ref$RR_IC_bas, ref$RR_IC_haut, "RR", conf)
 
@@ -2387,7 +2461,7 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
     stringsAsFactors = FALSE)
 
   # Comptage des associations significatives (IC de l'OR excluant 1)
-  sig_mask <- !(res_df$OR_IC_bas <= 1 & res_df$OR_IC_haut >= 1)
+  sig_mask <- !(brut$OR_IC_bas <= 1 & brut$OR_IC_haut >= 1)
   n_sig <- sum(sig_mask)
   interp <- c(
     if (nrow(res_df) > 1)
@@ -2408,8 +2482,10 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
   # Presentation "console R" style epitools::oddsratio / riskratio
   # Table X x (non-issue, issue) : 1re modalite de X = reference.
   issues <- if (all_pairs) ly else yp
+  # « Autres » est aussi une modalite courante : le reste ne prend pas son nom
+  reste <- setdiff(c("Autres", "(reste)", "(hors issue)"), ly)[1]
   console <- unlist(lapply(issues, function(iss) {
-    y_bin <- ifelse(d$y == iss, iss, if (length(ly) == 2) setdiff(ly, iss) else "Autres")
+    y_bin <- ifelse(d$y == iss, iss, if (length(ly) == 2) setdiff(ly, iss) else reste)
     y_lvl <- c(setdiff(unique(y_bin), iss), iss)      # issue en 2e colonne
     tab2 <- table(factor(d$x, levels = lx), factor(y_bin, levels = y_lvl))
     c(trf("== ODDS RATIO -- référence : %s = %s ; issue : %s = %s ==", xname, lx[1], yname, iss),
@@ -2424,9 +2500,9 @@ hstat_q_or_rr_analysis <- function(x, y, xname = "X", yname = "Y",
     lab <- if (all_pairs) paste0(res_df$Exposition, "  |  ", res_df$Issue) else res_df$Exposition
     fd <- rbind(
       data.frame(Mesure = "OR", Groupe = lab, Issue = res_df$Issue,
-                 est = res_df$OR, lo = res_df$OR_IC_bas, hi = res_df$OR_IC_haut),
+                 est = brut$OR, lo = brut$OR_IC_bas, hi = brut$OR_IC_haut),
       data.frame(Mesure = "RR", Groupe = lab, Issue = res_df$Issue,
-                 est = res_df$RR, lo = res_df$RR_IC_bas, hi = res_df$RR_IC_haut))
+                 est = brut$RR, lo = brut$RR_IC_bas, hi = brut$RR_IC_haut))
     fd$Groupe <- factor(fd$Groupe, levels = rev(unique(lab)))
     g <- ggplot2::ggplot(fd, ggplot2::aes(x = est, y = Groupe, color = Mesure)) +
       ggplot2::geom_vline(xintercept = 1, linetype = "dashed", color = "grey40") +
@@ -2530,7 +2606,7 @@ mod_qualitative_ui <- function(id) {
                             "Hommel" = "hommel", "Aucun" = "none"),
                 selected = "bonferroni"),
               shiny::tags$small(style = "color:#5f6b7a;", shiny::icon("info-circle"),
-                " Compare chaque paire de modalités (khi-deux 2x2) et regroupe en lettres : les modalités partageant une lettre ne diffèrent pas significativement.")),
+                " Compare chaque paire de modalités (khi-deux sur leurs deux effectifs, selon les proportions attendues) et regroupe en lettres : les modalités partageant une lettre ne diffèrent pas significativement.")),
             shiny::conditionalPanel(sprintf("input['%s'] == 'multi'", ns("nom_mode")),
               shiny::radioButtons(ns("multi_fmt"), "Format des choix multiples",
                 choices = c("Colonnes binaires (0/1)" = "binary",
@@ -2744,7 +2820,8 @@ mod_qualitative_server <- function(id, values) {
     mod_coding_server("coding", values)
 
     get_data <- shiny::reactive({
-      d <- values$data
+      # Le jeu de travail : nettoye et filtre, comme les autres analyses
+      d <- values$filteredData %||% values$cleanData %||% values$data
       shiny::validate(shiny::need(!is.null(d) && nrow(d) > 0,
         "Chargez d'abord un jeu de données dans l'onglet Chargement."))
       as.data.frame(d)
@@ -2768,13 +2845,19 @@ mod_qualitative_server <- function(id, values) {
     output$nom_var2_ui <- shiny::renderUI(shiny::selectInput(ns("nom_var2"), "Variable 2 (croisement)", choices = col_names(), selected = garde("nom_var2")))
     # Colonne d'effectifs : proposée d'après son nom (Freq, effectif, n...),
     # jamais d'après ses valeurs.
+    # Le choix survit a un recodage ou a un filtre, pas au chargement d'un fichier.
+    poids_charge <- NULL
     output$nom_poids_ui <- shiny::renderUI({
       d <- get_data()
       num <- names(d)[vapply(d, is.numeric, logical(1))]
+      charge <- shiny::isolate(values$resetSignal)
+      courant <- if (identical(charge, poids_charge)) shiny::isolate(input$nom_poids)
+      poids_charge <<- charge
       shiny::tagList(
         shiny::selectInput(ns("nom_poids"), "Colonne d'effectifs (facultatif)",
                            choices = c("(aucune : une ligne = un individu)" = "__aucun__", num),
-                           selected = hstat_effectif_propose(d) %||% "__aucun__"),
+                           selected = hstat_garder_choix(courant, c("__aucun__", num),
+                                                         hstat_effectif_propose(d) %||% "__aucun__")),
         shiny::tags$small(style = "color:#5f6b7a;",
           "Avec une colonne d'effectifs, la table se construit comme xtabs(Freq ~ Variable1 + Variable2) : chaque ligne compte pour sa valeur."))
     })
@@ -2831,14 +2914,7 @@ mod_qualitative_server <- function(id, values) {
       lv <- recode_levels()
       mapping <- stats::setNames(lv, lv)   # ancienne -> nouvelle (identité par défaut)
       if (length(lv) > HSTAT_RECODE_THRESHOLD) {
-        raw <- input$recode_table %||% ""
-        lines <- strsplit(raw, "\n")[[1]]
-        for (ln in lines) {
-          if (!grepl("=", ln)) next
-          parts <- strsplit(ln, "=", fixed = TRUE)[[1]]
-          old <- trimws(parts[1]); new <- trimws(paste(parts[-1], collapse = "="))
-          if (nzchar(old) && old %in% lv) mapping[[old]] <- new
-        }
+        mapping <- hstat_q_recode_lignes(input$recode_table, lv)
       } else {
         for (i in seq_along(lv)) {
           val <- input[[paste0("recode_lvl_", i)]]
@@ -2905,11 +2981,23 @@ mod_qualitative_server <- function(id, values) {
       d <- get_data()
       v <- if ((input$ord_mode %||% "uni") == "likert") input$ord_items else input$ord_var1
       if (is.null(v) || length(v) == 0) return(NULL)
-      vcol <- if (length(v) > 1) d[[v[1]]] else d[[v]]
-      if (is.null(vcol)) return(NULL)
-      lv <- hstat_q_ordinal_levels(vcol)
-      shiny::textInput(ns("ord_levels"), "Ordre des niveaux (du plus bas au plus haut, séparés par ;)",
-                       value = paste(lv, collapse = " ; "))
+      v <- intersect(v, names(d))
+      if (!length(v)) return(NULL)
+      # Plusieurs items partagent une echelle : tous leurs niveaux y figurent
+      niveaux <- function(cols) paste(hstat_q_ordinal_levels(
+        trimws(unlist(lapply(cols, function(i) as.character(d[[i]])), use.names = FALSE))), collapse = " ; ")
+      # Un ordre saisi reste tant qu'il porte les memes niveaux
+      ordre <- function(id, cols) {
+        lu <- shiny::isolate(input[[id]]); lv <- niveaux(cols)
+        coupe <- function(z) trimws(strsplit(as.character(z %||% "")[1], ";", fixed = TRUE)[[1]])
+        if (setequal(coupe(lu), coupe(lv))) lu else lv
+      }
+      y <- if (identical(input$ord_mode, "corr")) intersect(input$ord_var2, names(d))
+      shiny::tagList(
+        shiny::textInput(ns("ord_levels"), "Ordre des niveaux (du plus bas au plus haut, séparés par ;)",
+                         value = ordre("ord_levels", v)),
+        if (length(y)) shiny::textInput(ns("ord_levels_y"),
+          "Ordre des niveaux de la variable 2 (du plus bas au plus haut, séparés par ;)", value = ordre("ord_levels_y", y)))
     })
 
     # Indice de type detecte
@@ -2922,7 +3010,7 @@ mod_qualitative_server <- function(id, values) {
       cols <- c(nominale = "#16a085", ordinale = "#8e44ad", textuelle = "#e67e22",
                 numerique = "#2980b9", binaire = "#5f6b7a")
       shiny::div(style = sprintf("margin-top:8px;padding:8px 10px;border-radius:6px;background:%s;color:white;font-size:12px;",
-                                 cols[tp] %||% "#5f6b7a"),
+                                 cols[hstat_sans_accents(tp)]),
         shiny::icon("magic"), trf(" Type détecté pour \"%s\" : %s", v, toupper(tp)))
     })
 
@@ -2930,8 +3018,12 @@ mod_qualitative_server <- function(id, values) {
     result <- shiny::eventReactive(input$run, {
       d <- get_data()
       fam <- input$family %||% "nominal"
-      lv_order <- if (!is.null(input$ord_levels) && nzchar(input$ord_levels))
-        trimws(strsplit(input$ord_levels, ";")[[1]]) else NULL
+      ordre_lu <- function(txt) {
+        o <- unique(trimws(strsplit(as.character(txt %||% "")[1], ";", fixed = TRUE)[[1]]))
+        o <- o[!is.na(o) & nzchar(o)]
+        if (length(o)) o
+      }
+      lv_order <- ordre_lu(input$ord_levels)
 
       res <- tryCatch({
         if (fam == "nominal") {
@@ -2997,7 +3089,8 @@ mod_qualitative_server <- function(id, values) {
           } else {
             shiny::validate(shiny::need(input$ord_var1 %in% names(d) && input$ord_var2 %in% names(d), "Choisissez 2 variables."))
             hstat_q_ordinal_compare(d[[input$ord_var1]], d[[input$ord_var2]], levels_order = lv_order,
-                                    xname = input$ord_var1, gname = input$ord_var2, second_ordinal = TRUE)
+                                    xname = input$ord_var1, gname = input$ord_var2, second_ordinal = TRUE,
+                                    levels_order_y = ordre_lu(input$ord_levels_y))
           }
         } else if (fam == "textual") {
           shiny::validate(shiny::need(input$txt_var %in% names(d), "Choisissez une variable textuelle."))
@@ -3202,11 +3295,11 @@ mod_qualitative_server <- function(id, values) {
     })
     output$dl_console <- shiny::downloadHandler(
       filename = function() paste0("tests_qualitatifs_", Sys.Date(), ".txt"),
-      content = function(file) {
+      content = hstat_contenu_sur(function(file) {
         r <- result()
         writeLines(if (isTRUE(r$ok) && !is.null(r$console)) r$console else
                    "Aucune sortie console pour cette analyse.", file, useBytes = TRUE)
-      })
+      }))
 
     # Tableaux detailles
     output$tables_selector <- shiny::renderUI({
@@ -3232,7 +3325,8 @@ mod_qualitative_server <- function(id, values) {
     output$dl_table <- shiny::downloadHandler(
       filename = function() paste0("tableau_", .safe_name(input$which_table %||% "resultat"),
                                    "_", Sys.Date(), ".csv"),
-      content = function(file) hstat_ecrire_csv(current_table(), file, row.names = FALSE, fileEncoding = "UTF-8"))
+      content = hstat_contenu_sur(function(file)
+        hstat_ecrire_csv(current_table(), file, row.names = FALSE, fileEncoding = "UTF-8")))
 
     output$dl_table_xlsx <- shiny::downloadHandler(
       filename = function() paste0("tableau_", .safe_name(input$which_table %||% "resultat"),
