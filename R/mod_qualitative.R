@@ -663,7 +663,22 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
 
   # Test global (toutes modalités de Y confondues)
   glob <- hstat_q_gof_analysis(y, yname, expected_props, method, B, posthoc_adjust)
-  if (!isTRUE(glob$ok)) return(glob)
+  if (!isTRUE(glob$ok)) {
+    # Une mesure (trop de valeurs distinctes) n'a pas de test d'adequation, mais
+    # Kruskal-Wallis la compare entre les groupes.
+    if (!isTRUE(kw$ok) || length(unique(y)) <= HSTAT_Q_MODALITES_MAX) return(glob)
+    return(list(ok = TRUE,
+      metrics = data.frame(
+        Metrique = c("Test utilisé (rangs)", "Statistique", "p-value", "Nombre de groupes", "Effectif total"),
+        Valeur = c("Kruskal-Wallis", round(kw$test$H, 3), hstat_p_txt(kw$p), nrow(kw$groupes), kw$test$N),
+        stringsAsFactors = FALSE),
+      tables = c(list("Groupes des modalités de X (Kruskal-Wallis, Dunn)" = kw$groupes,
+                      "Test de Kruskal-Wallis" = kw$test),
+                 if (!is.null(kw$paires)) list("Comparaisons deux à deux (Dunn)" = kw$paires)),
+      plotfns = list("Groupes des modalités de X (Kruskal-Wallis)" = kw$plotfn),
+      interpretation = kw$interpretation, console = kw$console,
+      notes = paste(trf("Analyse stratifiée : %d groupes de %s.", length(groups), xname), glob$notes)))
+  }
 
   # Un test par groupe de X, toujours sur TOUTES les modalites de Y : une modalite
   # absente d'un groupe y compte zero, elle ne quitte pas l'hypothese testee.
@@ -751,7 +766,9 @@ hstat_q_gof_stratified <- function(y, x, yname = "Y", xname = "X",
 
 # Au-dela, ni les paires de modalites ni les tirages ne tiennent dans un clic.
 HSTAT_Q_MODALITES_MAX <- 100L
+# EMT empile les compositions une a une : son cout suit aussi le carre de n.
 HSTAT_Q_EXACT_MAX <- 1e5
+HSTAT_Q_EXACT_N_MAX <- 5000L
 HSTAT_Q_PAIRES_MAX <- 1000L
 
 # `modalites` : l'ensemble teste, quand l'echantillon peut ne pas toutes les porter.
@@ -805,7 +822,8 @@ hstat_q_gof_analysis <- function(x, var_name = "Variable",
   # Test multinomial exact
   p_multi <- NA_real_; multi_meth <- NULL
   if (method == "multinomial") {
-    if (requireNamespace("EMT", quietly = TRUE) && choose(n + k - 1, k - 1) <= HSTAT_Q_EXACT_MAX) {
+    if (requireNamespace("EMT", quietly = TRUE) && n <= HSTAT_Q_EXACT_N_MAX &&
+        choose(n + k - 1, k - 1) <= HSTAT_Q_EXACT_MAX) {
       em <- tryCatch(EMT::multinomial.test(obs, prob = p0, useChisq = FALSE),
                      error = function(e) NULL)
       if (!is.null(em)) { p_multi <- em$p.value; multi_meth <- "EMT (énumération exacte)" }
@@ -1544,7 +1562,13 @@ hstat_q_ordinal_compare <- function(ordinal_x, group_or_y, levels_order = NULL,
   # L'ordre lu et les reponses qu'il ne porte pas se disent sous l'analyse
   avis <- character(0)
   to_rank <- function(v, lo) {
-    if (is.numeric(v)) return(as.numeric(v))
+    # Un code numerique se lit par sa valeur, sauf ordre declare autre que celui des
+    # nombres (echelle inversee, code « 9 = sans avis » retire).
+    if (is.numeric(v)) {
+      nat <- as.character(sort(unique(v)))
+      dec <- unique(trimws(as.character(lo)))
+      if (!length(dec) || identical(dec[dec %in% nat], nat)) return(as.numeric(v))
+    }
     v <- trimws(as.character(v))
     lo <- unique(trimws(as.character(lo %||% hstat_q_ordinal_levels(v))))
     lo <- lo[nzchar(lo)]
@@ -2129,14 +2153,18 @@ hstat_q_recode_lignes <- function(txt, lv) {
   out <- stats::setNames(lv, lv)
   # Telle quelle d'abord : « Jamais  » et « Jamais » sont deux modalites
   cle <- c(lv, trimws(lv))
-  for (ln in trimws(strsplit(as.character(txt %||% "")[1], "\n", fixed = TRUE)[[1]]))
-    for (sep in c(" =", "=")) {
-      i <- which(nzchar(cle) & startsWith(ln, paste0(cle, sep)))
-      if (!length(i)) next
-      i <- i[which.max(nchar(cle[i]))]
-      out[[(i - 1L) %% length(lv) + 1L]] <- trimws(substr(ln, nchar(cle[i]) + nchar(sep) + 1L, nchar(ln)))
+  for (ln in trimws(strsplit(as.character(txt %||% "")[1], "\n", fixed = TRUE)[[1]])) {
+    cand <- which(nzchar(cle) & startsWith(ln, cle))
+    suite <- substring(ln, nchar(cle[cand]) + 1L)
+    # Un signe aligne par des espaces ou une tabulation vient en dernier recours
+    for (sep in c("^ =", "^=", "^\\s+=")) {
+      ok <- which(grepl(sep, suite))
+      if (!length(ok)) next
+      j <- ok[which.max(nchar(cle[cand[ok]]))]
+      out[[(cand[j] - 1L) %% length(lv) + 1L]] <- trimws(sub(sep, "", suite[j]))
       break
     }
+  }
   out
 }
 
@@ -2977,6 +3005,7 @@ mod_qualitative_server <- function(id, values) {
     })
 
     # Choix manuel de l'ordre des niveaux (ordinale)
+    ordre_rendu <- list()
     output$ord_levels_ui <- shiny::renderUI({
       d <- get_data()
       v <- if ((input$ord_mode %||% "uni") == "likert") input$ord_items else input$ord_var1
@@ -2986,11 +3015,16 @@ mod_qualitative_server <- function(id, values) {
       # Plusieurs items partagent une echelle : tous leurs niveaux y figurent
       niveaux <- function(cols) paste(hstat_q_ordinal_levels(
         trimws(unlist(lapply(cols, function(i) as.character(d[[i]])), use.names = FALSE))), collapse = " ; ")
-      # Un ordre saisi reste tant qu'il porte les memes niveaux
+      # Un ordre saisi reste tant qu'il porte les memes niveaux, ou une partie d'entre
+      # eux si la variable n'a pas change : choisir l'autre variable n'y touche pas.
       ordre <- function(id, cols) {
         lu <- shiny::isolate(input[[id]]); lv <- niveaux(cols)
         coupe <- function(z) trimws(strsplit(as.character(z %||% "")[1], ";", fixed = TRUE)[[1]])
-        if (setequal(coupe(lu), coupe(lv))) lu else lv
+        o <- coupe(lu); cle <- list(cols, lv)
+        garde_ordre <- setequal(o, coupe(lv)) ||
+          (identical(ordre_rendu[[id]], cle) && any(nzchar(o)) && all(o %in% c(coupe(lv), "")))
+        ordre_rendu[[id]] <<- cle
+        if (garde_ordre) lu else lv
       }
       y <- if (identical(input$ord_mode, "corr")) intersect(input$ord_var2, names(d))
       shiny::tagList(

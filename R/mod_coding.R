@@ -81,6 +81,13 @@ hstat_code_migrate_codebook <- function(codebook) {
     if (!(col %in% names(codebook)))
       codebook[[col]] <- rep("", max(0L, nrow(codebook)))
   codebook <- codebook[, HSTAT_CODE_COLS, drop = FALSE]
+  # Une colonne-liste ferait entrer du balisage tel quel dans la page.
+  for (col in HSTAT_CODE_COLS) {
+    v <- as.character(codebook[[col]]); v[is.na(v)] <- ""
+    codebook[[col]] <- v
+  }
+  codebook$color <- vapply(codebook$color, .hstat_code_hex, character(1),
+                           defaut = "#95a5a6", USE.NAMES = FALSE)
   # Un parent efface ou introuvable rendrait le code invisible dans l'arbre :
   # on le remonte a la racine plutot que de le perdre.
   codebook$parent_id[is.na(codebook$parent_id)] <- ""
@@ -219,6 +226,13 @@ hstat_code_remove <- function(codebook, code_id, avec_descendants = FALSE) {
                                        drop = FALSE])
 }
 
+# Un autre code de meme libelle existe-t-il deja sous `parent_id` ?
+hstat_code_homonyme <- function(codebook, code_id, parent_id = "") {
+  lab <- codebook$label[match(code_id, codebook$code_id)]
+  any(codebook$parent_id == parent_id & codebook$code_id != code_id &
+        tolower(codebook$label) == tolower(lab), na.rm = TRUE)
+}
+
 hstat_code_update <- function(codebook, code_id, label = NULL, color = NULL,
                               memo = NULL, keywords = NULL, parent_id = NULL) {
   if (is.null(codebook) || nrow(codebook) == 0) return(codebook)
@@ -235,7 +249,8 @@ hstat_code_update <- function(codebook, code_id, label = NULL, color = NULL,
     # Un code ne peut devenir enfant ni de lui-meme ni d'un de ses propres
     # descendants.
     interdits <- hstat_code_descendants(codebook, codebook$code_id[i], inclus = TRUE)
-    if (!nzchar(p) || (p %in% codebook$code_id && !(p %in% interdits)))
+    if (!hstat_code_homonyme(codebook, codebook$code_id[i], p) &&
+        (!nzchar(p) || (p %in% codebook$code_id && !(p %in% interdits))))
       codebook$parent_id[i] <- p
   }
   codebook
@@ -245,6 +260,23 @@ hstat_code_label <- function(codebook, code_id) {
   if (is.null(codebook) || nrow(codebook) == 0) return(as.character(code_id))
   m <- match(code_id, codebook$code_id)
   out <- codebook$label[m]
+  out[is.na(out)] <- as.character(code_id)[is.na(out)]
+  out
+}
+
+# Nom affiche d'un code : son libelle, ou son chemin quand plusieurs codes le
+# portent (« Prix > Qualité », « Service > Qualité »).
+hstat_code_nom <- function(codebook, code_id) {
+  if (is.null(codebook) || nrow(codebook) == 0) return(as.character(code_id))
+  lab <- as.character(codebook$label)
+  cle <- tolower(lab)
+  dup <- cle %in% cle[duplicated(cle)]
+  if (any(dup)) {
+    arbre <- hstat_code_tree(codebook)
+    lab[dup] <- arbre$chemin[match(codebook$code_id[dup], arbre$code_id)]
+    lab <- make.unique(lab, sep = " ")
+  }
+  out <- lab[match(code_id, codebook$code_id)]
   out[is.na(out)] <- as.character(code_id)[is.na(out)]
   out
 }
@@ -382,37 +414,59 @@ hstat_memo_resume <- function(memos) {
 
 # 2. SEGMENTS CODES
 
+# `question` : la colonne du fichier que porte l'etiquette. Le meme `doc_id` (une
+# ligne) existe pour chaque question ouverte.
 hstat_code_new_segments <- function() {
   data.frame(seg_id = character(0), doc_id = character(0), code_id = character(0),
              start = numeric(0), end = numeric(0), text = character(0),
              source = character(0), created = character(0),
-             stringsAsFactors = FALSE)
+             question = character(0), stringsAsFactors = FALSE)
+}
+
+# Remet un tableau de segments (projet ancien, fichier abime) a la forme attendue.
+hstat_seg_migrate <- function(segments, question = "") {
+  vide <- hstat_code_new_segments()
+  if (!is.data.frame(segments) || !nrow(segments)) return(vide)
+  out <- as.data.frame(segments, stringsAsFactors = FALSE)
+  for (col in names(vide)) {
+    v <- if (col %in% names(out)) as.character(out[[col]]) else rep("", nrow(out))
+    if (is.numeric(vide[[col]])) v <- suppressWarnings(as.numeric(v)) else v[is.na(v)] <- ""
+    out[[col]] <- v
+  }
+  out$question[!nzchar(out$question)] <- question
+  out <- out[, names(vide), drop = FALSE]
+  out[is.finite(out$start) & is.finite(out$end), , drop = FALSE]
+}
+
+# Ajoute des segments d'un seul tenant : un par un, le cout suit le carre du nombre
+# d'etiquettes. `reserves` : identifiants a ne pas redonner (cibles de memos).
+hstat_seg_lier <- function(segments, ajouts, reserves = character(0)) {
+  segments <- hstat_seg_migrate(segments)
+  ajouts <- hstat_seg_migrate(ajouts)
+  ajouts <- ajouts[ajouts$end > ajouts$start, , drop = FALSE]
+  cle <- function(s) paste(s$question, s$doc_id, s$code_id, s$start, s$end, s$source, sep = "\r")
+  k <- cle(ajouts)
+  ajouts <- ajouts[!duplicated(k) & !(k %in% cle(segments)), , drop = FALSE]
+  if (!nrow(ajouts)) return(segments)
+  # Le rang suit le plus grand deja donne, pas le nombre de lignes : apres un
+  # retrait, deux etiquettes porteraient le meme identifiant.
+  rangs <- suppressWarnings(as.integer(sub("^s", "", c(segments$seg_id, reserves))))
+  ajouts$seg_id <- sprintf("s%06d", max(0L, rangs, na.rm = TRUE) + seq_len(nrow(ajouts)))
+  vide <- !nzchar(ajouts$created)
+  ajouts$created[vide] <- format(Sys.time(), "%Y-%m-%d %H:%M:%S")
+  out <- rbind(segments, ajouts)
+  rownames(out) <- NULL
+  out
 }
 
 hstat_seg_add <- function(segments, doc_id, code_id, start, end, text = "",
-                          source = "manuel") {
-  if (is.null(segments)) segments <- hstat_code_new_segments()
-  start <- suppressWarnings(as.numeric(start)[1])
-  end   <- suppressWarnings(as.numeric(end)[1])
-  if (is.na(start) || is.na(end) || end <= start) return(segments)
-  doc_id  <- as.character(doc_id)[1]
-  code_id <- as.character(code_id)[1]
-  source  <- as.character(source)[1]
-  dup <- segments$doc_id == doc_id & segments$code_id == code_id &
-         segments$start == start & segments$end == end &
-         segments$source == source
-  if (any(dup)) return(segments)
-  n <- nrow(segments)
-  rbind(segments, data.frame(
-    seg_id  = sprintf("s%06d", n + 1L),
-    doc_id  = doc_id,
-    code_id = code_id,
-    start   = start,
-    end     = end,
-    text    = as.character(text)[1],
-    source  = source,
-    created = format(Sys.time(), "%Y-%m-%d %H:%M:%S"),
-    stringsAsFactors = FALSE))
+                          source = "manuel", question = "", reserves = character(0)) {
+  hstat_seg_lier(segments, data.frame(
+    doc_id = as.character(doc_id)[1], code_id = as.character(code_id)[1],
+    start = suppressWarnings(as.numeric(start)[1]),
+    end = suppressWarnings(as.numeric(end)[1]),
+    text = as.character(text)[1], source = as.character(source)[1],
+    question = as.character(question)[1], stringsAsFactors = FALSE), reserves)
 }
 
 hstat_seg_remove <- function(segments, seg_id) {
@@ -469,7 +523,7 @@ hstat_code_highlight_html <- function(text, segs, codebook) {
   text <- as.character(text)[1]
   if (is.na(text)) text <- ""
   n <- nchar(text)
-  if (n == 0) return("<em style='color:#95a5a6;'>(reponse vide)</em>")
+  if (n == 0) return("<em style='color:#95a5a6;'>(réponse vide)</em>")
   if (is.null(segs) || nrow(segs) == 0) return(.hstat_code_esc(text))
 
   segs <- segs[!is.na(segs$start) & !is.na(segs$end), , drop = FALSE]
@@ -519,7 +573,11 @@ hstat_code_docs <- function(df, text_var, min_char = 1) {
   txt <- as.character(df[[text_var]])
   txt[is.na(txt)] <- ""
   keep <- nchar(trimws(txt)) >= max(1, min_char)
-  data.frame(doc_id = sprintf("D%05d", which(keep)),
+  # L'identifiant suit le numero de ligne d'origine, pas la position : une ligne
+  # supprimee au nettoyage decalerait toutes les etiquettes suivantes.
+  num <- attr(df, "row.names")
+  if (!is.integer(num)) num <- seq_len(nrow(df))
+  data.frame(doc_id = sprintf("D%05d", num[keep]),
              row    = which(keep),
              text   = txt[keep],
              stringsAsFactors = FALSE)
@@ -527,7 +585,8 @@ hstat_code_docs <- function(df, text_var, min_char = 1) {
 
 # Profils : les colonnes du jeu de donnees rattachees a chaque document.
 hstat_code_profile <- function(df, docs, vars) {
-  vars <- intersect(vars, names(df))
+  # Une colonne du fichier nommee « doc_id » effacerait la cle de jointure.
+  vars <- setdiff(intersect(vars, names(df)), "doc_id")
   if (is.null(docs) || nrow(docs) == 0 || !length(vars))
     return(data.frame(doc_id = if (is.null(docs)) character(0) else docs$doc_id,
                       stringsAsFactors = FALSE))
@@ -559,7 +618,8 @@ hstat_code_retrieve <- function(segments, codebook, docs, code_ids = NULL,
   if (nrow(s) == 0) return(empty)
 
   if (!is.null(search) && nzchar(trimws(search))) {
-    hit <- grepl(trimws(search), s$text, ignore.case = TRUE, fixed = FALSE)
+    # Texte litteral : « prix ( » n'est pas une expression reguliere.
+    hit <- grepl(tolower(trimws(search)), tolower(s$text), fixed = TRUE)
     hit[is.na(hit)] <- FALSE
     s <- s[hit, , drop = FALSE]
   }
@@ -573,14 +633,18 @@ hstat_code_retrieve <- function(segments, codebook, docs, code_ids = NULL,
 
   out <- data.frame(
     Document = lab_doc,
-    Code     = hstat_code_label(codebook, s$code_id),
+    Code     = hstat_code_nom(codebook, s$code_id),
     Extrait  = s$text,
     Position = sprintf("%d-%d", as.integer(s$start), as.integer(s$end)),
     Origine  = s$source,
     stringsAsFactors = FALSE)
   if (!is.null(profile) && ncol(profile) > 1) {
     m <- match(s$doc_id, profile$doc_id)
-    for (v in setdiff(names(profile), "doc_id")) out[[v]] <- profile[[v]][m]
+    # Une colonne du fichier nommee « Code » ou « Extrait » garde sa place a part.
+    for (v in setdiff(names(profile), "doc_id")) {
+      nom <- if (v %in% c(names(out), ".seg_id")) paste(v, "(profil)") else v
+      out[[utils::tail(make.unique(c(names(out), nom)), 1)]] <- profile[[v]][m]
+    }
   }
   out$.seg_id <- s$seg_id
   out
@@ -598,7 +662,7 @@ hstat_code_matrix <- function(segments, codebook, profile = NULL, var = NULL,
   if (is.null(profile) || is.null(var) || !nzchar(var) || !(var %in% names(profile))) {
     # Sans variable de profil : simple colonne d'effectifs.
     cnt <- hstat_code_counts(codebook, segments)
-    m <- data.frame(Code = cnt$label,
+    m <- data.frame(Code = hstat_code_nom(codebook, cnt$code_id),
                     Total = if (count == "segments") cnt$n_seg else cnt$n_doc,
                     stringsAsFactors = FALSE, check.names = FALSE)
     return(m)
@@ -610,7 +674,8 @@ hstat_code_matrix <- function(segments, codebook, profile = NULL, var = NULL,
   key <- stats::setNames(grp, profile$doc_id)
 
   m <- matrix(0L, nrow = nrow(codebook), ncol = length(lev),
-              dimnames = list(codebook$label, lev))
+              dimnames = list(hstat_code_nom(codebook, codebook$code_id),
+                              make.unique(c("Code", lev), sep = " ")[-1]))
   for (i in seq_len(nrow(codebook))) {
     s <- segments[segments$code_id == codebook$code_id[i], , drop = FALSE]
     if (!nrow(s)) next
@@ -623,7 +688,9 @@ hstat_code_matrix <- function(segments, codebook, profile = NULL, var = NULL,
   }
   out <- data.frame(Code = rownames(m), m, check.names = FALSE,
                     stringsAsFactors = FALSE)
-  out$Total <- rowSums(m)
+  # Une modalite « Total » garde sa colonne : la marge prend un autre nom.
+  total <- if ("Total" %in% names(out)) "Total général" else "Total"
+  out[[utils::tail(make.unique(c(names(out), total)), 1)]] <- rowSums(m)
   rownames(out) <- NULL
   out
 }
@@ -637,7 +704,8 @@ hstat_code_cooccurrence <- function(segments, codebook,
   if (is.null(codebook) || nrow(codebook) < 2) return(NULL)
   ids <- codebook$code_id
   k <- length(ids)
-  m <- matrix(0L, k, k, dimnames = list(codebook$label, codebook$label))
+  noms <- hstat_code_nom(codebook, ids)
+  m <- matrix(0L, k, k, dimnames = list(noms, noms))
   if (is.null(segments) || nrow(segments) == 0) return(m)
 
   s <- segments[segments$code_id %in% ids, , drop = FALSE]
@@ -709,10 +777,11 @@ hstat_code_map_plot <- function(cooc, codebook, counts_df, min_weight = 1,
                                 label_size = 4, mode_label = "document") {
   if (!requireNamespace("ggplot2", quietly = TRUE)) return(NULL)
   if (is.null(cooc) || nrow(cooc) < 2) return(NULL)
-  nodes <- hstat_code_map_layout(cooc, stats::setNames(counts_df$n_seg, counts_df$label))
+  nodes <- hstat_code_map_layout(cooc, stats::setNames(
+    counts_df$n_seg, hstat_code_nom(codebook, counts_df$code_id)))
   if (is.null(nodes)) return(NULL)
-  nodes$color <- hstat_code_color(codebook,
-                                  codebook$code_id[match(nodes$label, codebook$label)])
+  nodes$color <- hstat_code_color(codebook, codebook$code_id[
+    match(nodes$label, hstat_code_nom(codebook, codebook$code_id))])
 
   # Aretes : moitie superieure de la matrice, au-dessus du seuil.
   edges <- NULL
@@ -1000,6 +1069,7 @@ hstat_code_lexical_apply <- function(docs, codebook, whole_word = TRUE,
   })
 
   n_no_kw <- sum(vapply(pats, is.null, logical(1)))
+  poses <- list()
   for (j in seq_len(nrow(docs))) {
     txt <- docs$text[j]
     fold <- .hstat_code_fold(txt)
@@ -1020,12 +1090,19 @@ hstat_code_lexical_apply <- function(docs, codebook, whole_word = TRUE,
           k <- which(sent[, "start"] <= a & sent[, "end"] >= b)
           if (length(k)) { a <- sent[k[1], "start"]; b <- sent[k[1], "end"] }
         }
-        # Plusieurs mots-cles d'un meme code dans une meme phrase donnent les
-        # memes bornes : hstat_seg_add() ecarte le doublon de lui-meme.
-        out <- hstat_seg_add(out, docs$doc_id[j], codebook$code_id[i], a, b,
-                             substr(txt, a + 1, b), source = "auto")
+        poses[[length(poses) + 1L]] <- list(j = j, i = i, a = a, b = b)
       }
     }
+  }
+  if (length(poses)) {
+    col <- function(nom) vapply(poses, function(p) as.numeric(p[[nom]]), numeric(1))
+    j <- col("j"); a <- col("a"); b <- col("b")
+    # Plusieurs mots-cles d'un meme code dans une meme phrase donnent les memes
+    # bornes : hstat_seg_lier() ecarte les doublons.
+    out <- hstat_seg_lier(out, data.frame(
+      doc_id = docs$doc_id[j], code_id = codebook$code_id[col("i")],
+      start = a, end = b, text = substr(docs$text[j], a + 1, b),
+      source = "auto", stringsAsFactors = FALSE))
   }
   attr(out, "codes_sans_mots_cles") <- n_no_kw
   out
@@ -1048,8 +1125,8 @@ hstat_ai_codebook_prompt <- function(texts, n_codes = 8, context = "",
     " codes au maximum, exhaustif et mutuellement lisible, couvrant les thèmes ",
     "réellement présents dans ce corpus.\n",
     "Réponds UNIQUEMENT par un objet JSON, sans texte autour, de la forme :\n",
-    '{"codes":[{"label":"Prix trop élevé","mémo":"Définition du code en une phrase"}]}\n',
-    "Les libelles doivent être courts (1 à 4 mots), ",
+    '{"codes":[{"label":"Prix trop élevé","memo":"Définition du code en une phrase"}]}\n',
+    "Les libellés doivent être courts (1 à 4 mots), ",
     hstat_ai_consigne_langue(lang), ", et distincts.")
 }
 
@@ -1074,7 +1151,7 @@ hstat_ai_parse_codebook <- function(parsed) {
 }
 
 hstat_ai_autocode_prompt <- function(docs, codebook) {
-  cb <- paste(sprintf("- %s : %s", codebook$label,
+  cb <- paste(sprintf("- %s : %s", hstat_code_nom(codebook, codebook$code_id),
                       ifelse(nzchar(codebook$memo), codebook$memo, "(pas de définition)")),
               collapse = "\n")
   corp <- paste(sprintf("[%s] %s", docs$doc_id, substr(docs$text, 1, 1500)),
@@ -1091,15 +1168,17 @@ hstat_ai_autocode_prompt <- function(docs, codebook) {
     '{"codages":[{"doc":"D00001","code":"Prix trop élevé","extrait":"c est beaucoup trop cher"}]}')
 }
 
-# Localisation d'un extrait dans un document.
-hstat_code_locate_quote <- function(text, quote) {
+# Localisation d'un extrait dans un document. `pres` : debut approximatif, pour
+# choisir entre plusieurs occurrences.
+hstat_code_locate_quote <- function(text, quote, pres = NULL) {
   text <- as.character(text)[1]; quote <- trimws(as.character(quote)[1])
   if (is.na(text) || is.na(quote) || !nzchar(quote) || !nzchar(text)) return(NULL)
+  choisir <- function(i) if (is.null(pres)) i[1] else i[which.min(abs(i - 1L - pres))]
 
-  i <- regexpr(quote, text, fixed = TRUE)
+  i <- choisir(gregexpr(quote, text, fixed = TRUE)[[1]])
   if (i > 0) return(c(start = i - 1L, end = i - 1L + nchar(quote)))
 
-  i <- regexpr(tolower(quote), tolower(text), fixed = TRUE)
+  i <- choisir(gregexpr(tolower(quote), tolower(text), fixed = TRUE)[[1]])
   if (i > 0) return(c(start = i - 1L, end = i - 1L + nchar(quote)))
 
   # Passe souple : on recherche la suite des mots de l'extrait en tolerant
@@ -1121,6 +1200,7 @@ hstat_ai_parse_autocode <- function(parsed, docs, codebook) {
   if (!is.list(lst) || !length(lst)) return(NULL)
 
   out <- hstat_code_new_segments()
+  noms <- tolower(hstat_code_nom(codebook, codebook$code_id))
   miss <- 0L
   for (e in lst) {
     if (!is.list(e)) next
@@ -1128,7 +1208,7 @@ hstat_ai_parse_autocode <- function(parsed, docs, codebook) {
     l <- if (is.null(e$code)) "" else as.character(e$code)[1]
     q <- if (is.null(e$extrait)) "" else as.character(e$extrait)[1]
     if (!nzchar(d) || !nzchar(l) || !nzchar(q)) next
-    ci <- match(tolower(trimws(l)), tolower(codebook$label))
+    ci <- match(tolower(trimws(l)), noms)
     di <- match(d, docs$doc_id)
     if (is.na(ci) || is.na(di)) { miss <- miss + 1L; next }
     pos <- hstat_code_locate_quote(docs$text[di], q)
@@ -1274,7 +1354,7 @@ hstat_code_codeline <- function(segments, codebook, docs, doc_id) {
   ech <- if (is.finite(n) && n > 0) 100 / n else NA_real_
   s <- s[order(s$start), , drop = FALSE]
   out <- data.frame(
-    Code      = hstat_code_label(codebook, s$code_id),
+    Code      = hstat_code_nom(codebook, s$code_id),
     Couleur   = hstat_code_color(codebook, s$code_id),
     debut     = as.numeric(s$start),
     fin       = as.numeric(s$end),
@@ -1296,7 +1376,9 @@ hstat_code_codeline_plot <- function(cl, titre = "") {
   couleurs <- stats::setNames(cl$Couleur[!duplicated(cl$Code)],
                               as.character(cl$Code[!duplicated(cl$Code)]))
   ggplot2::ggplot(cl) +
-    ggplot2::geom_rect(ggplot2::aes(xmin = debut_pct, xmax = pmax(fin_pct, debut_pct + 0.6),
+    ggplot2::geom_rect(ggplot2::aes(xmin = pmin(debut_pct, 99.4),
+                                    # Hors de l'axe, la bande disparaitrait
+                                    xmax = pmin(100, pmax(fin_pct, debut_pct + 0.6)),
                                     ymin = as.numeric(Code) - 0.38,
                                     ymax = as.numeric(Code) + 0.38,
                                     fill = Code), colour = NA) +
@@ -1371,6 +1453,20 @@ hstat_code_accord <- function(segments, codebook, codeur_a, codeur_b,
   res
 }
 
+# Lit un projet de codage enregistre. Les etiquettes d'une question absente du
+# fichier charge (colonne renommee) passent a la question affichee.
+hstat_code_projet_lire <- function(obj, colonnes = character(0), question = "") {
+  origine <- as.character(obj$doc_var %||% "")[1]
+  if (is.na(origine)) origine <- ""
+  q <- if (origine %in% colonnes) origine else as.character(question)[1]
+  s <- hstat_seg_migrate(obj$segments, q)
+  s$question[s$question == origine] <- q
+  list(question = q, segments = s,
+       codebook = hstat_code_migrate_codebook(
+         if (is.data.frame(obj$codebook)) obj$codebook else NULL),
+       memos = if (is.data.frame(obj$memos)) hstat_memo_migrate(obj$memos) else NULL)
+}
+
 # INTERFACE
 # `mod_coding_ui()` renvoie un bloc (et non un tabItem).
 mod_coding_ui <- function(id) {
@@ -1413,8 +1509,15 @@ mod_coding_ui <- function(id) {
   # Capture de la selection + glisser-deposer.
   js <- sprintf("
   (function(){
-    var DOC = '%s', DROP = '%s', SEL = '%s', DEL = '%s', RMSEG = '%s';
+    var DOC = '%s', DROP = '%s', SEL = '%s', DEL = '%s', RMSEG = '%s', CLE = '%s';
     var pending = null;
+
+    // La selection retient SA reponse : deposee apres un changement de reponse,
+    // elle etiquetterait un passage de la suivante.
+    function cleDoc(){
+      var e = document.getElementById(CLE);
+      return e ? e.getAttribute('data-cle') : null;
+    }
 
     function container(){ return document.getElementById(DOC); }
 
@@ -1431,7 +1534,7 @@ mod_coding_ui <- function(id) {
       var start = pre.toString().length;
       var txt = range.toString();
       if (!txt.length) return null;
-      return { start: start, end: start + txt.length, text: txt };
+      return { start: start, end: start + txt.length, text: txt, doc: cleDoc() };
     }
 
     function publish(){
@@ -1472,7 +1575,7 @@ mod_coding_ui <- function(id) {
       if (!chip || !pending) return false;
       Shiny.setInputValue(DROP, {
         code: chip.getAttribute('data-code'),
-        start: pending.start, end: pending.end, text: pending.text,
+        start: pending.start, end: pending.end, text: pending.text, doc: pending.doc,
         nonce: Math.random()
       }, {priority:'event'});
       pending = null;
@@ -1517,7 +1620,7 @@ mod_coding_ui <- function(id) {
     });
   })();
   ", ns("docText"), ns("drop_event"), ns("sel_event"), ns("del_event"),
-     ns("rmseg_event"))
+     ns("rmseg_event"), ns("docCle"))
 
   shiny::tagList(
     shiny::tags$head(shiny::tags$style(shiny::HTML(css))),
@@ -1861,7 +1964,7 @@ mod_coding_ui <- function(id) {
             shiny::fluidRow(
               shiny::column(4, shiny::uiOutput(ns("dict_code_ui"))),
               shiny::column(8, shiny::textAreaInput(ns("dict_words"),
-                "Mots-clés (sépares par des points-virgules)", rows = 2,
+                "Mots-clés (séparés par des points-virgules)", rows = 2,
                 placeholder = "prix; tarif; cher; coûteux; excessif"))),
             shiny::fluidRow(
               shiny::column(4, shiny::actionButton(ns("dict_save"),
@@ -1958,6 +2061,40 @@ mod_coding_server <- function(id, values) {
       # pour ne pas dependre de l'aller-retour du selecteur de couleur.
       next_color = HSTAT_CODE_PALETTE[1])
 
+    # Un autre fichier : ses lignes ne sont plus celles qu'on a etiquetees.
+    shiny::observeEvent(values$resetSignal, {
+      perdu <- nrow(rv$segments) + nrow(rv$codebook) + nrow(rv$memos) > 0
+      rv$codebook <- hstat_code_new_codebook()
+      rv$segments <- hstat_code_new_segments()
+      rv$memos <- hstat_memo_new()
+      rv$cur <- 1L
+      rv$sel <- NULL
+      rv$ai <- NULL
+      rv$next_color <- HSTAT_CODE_PALETTE[1]
+      updateColourInput(session, "new_color", value = rv$next_color)
+      if (perdu)
+        shiny::showNotification(
+          "Atelier de codage vidé : les étiquettes portaient sur le jeu de données précédent. Un projet enregistré se recharge depuis « Export & sauvegarde ».",
+          type = "warning", duration = 10)
+    }, ignoreInit = TRUE)
+
+    question <- shiny::reactive(as.character(input$doc_var %||% "")[1])
+
+    # Les etiquettes de la question affichee ; `rv$segments` les porte toutes.
+    segs <- shiny::reactive({
+      s <- rv$segments
+      s[s$question == question(), , drop = FALSE]
+    })
+
+    # Pose des etiquettes sur la question affichee ; rend le nombre ajoute.
+    .poser <- function(ajouts) {
+      avant <- nrow(rv$segments)
+      ajouts$question <- rep(question(), nrow(ajouts))
+      rv$segments <- hstat_seg_lier(rv$segments, ajouts,
+        reserves = rv$memos$cible_id[rv$memos$cible_type == "segment"])
+      nrow(rv$segments) - avant
+    }
+
     # corpus
     get_data <- shiny::reactive({
       d <- values$data
@@ -2000,7 +2137,7 @@ mod_coding_server <- function(id, values) {
 
     profile_vars <- shiny::reactive({
       d <- get_data()
-      setdiff(names(d), input$doc_var)
+      setdiff(names(d), c(input$doc_var, "doc_id"))
     })
 
     profile <- shiny::reactive({
@@ -2023,6 +2160,8 @@ mod_coding_server <- function(id, values) {
       dd[i, , drop = FALSE]
     })
 
+    cle_doc <- shiny::reactive(paste(question(), cur_doc()$doc_id, sep = "|"))
+
     # navigation
     output$nav_ui <- shiny::renderUI({
       dd <- docs()
@@ -2044,7 +2183,7 @@ mod_coding_server <- function(id, values) {
     shiny::observeEvent(input$next_doc, rv$cur <- min(nrow(docs()), rv$cur + 1L))
     shiny::observeEvent(input$next_uncoded, {
       dd <- docs()
-      coded <- unique(rv$segments$doc_id)
+      coded <- unique(segs()$doc_id)
       free <- which(!(dd$doc_id %in% coded))
       nxt <- free[free > rv$cur]
       if (length(nxt)) rv$cur <- nxt[1]
@@ -2059,6 +2198,7 @@ mod_coding_server <- function(id, values) {
     output$doc_header <- shiny::renderUI({
       dd <- docs(); d <- cur_doc()
       shiny::div(style = "margin-bottom:6px;font-size:12px;color:#5f6b7a;",
+        id = ns("docCle"), `data-cle` = cle_doc(),
         shiny::icon("hashtag"), trf(" Réponse %d / %d ", rv$cur, nrow(dd)),
         shiny::tags$b(trf("(ligne %d du jeu de données)", d$row)),
         trf(" - %d caractères", nchar(d$text)))
@@ -2067,8 +2207,8 @@ mod_coding_server <- function(id, values) {
     # affichage du document
     output$docText <- shiny::renderUI({
       d <- cur_doc()
-      segs <- hstat_seg_for_doc(rv$segments, d$doc_id)
-      shiny::HTML(hstat_code_highlight_html(d$text, segs, rv$codebook))
+      shiny::HTML(hstat_code_highlight_html(d$text, hstat_seg_for_doc(segs(), d$doc_id),
+                                            rv$codebook))
     })
 
     # selection JS
@@ -2107,7 +2247,7 @@ mod_coding_server <- function(id, values) {
       if (nrow(rv$codebook) == before) {
         shiny::showNotification(
           if (nzchar(parent))
-            trf("Le code « %s » existe déjà sous ce parent. Sous un autre parent, il serait accepte.", lab)
+            trf("Le code « %s » existe déjà sous ce parent. Sous un autre parent, il serait accepté.", lab)
           else trf("Le code « %s » existe déjà à la racine.", lab),
           type = "warning", duration = 6)
       } else {
@@ -2136,7 +2276,7 @@ mod_coding_server <- function(id, values) {
       rv$segments <- hstat_seg_drop_code(rv$segments, cid)
       rv$codebook <- hstat_code_remove(rv$codebook, cid)
       shiny::showNotification(
-        trf("Code « %s » supprime (%d étiquette(s) retirée(s)).", lab, n),
+        trf("Code « %s » supprimé (%d étiquette(s) retirée(s)).", lab, n),
         type = "message", duration = 5)
     })
 
@@ -2152,7 +2292,7 @@ mod_coding_server <- function(id, values) {
         document = { d <- docs()
                      if (is.null(d) || !nrow(d)) character(0)
                      else stats::setNames(d$doc_id, substr(d$text, 1, 70)) },
-        segment = { s <- rv$segments
+        segment = { s <- segs()
                     if (is.null(s) || !nrow(s)) character(0)
                     else stats::setNames(s$seg_id, substr(s$text, 1, 70)) },
         character(0))
@@ -2243,6 +2383,11 @@ mod_coding_server <- function(id, values) {
       m <- memos_vus()
       shiny::req(length(i), i <= nrow(m))
       rv$memos <- hstat_memo_remove(rv$memos, m$memo_id[i])
+      # Le memo d'un code vit aussi dans le livre de codes, d'ou il reviendrait.
+      k <- match(m$cible_id[i], rv$codebook$code_id)
+      if (identical(m$cible_type[i], "code") && !is.na(k) &&
+          identical(trimws(rv$codebook$memo[k]), trimws(m$texte[i])))
+        rv$codebook <- hstat_code_update(rv$codebook, m$cible_id[i], memo = "")
       shiny::showNotification("Mémo supprimé.", type = "message", duration = 3)
     })
 
@@ -2252,7 +2397,7 @@ mod_coding_server <- function(id, values) {
         return(shiny::tags$small(style = "color:#5f6b7a;",
           shiny::icon("circle-info"), " Aucun mémo pour l'instant."))
       shiny::div(style = "font-size:12px;color:#566573;",
-        shiny::tags$b("Mémos enregistres"), shiny::br(),
+        shiny::tags$b("Mémos enregistrés"), shiny::br(),
         shiny::HTML(paste(sprintf("%s : %d", r$Cible, r$Memos), collapse = "<br>")))
     })
 
@@ -2267,7 +2412,7 @@ mod_coding_server <- function(id, values) {
         return(shiny::div(style = "color:#5f6b7a;font-size:13px;font-style:italic;",
           "Aucun code pour l'instant. Créez-en un ci-dessus, ou laissez ",
           "l'assistant IA vous en proposer."))
-      cnt <- hstat_code_counts(cb, rv$segments)
+      cnt <- hstat_code_counts(cb, segs())
       # Les codes sont affiches dans l'ORDRE DE L'ARBRE, chaque enfant sous son
       # parent et decale : c'est la seule facon de lire une hierarchie.
       arbre <- hstat_code_tree(cb)
@@ -2327,9 +2472,18 @@ mod_coding_server <- function(id, values) {
       rv$codebook <- hstat_code_update(rv$codebook, input$move_code,
                                        parent_id = input$move_to %||% "")
       apres <- rv$codebook$parent_id[rv$codebook$code_id == input$move_code]
-      if (identical(avant, apres) && !identical(avant, input$move_to %||% ""))
+      cible <- input$move_to %||% ""
+      if (identical(avant, apres) && !identical(avant, cible) &&
+          hstat_code_homonyme(rv$codebook, input$move_code, cible)) {
+        lab <- hstat_code_label(rv$codebook, input$move_code)
         shiny::showNotification(
-          paste("Déplacement refuse : un code ne peut pas devenir enfant de",
+          if (nzchar(cible))
+            trf("Le code « %s » existe déjà sous ce parent. Sous un autre parent, il serait accepté.", lab)
+          else trf("Le code « %s » existe déjà à la racine.", lab),
+          type = "warning", duration = 8)
+      } else if (identical(avant, apres) && !identical(avant, cible))
+        shiny::showNotification(
+          paste("Déplacement refusé : un code ne peut pas devenir enfant de",
                 "lui-même ni d'un de ses propres sous-codes — sa branche se",
                 "détacherait de l'arbre."),
           type = "warning", duration = 8)
@@ -2344,6 +2498,11 @@ mod_coding_server <- function(id, values) {
       code <- as.character(ev$code)
       if (length(code) != 1L || !(code %in% rv$codebook$code_id)) return()
       d <- cur_doc()
+      if (!is.null(ev$doc) && !identical(as.character(ev$doc), cle_doc())) {
+        rv$sel <- NULL
+        shiny::showNotification("Sélection vide : sélectionnez d'abord un passage.",
+                                type = "warning", duration = 4); return()
+      }
       st <- suppressWarnings(as.numeric(ev$start)); en <- suppressWarnings(as.numeric(ev$end))
       if (length(st) != 1L || length(en) != 1L) return()
       nc <- nchar(d$text)
@@ -2362,16 +2521,16 @@ mod_coding_server <- function(id, values) {
       # plutot que d'etiqueter le mauvais passage.
       js_txt <- if (is.null(ev$text)) "" else as.character(ev$text)[1]
       if (nzchar(js_txt) && !identical(txt, js_txt)) {
-        pos <- hstat_code_locate_quote(d$text, js_txt)
+        pos <- hstat_code_locate_quote(d$text, js_txt, pres = st)
         if (!is.null(pos)) {
           st <- pos[["start"]]; en <- pos[["end"]]
           txt <- substr(d$text, st + 1, en)
         }
       }
-      before <- nrow(rv$segments)
-      rv$segments <- hstat_seg_add(rv$segments, d$doc_id, code, st, en, txt)
+      pose <- .poser(data.frame(doc_id = d$doc_id, code_id = code, start = st, end = en,
+                                text = txt, source = "manuel", stringsAsFactors = FALSE))
       rv$sel <- NULL
-      if (nrow(rv$segments) == before)
+      if (!pose)
         shiny::showNotification("Ce passage porte déjà ce code.",
                                 type = "warning", duration = 3)
       else
@@ -2384,7 +2543,7 @@ mod_coding_server <- function(id, values) {
     # etiquettes du document
     output$doc_segments <- shiny::renderUI({
       d <- cur_doc()
-      s <- hstat_seg_for_doc(rv$segments, d$doc_id)
+      s <- hstat_seg_for_doc(segs(), d$doc_id)
       if (nrow(s) == 0)
         return(shiny::div(style = "color:#5f6b7a;font-size:13px;font-style:italic;",
                           "Aucune étiquette sur cette réponse."))
@@ -2420,7 +2579,7 @@ mod_coding_server <- function(id, values) {
     output$progress_box <- shiny::renderUI({
       dd <- docs()
       n_doc <- nrow(dd)
-      n_coded <- length(unique(rv$segments$doc_id))
+      n_coded <- length(unique(segs()$doc_id))
       pct <- if (n_doc > 0) round(100 * n_coded / n_doc) else 0
       shiny::div(style = "font-size:12px;",
         shiny::tags$b(shiny::icon("chart-simple"), " Avancement du codage"),
@@ -2428,25 +2587,25 @@ mod_coding_server <- function(id, values) {
           shiny::div(style = sprintf("background:#27ae60;height:100%%;width:%d%%;", pct))),
         trf("%d / %d réponses codées (%d%%)", n_coded, n_doc, pct),
         shiny::br(),
-        trf("%d étiquette(s), %d code(s)", nrow(rv$segments), nrow(rv$codebook)))
+        trf("%d étiquette(s), %d code(s)", nrow(segs()), nrow(rv$codebook)))
     })
 
     # RECUPERATION
     output$qry_a_ui <- shiny::renderUI({
       cb <- rv$codebook
       shiny::selectInput(ns("qry_a"), "Ensemble A",
-        choices = stats::setNames(cb$code_id, cb$label),
+        choices = stats::setNames(cb$code_id, hstat_code_nom(cb, cb$code_id)),
         selected = cb$code_id[1], multiple = TRUE, width = "100%")
     })
     output$qry_b_ui <- shiny::renderUI({
       cb <- rv$codebook
       shiny::selectInput(ns("qry_b"), "Ensemble B",
-        choices = stats::setNames(cb$code_id, cb$label),
+        choices = stats::setNames(cb$code_id, hstat_code_nom(cb, cb$code_id)),
         selected = cb$code_id[min(2L, nrow(cb))], multiple = TRUE, width = "100%")
     })
 
     qry_res <- shiny::reactive({
-      hstat_code_query(rv$segments, rv$codebook, docs(),
+      hstat_code_query(segs(), rv$codebook, docs(),
                        codes_a = input$qry_a, codes_b = input$qry_b,
                        operateur = input$qry_op %||% "et",
                        portee = input$qry_portee %||% "document",
@@ -2535,13 +2694,13 @@ mod_coding_server <- function(id, values) {
 
     output$dl_kwic_csv <- shiny::downloadHandler(
       filename = function() sprintf("hstat_concordancier_%s.csv", format(Sys.Date(), "%Y%m%d")),
-      content = function(file)
-        hstat_ecrire_csv(kwic_df(), file, row.names = FALSE, fileEncoding = "UTF-8"))
+      content = hstat_contenu_sur(function(file)
+        hstat_ecrire_csv(kwic_df(), file, row.names = FALSE, fileEncoding = "UTF-8")))
 
     # portrait du document
     output$cl_doc_ui <- shiny::renderUI({
       dd <- docs()
-      s <- rv$segments
+      s <- segs()
       # On ne propose que les documents REELLEMENT codes : offrir les autres
       # menerait a un graphique vide sans que l'utilisateur sache pourquoi.
       ids <- if (nrow(s)) intersect(dd$doc_id, unique(s$doc_id)) else character(0)
@@ -2556,7 +2715,7 @@ mod_coding_server <- function(id, values) {
 
     cl_df <- shiny::reactive({
       shiny::req(input$cl_doc)
-      hstat_code_codeline(rv$segments, rv$codebook, docs(), input$cl_doc)
+      hstat_code_codeline(segs(), rv$codebook, docs(), input$cl_doc)
     })
 
     output$cl_note <- shiny::renderUI({
@@ -2588,7 +2747,7 @@ mod_coding_server <- function(id, values) {
 
     # accord inter-codeurs
     codeurs <- shiny::reactive({
-      s <- rv$segments
+      s <- segs()
       if (!nrow(s)) return(character(0))
       sort(unique(s$source[!is.na(s$source) & nzchar(s$source)]))
     })
@@ -2598,10 +2757,8 @@ mod_coding_server <- function(id, values) {
       if (length(cs) < 2)
         return(shiny::div(class = "callout callout-warning", style = "padding:8px 12px;",
           shiny::icon("info-circle"),
-          " L'accord se mesure entre DEUX codeurs. Un seul jeu de codages est",
-          " présent pour l'instant (origine : ",
-          paste(cs, collapse = ", "), "). Importez le codage d'une autre",
-          " personne, ou comparez un codage manuel à un codage automatique."))
+          trf(" L'accord se mesure entre deux origines de codage. Origine présente pour l'instant : %s. Comparez par exemple votre codage manuel à un pré-codage automatique ; recharger le projet d'une autre personne remplacerait le vôtre.",
+              if (length(cs)) paste(cs, collapse = ", ") else "-")))
       shiny::selectInput(ns("acc_a"), "Codeur A", choices = cs, selected = cs[1])
     })
     output$acc_b_ui <- shiny::renderUI({
@@ -2612,7 +2769,7 @@ mod_coding_server <- function(id, values) {
 
     acc_res <- shiny::reactive({
       shiny::req(input$acc_a, input$acc_b)
-      hstat_code_accord(rv$segments, rv$codebook, input$acc_a, input$acc_b)
+      hstat_code_accord(segs(), rv$codebook, input$acc_a, input$acc_b)
     })
 
     output$acc_resume <- shiny::renderUI({
@@ -2656,7 +2813,7 @@ mod_coding_server <- function(id, values) {
     output$ret_codes_ui <- shiny::renderUI({
       cb <- rv$codebook
       shiny::selectInput(ns("ret_codes"), "Codes à afficher",
-        choices = stats::setNames(cb$code_id, cb$label),
+        choices = stats::setNames(cb$code_id, hstat_code_nom(cb, cb$code_id)),
         selected = cb$code_id, multiple = TRUE, width = "100%")
     })
     output$ret_var_ui <- shiny::renderUI({
@@ -2673,7 +2830,7 @@ mod_coding_server <- function(id, values) {
     })
 
     ret_df <- shiny::reactive({
-      hstat_code_retrieve(rv$segments, rv$codebook, docs(),
+      hstat_code_retrieve(segs(), rv$codebook, docs(),
                           code_ids = input$ret_codes, profile = profile(),
                           filter_var = input$ret_var, filter_levels = input$ret_lvl,
                           search = input$ret_search)
@@ -2681,14 +2838,14 @@ mod_coding_server <- function(id, values) {
 
     output$ret_note <- shiny::renderUI({
       n <- nrow(ret_df())
-      if (nrow(rv$segments) == 0)
+      if (nrow(segs()) == 0)
         return(shiny::div(class = "callout callout-warning",
           shiny::icon("info-circle"),
           " Aucun codage pour l'instant : commencez par étiqueter des passages ci-dessus."))
       shiny::div(class = "callout callout-info", style = "padding:8px 12px;",
         shiny::icon("quote-left"),
         trf(" %d extrait(s) correspondant à la sélection, sur %d étiquette(s) au total.",
-                n, nrow(rv$segments)))
+                n, nrow(segs())))
     })
 
     output$ret_table <- DT::renderDT({
@@ -2722,7 +2879,7 @@ mod_coding_server <- function(id, values) {
     })
 
     mat_raw <- shiny::reactive({
-      hstat_code_matrix(rv$segments, rv$codebook, profile(), input$mat_var,
+      hstat_code_matrix(segs(), rv$codebook, profile(), input$mat_var,
                         count = input$mat_count %||% "segments")
     })
 
@@ -2733,17 +2890,18 @@ mod_coding_server <- function(id, values) {
       if (is.null(m)) return(NULL)
       disp <- input$mat_disp %||% "n"
       if (identical(disp, "n") || ncol(m) < 3) return(m)
-      num <- setdiff(names(m), c("Code", "Total"))
+      # Par position : une modalite peut s'appeler « Code » ou « Total ».
+      tot <- ncol(m); num <- seq_len(tot)[-c(1, tot)]
       x <- as.matrix(m[, num, drop = FALSE])
       out <- m
       if (identical(disp, "col")) {
         cs <- colSums(x); cs[cs == 0] <- 1
         out[, num] <- round(100 * sweep(x, 2, cs, "/"), 1)
-        out$Total <- round(100 * rowSums(x) / max(1, sum(x)), 1)
+        out[[tot]] <- round(100 * rowSums(x) / max(1, sum(x)), 1)
       } else {
         rs <- rowSums(x); rs[rs == 0] <- 1
         out[, num] <- round(100 * sweep(x, 1, rs, "/"), 1)
-        out$Total <- 100
+        out[[tot]] <- ifelse(rowSums(x) > 0, 100, 0)
       }
       out
     })
@@ -2760,11 +2918,11 @@ mod_coding_server <- function(id, values) {
       m <- mat_raw()
       shiny::validate(shiny::need(!is.null(m) && nrow(m) > 0 && ncol(m) >= 2,
         "Aucune donnée à représenter."))
-      num <- setdiff(names(m), c("Code", "Total"))
+      num <- names(m)[-c(1, ncol(m))]
       shiny::validate(shiny::need(length(num) >= 1, "Aucune donnée à représenter."))
       long <- do.call(rbind, lapply(num, function(v)
         data.frame(Code = m$Code, Modalite = v, n = m[[v]], stringsAsFactors = FALSE)))
-      long$Code <- factor(long$Code, levels = rev(m$Code[order(m$Total)]))
+      long$Code <- factor(long$Code, levels = rev(m$Code[order(m[[ncol(m)]])]))
       ggplot2::ggplot(long, ggplot2::aes(x = .data$Modalite, y = .data$Code,
                                          fill = .data$n)) +
         ggplot2::geom_tile(colour = "white", linewidth = 0.6) +
@@ -2793,13 +2951,13 @@ mod_coding_server <- function(id, values) {
       cb <- rv$codebook
       if (nrow(cb) == 0) return(NULL)
       shiny::selectInput(ns("cloud_codes"), "Codes retenus (corpus code)",
-        choices = stats::setNames(cb$code_id, cb$label),
+        choices = stats::setNames(cb$code_id, hstat_code_nom(cb, cb$code_id)),
         selected = cb$code_id, multiple = TRUE)
     })
 
     cloud_texts <- shiny::reactive({
       if (identical(input$cloud_src, "coded")) {
-        s <- rv$segments
+        s <- segs()
         if (!is.null(input$cloud_codes) && length(input$cloud_codes))
           s <- s[s$code_id %in% input$cloud_codes, , drop = FALSE]
         s$text
@@ -2845,7 +3003,7 @@ mod_coding_server <- function(id, values) {
 
     # CARTE CONCEPTUELLE
     cooc <- shiny::reactive({
-      hstat_code_cooccurrence(rv$segments, rv$codebook,
+      hstat_code_cooccurrence(segs(), rv$codebook,
                               mode = input$map_mode %||% "document")
     })
 
@@ -2854,7 +3012,7 @@ mod_coding_server <- function(id, values) {
       shiny::validate(shiny::need(!is.null(m) && nrow(m) >= 2,
         "Il faut au moins deux codes pour construire une carte conceptuelle."))
       p <- hstat_code_map_plot(m, rv$codebook,
-                               hstat_code_counts(rv$codebook, rv$segments),
+                               hstat_code_counts(rv$codebook, segs()),
                                min_weight = input$map_min %||% 1,
                                label_size = hstat_lbl_pt2gg(input$map_lbl, 12),
                                mode_label = input$map_mode %||% "document")
@@ -2965,9 +3123,9 @@ mod_coding_server <- function(id, values) {
                         raw = substr(res$text, 1, 1500))
           shiny::showNotification(rv$ai$msg, type = "error", duration = 10); return()
         }
-        .push_codebook(cb, if (identical(o$engine, "claude")) "API Claude"
-                           else trf("Modèle local%s",
-                                        if (!is.null(res$model)) paste0(" (", res$model, ")") else ""))
+        mdl <- if (!is.null(res$model) && nzchar(res$model)) paste0(" (", res$model, ")") else ""
+        .push_codebook(cb, if (identical(o$engine, "local")) trf("Modèle local%s", mdl)
+                           else paste0(tr(hstat_ai_fournisseur(o$engine)$label), mdl))
       })
     })
 
@@ -2984,7 +3142,7 @@ mod_coding_server <- function(id, values) {
       rv$next_color <- hstat_code_next_color(rv$codebook)
       updateColourInput(session, "new_color", value = rv$next_color)
       rv$ai <- list(ok = TRUE,
-                    msg = trf("%s : %d code(s) ajoute(s) sur %d proposition(s).",
+                    msg = trf("%s : %d code(s) ajouté(s) sur %d proposition(s).",
                                   source_label, added, nrow(cb)),
                     table = cb)
       shiny::showNotification(rv$ai$msg, type = "message", duration = 7)
@@ -3021,43 +3179,36 @@ mod_coding_server <- function(id, values) {
           rv$ai <- list(ok = FALSE, msg = res$error)
           shiny::showNotification(res$error, type = "error", duration = 12); return()
         }
-        segs <- hstat_ai_parse_autocode(hstat_ai_extract_json(res$text), sub, rv$codebook)
-        if (is.null(segs) || nrow(segs) == 0) {
+        prop <- hstat_ai_parse_autocode(hstat_ai_extract_json(res$text), sub, rv$codebook)
+        if (is.null(prop) || nrow(prop) == 0) {
           rv$ai <- list(ok = FALSE,
-                        msg = paste0("Aucun codage exploitable n'a pu être localise dans le ",
-                                     "texte. Les extraits cites par le modèle doivent être ",
+                        msg = paste0("Aucun codage exploitable n'a pu être localisé dans le ",
+                                     "texte. Les extraits cités par le modèle doivent être ",
                                      "mot pour mot ; un modèle local trop petit les reformule ",
                                      "souvent. Le pré-codage par dictionnaire, lui, ne peut ",
                                      "pas se tromper de passage."),
                         raw = substr(res$text, 1, 1500))
           shiny::showNotification(rv$ai$msg, type = "warning", duration = 10); return()
         }
-        added <- 0L
-        for (i in seq_len(nrow(segs))) {
-          before <- nrow(rv$segments)
-          rv$segments <- hstat_seg_add(rv$segments, segs$doc_id[i], segs$code_id[i],
-                                       segs$start[i], segs$end[i], segs$text[i],
-                                       source = "IA")
-          if (nrow(rv$segments) > before) added <- added + 1L
-        }
-        miss <- attr(segs, "non_localises")
+        added <- .poser(prop)
+        miss <- attr(prop, "non_localises")
         rv$ai <- list(ok = TRUE,
-                      msg = sprintf(
+                      msg = trf(
                         "%d étiquette(s) ajoutée(s) sur %d réponse(s) analysée(s).%s",
                         added, nrow(sub),
                         if (!is.null(miss) && miss > 0)
                           trf(" %d proposition(s) écartée(s) : extrait introuvable dans le texte.", miss)
                         else ""),
                       table = data.frame(
-                        Reponse = segs$doc_id,
-                        Code = hstat_code_label(rv$codebook, segs$code_id),
-                        Extrait = segs$text, stringsAsFactors = FALSE))
+                        Reponse = prop$doc_id,
+                        Code = hstat_code_nom(rv$codebook, prop$code_id),
+                        Extrait = prop$text, stringsAsFactors = FALSE))
         shiny::showNotification(rv$ai$msg, type = "message", duration = 8)
       })
     })
 
     shiny::observeEvent(input$ai_drop, {
-      auto <- rv$segments$source %in% c("IA", "auto")
+      auto <- rv$segments$source %in% c("IA", "auto") & rv$segments$question == question()
       n <- sum(auto)
       rv$segments <- rv$segments[!auto, , drop = FALSE]
       shiny::showNotification(trf("%d étiquette(s) posée(s) automatiquement supprimée(s).", n),
@@ -3086,7 +3237,7 @@ mod_coding_server <- function(id, values) {
       # Les colonnes techniques du contrat interne deviennent des intitules
       # lisibles a l'ecran.
       names(tb) <- vapply(names(tb), function(n) switch(
-        n, label = "Code", memo = "Définition", keywords = "Mots-cles", n),
+        n, label = "Code", memo = "Définition", keywords = "Mots-clés", n),
         character(1))
       DT::datatable(tb, rownames = FALSE,
                     options = list(pageLength = 10, scrollX = TRUE, dom = "tip"))
@@ -3096,7 +3247,7 @@ mod_coding_server <- function(id, values) {
     output$dict_code_ui <- shiny::renderUI({
       cb <- rv$codebook
       shiny::selectInput(ns("dict_code"), "Code",
-        choices = if (nrow(cb)) stats::setNames(cb$code_id, cb$label) else character(0),
+        choices = if (nrow(cb)) stats::setNames(cb$code_id, hstat_code_nom(cb, cb$code_id)) else character(0),
         selected = hstat_garder_choix(shiny::isolate(input$dict_code), cb$code_id))
     })
 
@@ -3112,7 +3263,7 @@ mod_coding_server <- function(id, values) {
       kw <- paste(unique(trimws(strsplit(kw, "[;,\n]")[[1]])), collapse = "; ")
       rv$codebook <- hstat_code_update(rv$codebook, input$dict_code, keywords = kw)
       shiny::showNotification(
-        trf("Mots-clés enregistres pour « %s ».",
+        trf("Mots-clés enregistrés pour « %s ».",
                 hstat_code_label(rv$codebook, input$dict_code)),
         type = "message", duration = 4)
     })
@@ -3127,27 +3278,20 @@ mod_coding_server <- function(id, values) {
         return(invisible(NULL))
       }
       shiny::withProgress(message = "Application du dictionnaire...", value = 0.5, {
-        segs <- hstat_code_lexical_apply(dd, rv$codebook,
+        prop <- hstat_code_lexical_apply(dd, rv$codebook,
                                          scope = input$dict_scope %||% "phrase")
-        added <- 0L
-        for (i in seq_len(nrow(segs))) {
-          before <- nrow(rv$segments)
-          rv$segments <- hstat_seg_add(rv$segments, segs$doc_id[i], segs$code_id[i],
-                                       segs$start[i], segs$end[i], segs$text[i],
-                                       source = "auto")
-          if (nrow(rv$segments) > before) added <- added + 1L
-        }
-        sans <- attr(segs, "codes_sans_mots_cles")
+        added <- .poser(prop)
+        sans <- attr(prop, "codes_sans_mots_cles")
         rv$ai <- list(
           ok = TRUE,
           msg = trf("%s : %d étiquette(s) posée(s) sur %d réponse(s) analysée(s) (tout le corpus).%s",
                         source_label, added, nrow(dd),
                         if (!is.null(sans) && sans > 0)
                           trf(" %d code(s) sans mots-clés ont été ignoré(s).", sans) else ""),
-          table = if (nrow(segs)) utils::head(data.frame(
-            Reponse = segs$doc_id,
-            Code = hstat_code_label(rv$codebook, segs$code_id),
-            Extrait = segs$text, stringsAsFactors = FALSE), 200) else NULL)
+          table = if (nrow(prop)) utils::head(data.frame(
+            Reponse = prop$doc_id,
+            Code = hstat_code_nom(rv$codebook, prop$code_id),
+            Extrait = prop$text, stringsAsFactors = FALSE), 200) else NULL)
         shiny::showNotification(rv$ai$msg, type = "message", duration = 8)
       })
     }
@@ -3158,9 +3302,9 @@ mod_coding_server <- function(id, values) {
       cb <- rv$codebook
       shiny::validate(shiny::need(nrow(cb) > 0,
         "Aucun code : créez-en à la main, ou faites-en proposer par l'assistant."))
-      cnt <- hstat_code_counts(cb, rv$segments)
+      cnt <- hstat_code_counts(cb, segs())
       DT::datatable(
-        data.frame(Code = cb$label,
+        data.frame(Code = hstat_code_nom(cb, cb$code_id),
                    `Mots-cles` = ifelse(nzchar(trimws(cb$keywords)), cb$keywords, "-"),
                    Segments = cnt$n_seg,
                    Definition = ifelse(nzchar(cb$memo), cb$memo, "-"),
@@ -3174,16 +3318,16 @@ mod_coding_server <- function(id, values) {
       content = function(file) {
         sheets <- list(
           "Livre de codes" = if (nrow(rv$codebook))
-            hstat_code_counts(rv$codebook, rv$segments) else
+            hstat_code_counts(rv$codebook, segs()) else
             data.frame(Note = "Livre de codes vide"),
           "Segments codes" = {
-            r <- hstat_code_retrieve(rv$segments, rv$codebook, docs(),
+            r <- hstat_code_retrieve(segs(), rv$codebook, docs(),
                                      profile = profile())
             r$.seg_id <- NULL
             if (nrow(r)) r else data.frame(Note = "Aucun segment code")
           },
           "Matrice croisement" = {
-            m <- hstat_code_matrix(rv$segments, rv$codebook, profile(), input$mat_var,
+            m <- hstat_code_matrix(segs(), rv$codebook, profile(), input$mat_var,
                                    count = input$mat_count %||% "segments")
             if (is.null(m)) data.frame(Note = "Aucun code") else m
           },
@@ -3200,13 +3344,17 @@ mod_coding_server <- function(id, values) {
       content = function(file)
         saveRDS(list(hstat = "codage", version = hstat_version(),
                      doc_var = input$doc_var,
-                     codebook = rv$codebook, segments = rv$segments), file))
+                     codebook = rv$codebook, segments = rv$segments,
+                     memos = rv$memos), file))
 
     shiny::observeEvent(input$up_project, {
       f <- input$up_project
       shiny::req(f)
-      # Le projet passe par la porte commune des .rds (R/utils.R) : sous
-      # R < 4.4.0, lire un .rds televerse peut executer du code qu'il contient.
+      if (is.null(values$data)) {
+        shiny::showNotification("Chargez d'abord un jeu de données dans l'onglet Chargement.",
+                                type = "warning", duration = 6); return()
+      }
+      # La porte commune des .rds (R/utils.R) n'en laisse passer que des donnees.
       obj <- tryCatch(hstat_lire_rds(f$datapath), error = function(e) e)
       if (inherits(obj, "hstat_refus")) {
         shiny::showNotification(hstat_err_fr(obj), type = "error", duration = 15)
@@ -3217,15 +3365,16 @@ mod_coding_server <- function(id, values) {
         shiny::showNotification("Ce fichier n'est pas un projet de codage HStat.",
                                 type = "error", duration = 6); return()
       }
-      # Un projet enregistre avant l'arrivee du dictionnaire n'a pas la colonne
-      # `keywords`.
-      rv$codebook <- hstat_code_migrate_codebook(obj$codebook)
-      rv$segments <- obj$segments
+      pj <- hstat_code_projet_lire(obj, names(values$data), question())
+      # Un projet sans memos (ancien fichier) n'efface pas ceux de la session.
+      if (!is.null(pj$memos)) rv$memos <- pj$memos
+      rv$codebook <- pj$codebook
+      rv$segments <- pj$segments
       rv$next_color <- hstat_code_next_color(rv$codebook)
-      if (!is.null(obj$doc_var) && obj$doc_var %in% names(get_data()))
-        shiny::updateSelectInput(session, "doc_var", selected = obj$doc_var)
+      if (nzchar(pj$question) && !identical(pj$question, question()))
+        shiny::updateSelectInput(session, "doc_var", selected = pj$question)
       shiny::showNotification(
-        trf("Projet recharge : %d code(s), %d étiquette(s).",
+        trf("Projet rechargé : %d code(s), %d étiquette(s).",
                 nrow(rv$codebook), nrow(rv$segments)),
         type = "message", duration = 6)
     })
