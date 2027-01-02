@@ -14672,3 +14672,44 @@ adresse web ou de courriel. La figure entière tombait.
   écrit le reste tel quel.
 - **Le test compte les lectures d'image**, avec ggtext nu pour témoin, et trace
   treize noms qui faisaient tomber la figure. Vérifié sous ggplot2 3.4 et 4.0.
+- **Un caractère déjà échappé devient son entité** (1.97.2) : « Prix \$ HT »
+  affichait « Prix &#36; HT », la barre oblique échappant l'entité posée après
+  elle ; et « \\[a](b) » redevenait un lien, sur lequel gridtext lève.
+- **Une balise se lit en entier** (1.97.2), `style` pour seul attribut.
+  `<p><b:img src=…>` commençait comme une balise permise, et le lecteur HTML y
+  voyait une image : le filtre de 1.97.1 se contournait. Un titre qui commence
+  par une tabulation (bloc de code) ne fait plus tomber la figure. Vérifié sur
+  plus de 4 000 textes hostiles tirés au hasard : aucune image lue, aucune erreur.
+
+### Revue du module qualitatif (1.97.2)
+
+- **Les libellés d'une échelle restent ceux du fichier** : « jamais, souvent »
+  prenait les majuscules de l'échelle type, et l'analyse ne trouvait plus rien.
+- **La médiane ordinale est une modalité**, la plus basse de deux quand
+  l'effectif est pair ; entre deux rangs, l'analyse s'arrêtait.
+- **Chaque groupe de l'adéquation stratifiée porte toutes les modalités de Y** :
+  une modalité absente compte zéro. Un groupe 10/10/0 sortait « compatible »
+  avec trois parts égales.
+- **Une paire se juge sur ses deux effectifs et leurs proportions attendues**,
+  comme `hstat_chi2_comparaisons()` : 58 contre 42 sortait significatif sous un
+  test global qui ne l'était pas.
+- **La p Monte-Carlo tire par modalité** (`rmultinom`), pas individu par
+  individu : 16 s et 2 Go pour 20 000 lignes. Au-delà de
+  `HSTAT_Q_MODALITES_MAX` modalités, refus nommé ; l'énumération exacte s'arrête
+  à `HSTAT_Q_EXACT_MAX` compositions.
+- **Le lexique de sentiment suit la racinisation**, cochée par défaut : il ne
+  rencontrait presque plus aucun mot.
+- **Le module lit le jeu de travail** (filtré, sinon nettoyé), comme les autres :
+  il restait sur `values$data`, et ignorait lignes supprimées, imputations et
+  filtres.
+- **Les items de Likert partagent une échelle**, lue sur tous : celle du premier
+  faisait perdre les réponses aux niveaux qu'il ne portait pas.
+- **L'ordre lu se dit, et la seconde variable d'une corrélation a le sien** :
+  « gros < moyenne < petit », l'ordre alphabétique, inversait le rhô sans un mot.
+  Une réponse hors de l'ordre déclaré est comptée.
+- **Une ligne de recodage se rapproche des modalités connues**
+  (`hstat_q_recode_lignes()`) : coupée au premier « = », « a=b » recodait « a ».
+  « Oui » et « Oui » suivi d'un espace y sont deux modalités.
+- **OR et RR s'interprètent sur les valeurs complètes**, seul le tableau est
+  arrondi ; et une modalité « Autres » n'est plus confondue avec le reste.
+- **Un ordre de niveaux saisi** reste quand on change l'autre variable.

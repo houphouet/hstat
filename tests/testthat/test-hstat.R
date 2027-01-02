@@ -15073,7 +15073,11 @@ test_that("un titre d'axe ou un nom de colonne ne charge aucune image", {
     lus$n
   }
   textes <- c(sprintf("<img src='%s' width='20'/>", img), sprintf("a <IMG SRC='%s' width='20'/>", img),
-              sprintf("![x](%s)", img), sprintf("![x][y]\n\n[y]: %s", img))
+              sprintf("![x](%s)", img), sprintf("![x][y]\n\n[y]: %s", img),
+              # Un prefixe d'espace de noms commence comme une balise permise
+              sprintf("<p><b:img src='%s' width='20' height='20'>", img),
+              sprintf("<p>\n<span:img src='%s' width='20' height='20'/>", img),
+              sprintf("<p><p:IMG src='%s' width='20' height='20'></p>", img))
   # Temoin : ggtext seul lit bien l'image, sinon le compte ne prouverait rien
   expect_gt(figure(textes[1], el = ggtext::element_markdown()), 0L)
   for (txt in textes) for (el in list(hstat_axe_titre(), hstat_axe_titre(retour = FALSE),
@@ -15082,11 +15086,22 @@ test_that("un titre d'axe ou un nom de colonne ne charge aucune image", {
   # Un nom de colonne que markdown prendrait pour une liste, un titre, un lien :
   # gridtext leve sur ces balises, et la figure tombait
   for (txt in c("1. Quel est votre \u00e2ge ?", "# plants", "- Dose", "> 5 ans", "~5 kg~", "`code`",
-                "a\n---", "http://a.org/x", "www.a.org", "a.b@c.org", "[a](b)", "<div>x</div>", "<2023>"))
+                "a\n---", "http://a.org/x", "www.a.org", "a.b@c.org", "[a](b)", "<div>x</div>", "<2023>", "\tDose", "<p"))
     for (el in list(hstat_axe_titre(), env$element_markdown(size = 12)))
       expect_error(figure(txt, el = el), NA, info = txt)
   expect_error(figure("1. x", el = ggtext::element_markdown()), "supported")
+  # Un caractere deja echappe s'affiche, jamais le code de son entite
+  for (k in c("$", "~", "`", "<", "[")) {
+    g <- .hstat_texte_sans_image(paste0("Prix \\", k, " HT"))
+    expect_identical(g, sprintf("Prix &#%d; HT", utf8ToInt(k)))
+  }
+  expect_error(figure("\\\\[a](b)", el = env$element_markdown(size = 12)), NA)
+  expect_identical(.hstat_texte_sans_image(c(NA, "a")), c(NA, "a"))
+  expect_identical(.hstat_texte_sans_image(character(0)), character(0))
   # Le markdown voulu passe toujours
+  for (b in c("<b>g</b>", "<br/>", "<span style='color:red'>r</span>", "<span style=\"color:red\">r</span>"))
+    expect_identical(.hstat_texte_sans_image(b), b)
+  expect_identical(.hstat_texte_sans_image("<b onclick='x'>"), "&lt;b onclick='x'>")
   expect_identical(.hstat_texte_sans_image("a **g** R<sup>2</sup><br>n"), "a **g** R<sup>2</sup><br>n")
   skip_if_not_installed("markdown")
   rendu <- as.character(markdown::markdownToHTML(text = .hstat_texte_sans_image("**gras** et *ital*"),
@@ -31208,5 +31223,146 @@ test_that("Analyses qualitatives : le panneau renomme et redimensionne le graphi
     poser(lib_id("Modalite", "Oui"), "Traité")
     session$setInputs(sty_lib_reset = 1)
     expect_setequal(axe(current_plot()), c("Oui", "Non"))
+  })
+})
+
+test_that("qualitatif : medianes, libelles, adequation par groupe, sentiment et palette", {
+  # Mediane entre deux niveaux, variable constante, echelle en minuscules
+  r <- hstat_q_ordinal_univariate(rep(c("Jamais", "Rarement"), each = 2), "v")
+  expect_identical(r$metrics$Valeur[r$metrics$Metrique == "M\u00e9diane"], "Jamais (niv. 1)")
+  expect_true(hstat_q_ordinal_univariate(rep("Jamais", 6), "v")$ok)
+  expect_identical(hstat_q_ordinal_levels(c("toujours", "jamais", "souvent")), c("jamais", "souvent", "toujours"))
+  expect_identical(hstat_q_ordinal_univariate(c("jamais", "souvent", "toujours"), "v")$ranks, 1:3)
+  co <- hstat_q_ordinal_compare(rep(1, 10), 1:10, second_ordinal = TRUE)
+  expect_false(co$ok); expect_match(co$notes, "non calculable")
+
+  # Une modalite absente d'un groupe compte zero dans ce groupe
+  y <- c(rep(c("A", "B"), each = 10), rep(c("A", "B", "C"), c(5, 5, 20)))
+  s <- hstat_q_gof_stratified(y, rep(c("g1", "g2"), c(20, 30)))$tables[["Synth\u00e8se par groupe (X)"]]
+  expect_equal(s$Khi2[1], unname(stats::chisq.test(c(10, 10, 0))$statistic))
+  expect_equal(s$ddl[1], 2)
+  expect_false(hstat_q_gof_stratified(rep(y, 5), seq_len(250))$ok)
+  expect_false(hstat_q_gof_analysis(seq_len(500))$ok)
+
+  # Une paire : ses deux effectifs, contre leurs proportions attendues
+  nom <- "Post-hoc : comparaisons par paires"
+  ph <- hstat_q_gof_analysis(rep(c("A", "B"), c(58, 42)))$tables[[nom]]
+  expect_equal(ph$p_brute, stats::chisq.test(c(58, 42))$p.value, tolerance = 1e-5)
+  ph <- hstat_q_gof_analysis(rep(c("A", "B", "C"), c(55, 30, 15)), expected_props = c(.5, .3, .2))$tables[[nom]]
+  expect_equal(ph$Khi2[2], unname(stats::chisq.test(c(55, 15), p = c(.5, .2), rescale.p = TRUE)$statistic), tolerance = 1e-4)
+
+  # Monte-Carlo : la meme p que chisq.test, sans tirer les individus un a un
+  x <- rep(c("A", "B", "C"), c(20, 14, 9))
+  m <- hstat_q_gof_analysis(x)$metrics
+  expect_equal(as.numeric(m$Valeur[m$Metrique == "p-value (Khi-deux Monte-Carlo)"]),
+               stats::chisq.test(c(20, 14, 9), simulate.p.value = TRUE, B = 20000)$p.value, tolerance = 0.25)
+  expect_false(grepl("simulate.p.value", paste(deparse(body(hstat_q_gof_analysis)), collapse = "")))
+
+  # Le lexique suit la racinisation
+  txt <- c("Service excellent et rapide, satisfait", "Produit agr\u00e9able, qualit\u00e9 parfaite",
+           "Prestation horrible, d\u00e9cevante", "Probl\u00e8me technique, insatisfait")
+  ton <- function(stem) hstat_q_text_analysis(txt, stem = stem)$tables[["R\u00e9partition des sentiments"]]$Effectif
+  expect_identical(ton(TRUE), ton(FALSE)); expect_identical(ton(TRUE), c(2L, 0L, 2L))
+
+  # Choix multiples : une case vide, une seule option
+  mc <- hstat_q_multiple_choice(data.frame(a = c(1, 0, NA, 1), b = c(1, 1, 0, 1)), cols = c("a", "b"))
+  expect_equal(unname(as.matrix(mc$tables[["Matrice de co-occurrence"]][, 2:3])), matrix(c(2, 2, 2, 3), 2))
+  expect_true(hstat_q_multiple_choice(data.frame(z = c("A", "A")), sep_col = "z")$ok)
+
+  # Palette personnalisee : d'une couleur a l'autre, quel que soit le nombre de modalites
+  for (k in c(2L, 30L)) {
+    p <- hstat_q_nominal_univariate(rep(sprintf("m%02d", seq_len(k)), 2))$plotfns[[1]]()
+    f <- ggplot2::ggplot_build(hstat_q_apply_palette(p, "custom", "#FFFFFF", "#000000"))$data[[1]]$fill
+    expect_length(unique(f), k); expect_true(all(c("#FFFFFF", "#000000") %in% toupper(f)))
+  }
+})
+
+test_that("qualitatif : type lisible, telechargement avant toute analyse", {
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  v <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  v$data <- data.frame(Poids = seq(1, 50, length.out = 40))
+  shiny::testServer(mod_qualitative_server, args = list(values = v), {
+    session$setInputs(family = "nominal", nom_mode = "uni", nom_var1 = "Poids")
+    expect_match(output$type_hint$html, "background:#2980b9", fixed = TRUE)
+    for (s in c("dl_table", "dl_console")) {
+      f <- output[[s]]
+      expect_true(file.exists(f)); expect_match(paste(readLines(f, warn = FALSE), collapse = " "), "lancez")
+    }
+  })
+})
+
+test_that("qualitatif : Likert, ordre declare, recodage, OR/RR et tables croisees", {
+  # Une seule echelle pour tous les items
+  l <- hstat_q_likert_scale(data.frame(a = c(3, 4, 5, 3, 4), b = c(1, 2, 3, 5, 4)))
+  expect_identical(l$metrics$Valeur[l$metrics$Metrique == "Score total moyen"], 6.8)
+  cst <- suppressMessages(hstat_q_likert_scale(data.frame(a = rep(1, 4), b = rep(1, 4))))
+  expect_false(any(grepl("construit coh\u00e9rent", cst$interpretation)))
+
+  # Une reponse hors de l'ordre se compte, un espace final ne l'ecarte pas
+  o <- hstat_q_ordinal_univariate(c("bas ", "haut", "moyen"), "v", levels_order = c("bas", "haut"))
+  expect_identical(o$ranks, 1:2); expect_match(o$notes, "1 r\u00e9ponse", fixed = TRUE)
+  niv <- rep(c("petit", "moyenne", "gros"), 5)
+  co <- hstat_q_ordinal_compare(rep(1:3, 5), niv, second_ordinal = TRUE, levels_order_y = c("petit", "moyenne", "gros"))
+  expect_match(co$notes, "petit < moyenne < gros", fixed = TRUE)
+  expect_equal(as.numeric(co$metrics$Valeur[co$metrics$Metrique == "Rh\u00f4 de Spearman"]), 1)
+
+  # Une modalite peut porter un « = »
+  lv <- c("<=5", "a", "a=b")
+  expect_identical(unname(hstat_q_recode_lignes("<=5 = bas\na = a\na=b = a=b", lv)), c("bas", "a", "a=b"))
+  expect_identical(unname(hstat_q_recode_lignes("a=z", lv)), c("<=5", "z", "a=b"))
+  # « Oui » et « Oui  » (espace final) sont deux modalites
+  expect_identical(unname(hstat_q_recode_lignes("Oui = A\nOui  = B", c("Oui", "Oui "))), c("A", "B"))
+
+  # OR / RR : « Autres », valeurs completes, modalite sans paire, trop de croisements
+  x <- rep(c("e", "n"), 15); y <- rep(c("Autres", "Oui", "Non"), 10)
+  expect_true(hstat_q_or_rr_analysis(x, y, y_issue = "Autres")$ok)
+  expect_true(hstat_q_or_rr_analysis(x, y, all_pairs = TRUE)$ok)
+  r <- hstat_q_or_rr_analysis(rep(c("e", "n"), each = 20), rep(c("o", "n"), each = 20))
+  expect_true(any(grepl("1681.00", r$interpretation, fixed = TRUE)))
+  expect_false(hstat_q_or_rr_analysis(c(rep(c("e", "n"), 20), "z"), c(rep(c("o", "o", "n", "n"), 10), NA), x_expose = "z")$ok)
+  expect_false(hstat_q_or_rr_analysis(rep(1:60, 5), rep(1:50, 6), all_pairs = TRUE)$ok)
+  expect_false(hstat_q_nominal_bivariate(rep(1:150, 4), rep(1:120, 5))$ok)
+
+  # Une modalite d'effectif nul, et un seul test de Fisher
+  d <- data.frame(x = c("a", "a", "b", "b", "c", "c"), y = rep(c("o", "n"), 3), w = c(2, 3, 4, 2, 0, 0))
+  b <- hstat_q_nominal_bivariate(d$x, d$y, poids = d$w)
+  expect_equal(as.numeric(b$metrics$Valeur[b$metrics$Metrique == "Khi-deux"]),
+               round(unname(suppressWarnings(stats::chisq.test(matrix(c(3, 2, 2, 4), 2), correct = FALSE))$statistic), 3))
+  set.seed(1); u <- sample(letters[1:3], 20, TRUE); v <- sample(LETTERS[1:3], 20, TRUE)
+  f <- hstat_q_nominal_bivariate(u, v)$metrics
+  expect_identical(f$Valeur[f$Metrique == "p-value (Fisher exact)"], hstat_p_txt(stats::fisher.test(table(u, v))$p.value))
+
+  # Une reponse sans terme retenu n'a pas de theme ; le total compte tout
+  th <- hstat_q_text_analysis(c(rep(c("prix cher magasin", "service rapide personnel", "accueil chaleureux equipe",
+                                      "livraison retard colis"), 6), "xyz"), n_topics = 3)
+  expect_true(is.na(th$theme_assignment[25]))
+  m <- hstat_q_list_modalities(data.frame(a = 1:500))
+  expect_equal(m$metrics$Valeur[2], 500); expect_true(any(grepl("200", m$interpretation)))
+})
+
+test_that("qualitatif : jeu de travail, niveaux de tous les items, effectifs gardes", {
+  skip_if_not_installed("shinydashboard")
+  suppressMessages(hstat_installer_replis_ui())
+  d <- data.frame(a = rep(3:5, 5), b = rep(1:5, 3), g = rep(c("u", "v", "w"), 5), Freq = 1:15)
+  v <- do.call(shiny::reactiveValues, hstat_valeurs_initiales())
+  v$data <- d; v$cleanData <- d; v$filteredData <- d[1:9, ]
+  shiny::testServer(mod_qualitative_server, args = list(values = v), {
+    session$setInputs(family = "ordinal", ord_mode = "likert", ord_items = c("a", "b"))
+    expect_match(output$ord_levels_ui$html, "1 ; 2 ; 3 ; 4 ; 5", fixed = TRUE)
+    session$setInputs(ord_mode = "corr", ord_var1 = "a", ord_var2 = "g")
+    expect_match(output$ord_levels_ui$html, "ord_levels_y", fixed = TRUE)
+    session$setInputs(ord_levels = "3;4;5", ord_levels_y = "w;v;u", run = 1)
+    expect_match(result()$notes, "^9 paires.*w < v < u")
+    # Changer l'autre variable n'efface pas un ordre saisi
+    session$setInputs(ord_var1 = "b")
+    expect_match(output$ord_levels_ui$html, 'value="w;v;u"', fixed = TRUE)
+    # « (aucune) » tient apres un filtre, pas apres un nouveau fichier
+    choisi <- function() grepl('value="__aucun__" selected', output$nom_poids_ui$html, fixed = TRUE)
+    expect_false(choisi())
+    session$setInputs(nom_poids = "__aucun__"); v$filteredData <- d[1:6, ]; session$flushReact()
+    expect_true(choisi())
+    v$resetSignal <- v$resetSignal + 1; v$filteredData <- d[1:7, ]; session$flushReact()
+    expect_false(choisi())
   })
 })
