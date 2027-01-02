@@ -6990,7 +6990,8 @@ hstat_filtre_valeurs <- function(x, valeurs, exact = TRUE, casse = FALSE) {
 }
 
 # Lire un .rds venu de l'exterieur
-# LA DESERIALISATION DE R N'EST PAS INOFFENSIVE AVANT R 4.4.0.
+# Avant R 4.4.0, la lecture meme peut executer du code (promesses). Sous toute
+# version, un environnement a liaison active en execute des qu'on y lit une valeur.
 hstat_rds_autorise <- function(version = getRversion())
   version >= "4.4.0" || isTRUE(getOption("hstat.rds.autoriser"))
 
@@ -6998,7 +6999,22 @@ hstat_lire_rds <- function(path, version = getRversion()) {
   if (!hstat_rds_autorise(version))
     stop(hstat_refus(trf("Les fichiers .rds ne sont lus qu'à partir de R 4.4.0 (version installée : %s) : avant cette version, la lecture d'un fichier .rds peut exécuter du code qu'il contient. Exportez vos données en CSV ou en Excel, ou mettez R à jour. Pour une installation personnelle qui ne lit que vos propres fichiers : options(hstat.rds.autoriser = TRUE).",
                          as.character(version))))
-  readRDS(path)
+  hstat_rds_inerte(readRDS(path))
+}
+
+# Ne laisse passer que des donnees (vecteurs et listes), a toute profondeur. Un
+# attribut d'un autre type (pointeur de data.table, formule) est retire.
+hstat_rds_inerte <- function(x) {
+  # typeof() et attributes() ne declenchent ni methode ni liaison active.
+  if (!(typeof(x) %in% c("NULL", "logical", "integer", "double", "complex",
+                         "character", "raw", "list")) || isS4(x))
+    stop(hstat_refus(tr("Ce fichier .rds contient autre chose que des données (code, environnement ou objet R) : il n'est pas lu. Enregistrez un simple tableau, ou exportez-le en CSV ou en Excel.")))
+  at <- attributes(x)
+  if (typeof(x) == "list") x <- lapply(unclass(x), hstat_rds_inerte)
+  if (is.null(at)) return(x)
+  attributes(x) <- lapply(at, function(a)
+    tryCatch(hstat_rds_inerte(a), hstat_refus = function(e) NULL))
+  x
 }
 
 # Lire un classeur Excel venu de l'exterieur.

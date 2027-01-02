@@ -2997,6 +2997,104 @@ test_that("hstat_ai_extract_json tolere le texte et les blocs markdown", {
   expect_null(hstat_ai_extract_json(""))
 })
 
+test_that("atelier de codage : identifiants, homonymes, projet et colonnes homonymes", {
+  cb <- hstat_code_add(hstat_code_add(NULL, "Prix"), "Service")
+  cb <- hstat_code_add(cb, "Qualite", color = "#111111", parent_id = "prix")
+  cb <- hstat_code_add(cb, "Qualite", color = "#222222", parent_id = "service")
+  s <- NULL
+  for (i in 1:3) s <- hstat_seg_add(s, sprintf("D%05d", i), c("qualite", "qualite_2", "prix")[i], 0, 3, "abc")
+  # Un identifiant n'est jamais redonne, ni celui d'une cible de memo
+  s2 <- hstat_seg_add(hstat_seg_remove(s, "s000001"), "D00001", "prix", 0, 3, "abc")
+  expect_identical(anyDuplicated(s2$seg_id), 0L)
+  expect_identical(hstat_seg_add(NULL, "D1", "prix", 0, 3, reserves = "s000007")$seg_id, "s000008")
+  # La meme reponse a deux questions porte deux etiquettes
+  q <- hstat_seg_add(hstat_seg_add(NULL, "D1", "prix", 0, 3, question = "q1"), "D1", "prix", 0, 3, question = "q2")
+  expect_identical(q$question, c("q1", "q2"))
+
+  noms <- hstat_code_nom(cb, cb$code_id)
+  expect_identical(noms, c("Prix", "Service", "Prix > Qualite", "Service > Qualite"))
+  expect_identical(rownames(hstat_code_cooccurrence(s, cb)), noms)
+  p <- hstat_code_map_plot(hstat_code_cooccurrence(s, cb), cb, hstat_code_counts(cb, s))
+  expect_true(all(c("#111111", "#222222") %in% unlist(lapply(p$layers, function(l) l$aes_params$colour))))
+
+  d <- data.frame(r = rep("abc prix (net)", 3), Code = c("p1", "p2", "p3"), M = c("Total", "A", "Code"))
+  docs <- hstat_code_docs(d, "r"); pr <- hstat_code_profile(d, docs, c("Code", "M"))
+  m <- hstat_code_matrix(s, cb, pr, "M")
+  expect_identical(anyDuplicated(names(m)), 0L)
+  expect_identical(m$Total, c(0L, 0L, 1L, 0L))             # la modalite, pas la marge
+  expect_equal(m[[ncol(m)]], c(1, 0, 1, 1))
+  r <- hstat_code_retrieve(s, cb, docs, profile = pr)
+  expect_setequal(r$Code, noms[-2]); expect_setequal(r[["Code (profil)"]], d$Code)
+  s$text <- "prix (net)"
+  expect_identical(nrow(hstat_code_retrieve(s, cb, docs, search = "PRIX (")), 3L)
+
+  # Projet : les memos voyagent, un ancien projet rattache ses etiquettes a sa question
+  memos <- hstat_memo_add(NULL, "segment", "s000001", "T", "x")
+  vieux <- s; vieux$question <- NULL
+  pj <- hstat_code_projet_lire(list(codebook = cb, segments = vieux, memos = memos, doc_var = "r"), names(d), "M")
+  expect_identical(pj$memos$texte, "x"); expect_identical(unique(pj$segments$question), "r")
+  pj <- hstat_code_projet_lire(list(segments = NULL, doc_var = "absente"), names(d), "M")
+  expect_identical(pj$question, "M"); expect_identical(nrow(pj$segments), 0L); expect_null(pj$memos)
+
+  # Une ligne supprimee au nettoyage ne decale pas les suivantes
+  expect_identical(hstat_code_docs(d[-1, ], "r")$doc_id, c("D00002", "D00003"))
+  # Deux occurrences : la plus proche de la selection (un emoji decale les bornes)
+  txt <- "\U1F44D prix ok, mais prix haut"
+  expect_equal(unname(hstat_code_locate_quote(txt, "prix", pres = 17)["start"]), 16)
+  expect_equal(unname(hstat_code_locate_quote(txt, "prix")["start"]), 2)
+  # Un deplacement ne cree pas deux homonymes sous le meme parent
+  expect_identical(hstat_code_update(cb, "qualite", parent_id = "service")$parent_id[3], "prix")
+  expect_identical(hstat_code_update(cb, "qualite", parent_id = "")$parent_id[3], "")
+  # Une etiquette en fin de reponse reste sur le portrait
+  fin <- hstat_code_codeline(hstat_seg_add(NULL, "D1", "prix", 996, 1000), cb,
+                             data.frame(doc_id = "D1", text = strrep("a", 1000)), "D1")
+  g <- ggplot2::ggplot_build(hstat_code_codeline_plot(fin))$data[[1]]
+  expect_false(anyNA(g[c("xmin", "xmax")])); expect_gt(g$xmax, g$xmin)
+
+  # La cle demandee au modele est celle qu'on lit
+  expect_match(hstat_ai_codebook_prompt("trop cher"), '"memo":', fixed = TRUE)
+})
+
+test_that("atelier de codage : etiquettes par question, selection perimee, remise a zero", {
+  skip_if_not_installed("DT")
+  df <- data.frame(q1 = c("le prix est vraiment trop cher", "un service rapide et aimable", "rien a dire de plus"),
+                   q2 = c("livraison tardive a chaque fois", "emballage abime a la reception", "tout va bien pour moi"))
+  values <- shiny::reactiveValues(data = df, resetSignal = 0)
+  shiny::testServer(mod_coding_server, args = list(values = values), {
+    session$setInputs(doc_var = "q1", new_code = "Prix", add_code = 1)
+    session$setInputs(drop_event = list(code = "prix", start = 3, end = 7, text = "prix", doc = "q1|D00001"))
+    expect_identical(segs()$text, "prix")
+    # Selection prise dans la reponse 1, deposee sur la 2
+    session$setInputs(next_doc = 1)
+    session$setInputs(drop_event = list(code = "prix", start = 3, end = 7, text = "prix", doc = "q1|D00001"))
+    expect_identical(nrow(rv$segments), 1L)
+    session$setInputs(doc_var = "q2")
+    expect_identical(nrow(segs()), 0L)
+    expect_false(grepl("<mark", output$docText$html, fixed = TRUE))
+    session$setInputs(doc_var = "q1")
+    expect_identical(nrow(segs()), 1L)
+    f <- output$dl_project
+    expect_true("memos" %in% names(readRDS(f)))
+    # Un code jamais pose totalise 0 %, pas 100
+    session$setInputs(new_code = "Service", add_code = 2)
+    session$setInputs(mat_var = "q2", mat_disp = "row", mat_count = "segments")
+    expect_equal(mat_df()[[ncol(mat_df())]], c(100, 0))
+    # Un memo de code supprime ne revient pas au changement suivant du livre de codes
+    rv$codebook <- hstat_code_update(rv$codebook, "prix", memo = "definition")
+    session$flushReact()
+    expect_identical(nrow(rv$memos), 1L)
+    session$setInputs(memo_table_rows_selected = 1, memo_del = 1)
+    session$setInputs(new_code = "Delai", add_code = 3)
+    expect_identical(nrow(rv$memos), 0L)
+    values$resetSignal <- 1
+    session$flushReact()
+    expect_identical(nrow(rv$segments) + nrow(rv$codebook), 0L)
+    values$data <- NULL
+    session$flushReact()
+    expect_gt(file.size(output$dl_kwic_csv), 0)
+  })
+})
+
 test_that("hstat_ai_parse_codebook extrait libelles et memos", {
   skip_if_not(requireNamespace("jsonlite", quietly = TRUE))
   p <- hstat_ai_extract_json(
@@ -20986,6 +21084,45 @@ test_that("un .rds n'est lu qu'a partir de R 4.4.0, sauf autorisation explicite"
   expect_equal(hstat_lire_rds(f, version = package_version("4.3.3"))$a, 1:3)
 })
 
+test_that("un .rds ne porte que des donnees, quelle que soit la version de R", {
+  ancien <- options(hstat.rds.autoriser = TRUE); on.exit(options(ancien), add = TRUE)
+  lire <- function(x) {
+    f <- tempfile(fileext = ".rds"); on.exit(unlink(f)); saveRDS(x, f)
+    tryCatch(hstat_lire_rds(f), error = function(e) e)
+  }
+  temoin <- tempfile()
+  piege <- new.env()
+  makeActiveBinding("seg_id", eval(bquote(function() { file.create(.(temoin)); "s1" }),
+                                   globalenv()), piege)
+  class(piege) <- "data.frame"; attr(piege, "row.names") <- 1L
+  for (x in list(piege, list(hstat = "codage", segments = piege), list(f = function() 1),
+                 quote(system("id")), list(list(quote(a + b))))) {
+    e <- lire(x)
+    expect_s3_class(e, "hstat_refus")
+    expect_match(conditionMessage(e), "autre chose que des données", fixed = TRUE)
+  }
+  # Un attribut piege est retire, la donnee reste
+  v <- structure(1:3, h = piege)
+  expect_identical(lire(v), 1:3)
+  expect_false(file.exists(temoin))
+  # Le temoin sert : la meme lecture sans la porte execute la liaison
+  f <- tempfile(); saveRDS(piege, f); y <- readRDS(f); y[["seg_id"]]
+  expect_true(file.exists(temoin))
+  # Les tableaux ordinaires traversent a l'identique
+  d <- data.frame(j = as.Date("2026-01-01") + 0:1, t = as.POSIXct("2026-01-01", tz = "UTC") + 0:1,
+                  f = factor(c("b", "a"), levels = c("b", "a")), row.names = c("x", "y"))
+  d$l <- list(1:2, "z")
+  for (x in list(d, iris, AirPassengers, volcano, table(mtcars$cyl)))
+    expect_identical(lire(x), x)
+
+  # Une colonne-liste du livre de codes ne fait pas entrer de balisage
+  cb <- hstat_code_add(hstat_code_new_codebook(), "Prix")
+  cb$label <- list(shiny::HTML("<img src=x>")); cb$color <- "red;background:url(x)"
+  p <- hstat_code_projet_lire(lire(list(hstat = "codage", codebook = cb)))
+  expect_identical(p$codebook$label, "<img src=x>")
+  expect_match(p$codebook$color, "^#[0-9a-f]{6}$")
+})
+
 test_that("aucun readRDS ne contourne la porte commune", {
   sites <- character(0)
   for (p in .hstat_sources_app()) {
@@ -31243,6 +31380,12 @@ test_that("qualitatif : medianes, libelles, adequation par groupe, sentiment et 
   expect_equal(s$ddl[1], 2)
   expect_false(hstat_q_gof_stratified(rep(y, 5), seq_len(250))$ok)
   expect_false(hstat_q_gof_analysis(seq_len(500))$ok)
+  # Une mesure n'a pas de test d'adequation, Kruskal-Wallis la compare quand meme
+  mes <- seq_len(300) + 0.5; gr <- rep(c("A", "B", "C"), each = 100)
+  k <- hstat_q_gof_stratified(mes, gr)
+  expect_true(k$ok); expect_match(k$notes, "300 modalit\u00e9s distinctes")
+  expect_equal(k$tables[["Test de Kruskal-Wallis"]]$H, unname(stats::kruskal.test(mes, factor(gr))$statistic))
+  expect_s3_class(k$plotfns[[1]](), "ggplot")
 
   # Une paire : ses deux effectifs, contre leurs proportions attendues
   nom <- "Post-hoc : comparaisons par paires"
@@ -31257,6 +31400,10 @@ test_that("qualitatif : medianes, libelles, adequation par groupe, sentiment et 
   expect_equal(as.numeric(m$Valeur[m$Metrique == "p-value (Khi-deux Monte-Carlo)"]),
                stats::chisq.test(c(20, 14, 9), simulate.p.value = TRUE, B = 20000)$p.value, tolerance = 0.25)
   expect_false(grepl("simulate.p.value", paste(deparse(body(hstat_q_gof_analysis)), collapse = "")))
+
+  # L'enumeration exacte s'arrete aux petits effectifs : son cout suit le carre de n
+  me <- hstat_q_gof_analysis(rep(c("A", "B"), c(25020, 24980)), method = "multinomial")$metrics
+  expect_match(me$Interpretation[me$Metrique == "p-value (Multinomial exact)"], "Monte-Carlo")
 
   # Le lexique suit la racinisation
   txt <- c("Service excellent et rapide, satisfait", "Produit agr\u00e9able, qualit\u00e9 parfaite",
@@ -31314,6 +31461,19 @@ test_that("qualitatif : Likert, ordre declare, recodage, OR/RR et tables croisee
   # « Oui » et « Oui  » (espace final) sont deux modalites
   expect_identical(unname(hstat_q_recode_lignes("Oui = A\nOui  = B", c("Oui", "Oui "))), c("A", "B"))
 
+  # Un signe aligne par des espaces ou une tabulation
+  expect_identical(unname(hstat_q_recode_lignes("Oui  = A\nNon\t= B", c("Oui", "Non"))), c("A", "B"))
+
+  # Un code numerique suit l'ordre declare : echelle inversee, code retire
+  cinq <- rep(1:5, 4); rho <- function(r) as.numeric(r$metrics$Valeur[r$metrics$Metrique == "Rh\u00f4 de Spearman"])
+  inv <- hstat_q_ordinal_compare(cinq, cinq, second_ordinal = TRUE, levels_order_y = as.character(5:1))
+  expect_equal(rho(inv), -1)
+  nsp <- hstat_q_ordinal_compare(c(cinq, rep(1, 4)), c(cinq, rep(9, 4)), second_ordinal = TRUE, levels_order_y = as.character(1:5))
+  expect_equal(rho(nsp), 1); expect_match(nsp$notes, "4 r\u00e9ponse", fixed = TRUE)
+  # L'ordre des nombres garde les valeurs
+  val <- hstat_q_ordinal_compare(rep(c(0, 10, 50), 5), rep(c("u", "v", "w"), 5), levels_order = c("0", "10", "50"))
+  expect_equal(val$tables[[1]]$Mediane_rang, c(0, 10, 50))
+
   # OR / RR : « Autres », valeurs completes, modalite sans paire, trop de croisements
   x <- rep(c("e", "n"), 15); y <- rep(c("Autres", "Oui", "Non"), 10)
   expect_true(hstat_q_or_rr_analysis(x, y, y_issue = "Autres")$ok)
@@ -31357,6 +31517,11 @@ test_that("qualitatif : jeu de travail, niveaux de tous les items, effectifs gar
     # Changer l'autre variable n'efface pas un ordre saisi
     session$setInputs(ord_var1 = "b")
     expect_match(output$ord_levels_ui$html, 'value="w;v;u"', fixed = TRUE)
+    # Un niveau retire de l'ordre ne revient pas au choix de l'autre variable
+    session$setInputs(ord_levels_y = "w ; v"); session$setInputs(ord_var1 = "a")
+    expect_match(output$ord_levels_ui$html, 'value="w ; v"', fixed = TRUE)
+    session$setInputs(ord_var2 = "b")
+    expect_match(output$ord_levels_ui$html, 'value="1 ; 2 ; 3 ; 4 ; 5"', fixed = TRUE)
     # « (aucune) » tient apres un filtre, pas apres un nouveau fichier
     choisi <- function() grepl('value="__aucun__" selected', output$nom_poids_ui$html, fixed = TRUE)
     expect_false(choisi())

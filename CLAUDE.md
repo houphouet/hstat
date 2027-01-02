@@ -9532,7 +9532,8 @@ lit — chargement de données, fusion de fichiers, projet de codage. Une
 documentation qui rassure à tort est pire qu'une documentation absente : elle
 empêche de chercher.
 
-`hstat_lire_rds()` est la seule porte (un test barre tout autre `readRDS`). Sous
+`hstat_lire_rds()` est la seule porte (un test barre tout autre `readRDS`), et
+elle ne rend que des données (`hstat_rds_inerte()`, voir 1.97.3). Sous
 R < 4.4.0 elle **refuse**, dit pourquoi et propose CSV ou Excel. Une
 installation personnelle, qui ne lit que ses propres fichiers, la rouvre par
 `options(hstat.rds.autoriser = TRUE)` : refuser sans échappatoire casserait le
@@ -14713,3 +14714,59 @@ adresse web ou de courriel. La figure entière tombait.
 - **OR et RR s'interprètent sur les valeurs complètes**, seul le tableau est
   arrondi ; et une modalité « Autres » n'est plus confondue avec le reste.
 - **Un ordre de niveaux saisi** reste quand on change l'autre variable.
+
+#### Seconde revue (1.97.3)
+
+- **Une mesure stratifiée garde Kruskal-Wallis.** Le refus de l'adéquation
+  au-delà de 100 valeurs distinctes emportait aussi la comparaison des groupes,
+  déjà calculée.
+- **Un code numérique suit l'ordre déclaré** dès qu'il diffère de celui des
+  nombres (échelle inversée, « 9 = sans avis » retiré) ; sinon il garde ses
+  valeurs.
+- **Un niveau retiré de l'ordre reste retiré** quand on choisit l'autre variable :
+  le champ était reconstruit avec tous les niveaux, sans un mot.
+- **« Oui  = A » se recode**, signe aligné par des espaces ou une tabulation.
+- **L'énumération exacte s'arrête à `HSTAT_Q_EXACT_N_MAX` individus** : EMT coûte
+  le carré de n, 12 s à 100 000 lignes.
+
+#### Revue de l'atelier de codage (1.97.3)
+
+- **Une étiquette porte sa question** (colonne `question`). Le même `doc_id` existe
+  pour chaque question ouverte : les étiquettes de la première surlignaient le
+  texte de la seconde, et entraient dans ses tableaux.
+- **Charger un autre fichier vide l'atelier** : les lignes étiquetées ne sont plus
+  les mêmes.
+- **Un projet enregistré porte ses mémos** (`hstat_code_projet_lire()`) ; ils
+  étaient perdus au rechargement.
+- **Un identifiant d'étiquette ne se redonne pas** : après un retrait, deux
+  étiquettes portaient le même, et en retirer une retirait l'autre.
+- **Deux codes de même libellé s'affichent par leur chemin** (`hstat_code_nom()`) :
+  la matrice tombait, la carte et le portrait les fondaient en un.
+- **Une sélection retient sa réponse** : déposée après être passé à la suivante,
+  elle y étiquetait un passage non choisi.
+- **Une colonne du fichier nommée « Code » ou « Extrait »** n'écrase plus celle du
+  tableau, ni une modalité « Total » la marge de la matrice.
+- **Les étiquettes se posent d'un seul tenant** (`hstat_seg_lier()`) : 9 000
+  étiquettes de dictionnaire passaient de 12 s à 0,6 s.
+- **Une réponse se désigne par son numéro de ligne d'origine**, pas par sa
+  position : une ligne supprimée au nettoyage décalait toutes les étiquettes.
+- **Entre deux occurrences, la plus proche de la sélection** : un emoji décale les
+  bornes du navigateur, et la première occurrence était étiquetée.
+- **Un mémo de code supprimé l'est aussi dans le livre de codes**, d'où il revenait.
+- **Déplacer un code refuse l'homonyme** sous le même parent.
+- **L'atelier ne compare pas deux codeurs humains** : recharger un projet remplace
+  le codage en cours, et l'écran conseillait de le faire.
+
+#### Un projet `.rds` ne porte que des données (1.97.3)
+
+Revue de sécurité. La porte « R ≥ 4.4.0 » ne suffisait pas : un environnement
+déguisé en tableau, à **liaison active**, garde sa fonction à la lecture et
+l'exécute dès qu'on lit une colonne. Un visiteur faisait ainsi tourner du code
+sur le serveur partagé.
+
+- **`hstat_rds_inerte()` ne laisse passer que des vecteurs et des listes**, à toute
+  profondeur, dans les trois lecteurs de `.rds`. Environnement, fonction, appel ou
+  objet S4 : refus nommé. Un attribut d'un autre type (pointeur de data.table,
+  `terms`) est retiré.
+- **Le livre de codes rechargé est converti en texte** : une colonne-liste portant
+  un objet `HTML` entrait telle quelle dans la page.
